@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="pc_bg">#F3F4F6</color>
+    <color name="pc_surface">#FFFFFF</color>
+    <color name="pc_surface_alt">#E5E7EB</color>
+    <color name="pc_border">#D1D5DB</color>
+    <color name="pc_accent">#4F46E5</color>
+    <color name="pc_accent_soft">#E0E7FF</color>
+    <color name="pc_accent_text">#3730A3</color>
+    <color name="pc_text">#111827</color>
+    <color name="pc_text_muted">#4B5563</color>
+    <color name="pc_danger_bg">#FEE2E2</color>
+    <color name="pc_danger_text">#991B1B</color>
+    <color name="pc_warn_bg">#FEF3C7</color>
+    <color name="pc_warn_text">#92400E</color>
+</resources>

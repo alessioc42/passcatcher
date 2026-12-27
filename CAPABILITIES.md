@@ -1,0 +1,49 @@
+# PassCatcher Capability Matrix (v1.7.0)
+
+PassCatcher is a zero-dependency, offline-first Android pass viewer designed for privacy-hardened devices (including GrapheneOS without Google Wallet or Apple Wallet).
+
+## 1. Platform & Format Support
+
+| Format / Platform | Import | Offline Parsing | Metadata Inspection | Barcode Rendering | Updates / Polling | Notes & Boundaries |
+|---|---|---|---|---|---|---|
+| Apple Wallet `.pkpass` | Local file / Share / HTTPS | Yes | Selected fields (localized with text-format `pass.strings`, original `pass.json`, semantics, NFC metadata, lifecycle `voided`/`expirationDate`, images) | QR, Code 128 | Explicit Apple Web Service polling (`If-Modified-Since` resource-scoped) | PKCS#7 signatures are **not** cryptographically verified; disclosed via UI badge. Aggregate persisted fields capped at 1,024 (full original JSON preserved in `raw.json`). |
+| Apple Multi-Pass `.pkpasses` | Local file / Share / HTTPS | Yes | Full (bundle Prev/Next navigation) | QR, Code 128 | Per-ticket identity-verified updates | Max **20** nested passes per bundle; atomic batch persistence. |
+| Apple Order `.order` | Local file / Share | Yes | Full (`order.json`, order `status`) | N/A (order metadata) | Explicit Apple Order Web Service polling (`AppleOrder` auth) | PKCS#7 signatures not verified. |
+| PassAndroid `.espass` | Local file / Share | Yes | Full (`main.json`) | QR, Code 128 | No | Unsupported barcode formats display explicit notice + raw payload. |
+| Google Wallet Save JWT (`pay.google.com`, `pay.sandbox.google.com`, raw JWT) | Intent / Share / Paste | Yes (100% offline) | Selected fields and matching class defaults for `eventTicketObjects`, `flightObjects`, `loyaltyObjects`, `offerObjects`, `transitObjects`, `giftCardObjects`, `genericObjects` (up to 50 objects) | Static QR/Code 128 + Live Rotating TOTP (`TOTP_SHA1` per Google contract; `TOTP_SHA256`/`TOTP_SHA512` as local RFC 6238 extensions; multi-key `parameters[0..7]`) | Re-import only (no Google Wallet API client) | Thin object-ID-only JWTs contain no inline barcode. Transit-specific `initialRotatingBarcodeValues` is explicitly detected and reported as unsupported. JWS signatures are not verified. Explicit `renderEncoding` is honored via ECI whitelist or rejected explicitly. |
+| Airship Adaptive / Direct (`wallet-api.asnapieu.com`, `wallet-api.urbanairship.com`, `reach-api.urbanairship.com`) | Intent / Share / Paste | Fetch requires HTTPS | Full (via fetched `.pkpass` or redirected Google JWT) | QR, Code 128 | Explicit Re-fetch URL + Apple polling | Uses `User-Agent: iPhone` and `/ios` shortcut; pauses for user confirmation on cross-origin redirects; never contacts Google/Samsung/Huawei servers on redirect. |
+| PassKit (`pskt.io`, `pub1.pskt.io`, `pub2.pskt.io`) & WalletPasses Bridges (`walletpass.io`, `walletpasses://`) | Intent / Share / Paste | Fetch requires HTTPS | Full (after explicit confirmation for bridges) | QR, Code 128 | Explicit Re-fetch URL | Bridges and cross-origin redirects always require user confirmation before network fetch. |
+| Generic HTTPS Landing Pages | Share / Paste | Fetch requires HTTPS | Extracts `<a href>` `.pkpass` or wallet links | Via extracted pass | Via extracted pass | Always requires explicit user confirmation before fetching non-prelisted hosts or cross-origin redirects. |
+| Samsung Wallet (`a.swallet.link/atw/...`) | Intent / Share / Paste | Yes | Read-only outer metadata (`cardId`, `certId`, `pdata`, unverified JWE/JWS header) | No (encrypted payload) | No | Payload is encrypted for Samsung Wallet's private key and cannot be decrypted locally. |
+| Huawei Wallet (`wallet://com.huawei.wallet/...`, regional HTTPS) | Intent / Share / Paste | Yes | Read-only outer JWE protected header (`alg`, `enc`, `kid`) | No (encrypted payload) | No | Payload is encrypted for Huawei Wallet's private key and cannot be decrypted locally. |
+
+## 2. Local File Discovery Note
+
+Android file managers and email clients frequently provide opaque `content://` URIs without a visible `.pkpass`/`.espass`/`.order` file extension in the URI path, or use generic `application/octet-stream` / `application/zip` MIME types. When tapping a file directly does not offer PassCatcher in the Android resolver, use **Open file** (Android Storage Access Framework picker) or **Share → PassCatcher** (which inspects both `EXTRA_STREAM` and `ClipData` URIs directly).
+
+## 3. Barcode Symbology Boundaries
+
+| Symbology | Built-in Rendering | Specification Limits | Fallback Behavior |
+|---|---|---|---|
+| **QR Code** | **Yes** | ISO/IEC 18004 Byte mode, Versions 1–20 (up to 666 B at ECC M or 858 B at ECC L, reduced by ECI overhead), integer pixel scaling >= 1 px/module, 4-module quiet zone, whitelisted ECI charsets (`UTF-8` ECI 26, `ISO-8859-1` ECI 3, `ISO-8859-2` ECI 4, `ISO-8859-15` ECI 17, `Shift_JIS` ECI 20, `windows-1252` ECI 23, `US-ASCII` ECI 27). | Explicitly reports unsupported charset/length or wrapped narrow-screen warning; never silently corrupts bytes or draws sub-pixel bars. Expired rotating codes are immediately cleared at the period deadline. |
+| **Code 128** | **Yes** | ISO/IEC 15417 Code Sets B and C (printable ASCII, up to 80 data and switch symbols or 160 decimal digits), mod-103 check digit, integer scaling >= 1 px/module, 10-module quiet zones. | Explicitly reports unsupported character/length or wrapped narrow-screen warning (with landscape guidance in fullscreen). |
+| **Aztec, PDF417, Data Matrix, EAN-13, EAN-8, UPC-A** | No (pluggable via generic `MatrixData`/`LinearData` in `BarcodeSymbology`) | — | Selects a supported sibling candidate (QR / Code 128) if present in Apple `barcodes[]`; otherwise displays an explicit unsupported-format notice alongside human-readable payload text. |
+
+## 4. Security, Privacy & Fixture Provenance
+
+- **Permissions:** Only `android.permission.INTERNET` (can be revoked on GrapheneOS; all local archives and Google Wallet JWTs work 100% offline).
+- **At-rest encryption:** `meta.json`, `raw.json`, preserved original Apple `archive.pkpass` files, shared multi-object JWT sources, and persisted images are encrypted with AndroidKeyStore AES-256-GCM (`PCE1` envelope), with background migration and strict encrypted reads. Keystore security backing (StrongBox / TEE / Software) depends on device hardware.
+- **Tutu Wallet companion handoff:** Supports direct zero-click auto-forward (and optional pass-through mode) into verified **Tutu** (`is.tutu.app`, pinned cert `fcfcb7b1…`) and legacy **Walt** (`is.walt.app`, pinned cert `6c8d5053…`). Genuine Apple `.pkpass`/`.pkpasses` archives are forwarded byte-for-byte with original PKCS#7 signatures intact; static Google Wallet JWTs and `.espass` passes are synthesized into strictly validated unsigned `.pkpass`/`.pkpasses` archives (including QR, Aztec, PDF417, and Code 128) streamed from memory over a read-only `ContentProvider` (`PassExportProvider`, zero plaintext written to flash). Rotating TOTP tickets, thin ID-only Google JWTs, Samsung/Huawei encrypted links, and Apple `.order` files stay in PassCatcher.
+- **Screen privacy & URL redaction:** `FLAG_SECURE` defaults to **ON** across all activities and dialogs; URL redaction displays only `scheme://host[:port]` (plus constant known protocol prefixes), never short token segments; all copied wallet URLs are marked sensitive in the clipboard, and clipboard writes are bounded below Android Binder IPC limits with SAF JSON export for larger payloads.
+- **Signing isolation:** Development & instrumentation builds use `de.passcatcher.app.dev` and an isolated dev-only keystore; release builds use `de.passcatcher.app` and require an external keystore + exact 64-hex signer SHA-256 distinct from the dev key.
+- **External test fixtures:** `generic_github.pkpass` (Passbook sample pass, MIT/public sample) and `business_card_github.pkpass` (Tim Oliver's public sample `.pkpass`) are pinned by SHA-256 in `src/test/resources/fixtures/SHA256SUMS`; all other fixtures are deterministically generated by `scripts/generate_fixtures.py`.
+
+## 5. Network and export boundaries
+
+The app resolves each HTTPS destination, rejects private or reserved addresses, and connects to a validated numeric address. TLS and HTTP use the original issuer hostname. It refuses connections when Android selects an explicit proxy because the app cannot verify the proxy’s final destination. A confirmed redirect starts a fresh request without the original credentials or validators.
+
+Apple JSON and single-object Google JWT payloads retain the source text. Multi-object tickets store a per-ticket JSON envelope and share one original source. Samsung and Huawei views export inspection summaries. Exports are plaintext and require confirmation. Rotating periods must be whole milliseconds from 1,000 through 86,400,000. The default for an omitted period is 30 seconds.
+
+## 6. Verification
+
+The host suite uses Python with NumPy, OpenCV and ZXing-C++ for dense QR symbols. To install the additional test decoder locally, run `python3 -m pip install --target build/test-python zxing-cpp==3.2.2`. The APK contains no external decoder. Run `./test.sh` for host checks and `./test-android.sh --require-device` for Android checks. The release manifest distinguishes emulator runs from physical device runs. Before distributing to GrapheneOS users, repeat the device checks on the target hardware.

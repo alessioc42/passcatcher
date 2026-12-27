@@ -1,0 +1,15 @@
+build/
+dist/
+keystore/
+*.apk
+*.jks
+*.keystore
+.storepass
+.devpass
+__pycache__/
+*.pyc
+.releasepass
+.dev-only-pass
+*.idsig
+*.p12
+*.pkcs12
