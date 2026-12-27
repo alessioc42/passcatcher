@@ -6,13 +6,20 @@ Offline-first Android wallet pass interceptor, viewer, and optional **[Tutu Wall
 - **Private:** `INTERNET`-only permission (revocable for offline use), AES-256-GCM storage, `FLAG_SECURE` on by default, no backups, no cleartext HTTP, redacted URLs, EN/DE UI.
 - **Tutu companion:** Forwards `.pkpass`, `.pkpasses`, `.espass`, and static Google Wallet JWTs directly into verified Tutu (`is.tutu.app`) with **zero clicks in PassCatcher**.
 
-## Screenshots
-
-| Home | Tutu Companion | Event Ticket (QR) |
-| :---: | :---: | :---: |
-| ![Home](docs/screenshots/home-light.png) | ![Tutu Companion](docs/screenshots/tutu-companion.png) | ![Event Ticket QR](docs/screenshots/detail-event-qr.png) |
-| **Rotating TOTP** | **Transit Pass (Code 128)** | **Inspector & JSON** |
-| ![Rotating TOTP](docs/screenshots/detail-rotating-totp.png) | ![Code 128 Transit Pass](docs/screenshots/detail-code128.png) | ![Inspector and JSON](docs/screenshots/detail-inspector.png) |
+<table>
+  <tr>
+    <th width="25%" align="center">Browser → Tutu</th>
+    <th width="25%" align="center">Ticket &amp; QR</th>
+    <th width="25%" align="center">TOTP &amp; Code 128</th>
+    <th width="25%" align="center">Tutu &amp; Inspector</th>
+  </tr>
+  <tr>
+    <td width="25%" align="center"><img src="docs/screenshots/settings-browser-demo.gif" width="100%" alt="Browser intercept to Tutu"></td>
+    <td width="25%" align="center"><img src="docs/screenshots/flow-ticket-qr.gif" width="100%" alt="Event ticket and fullscreen QR"></td>
+    <td width="25%" align="center"><img src="docs/screenshots/flow-barcodes.gif" width="100%" alt="Rotating TOTP and Code 128 transit pass"></td>
+    <td width="25%" align="center"><img src="docs/screenshots/flow-tutu-inspector.gif" width="100%" alt="Tutu companion and interception inspector"></td>
+  </tr>
+</table>
 
 ## Support Matrix
 
