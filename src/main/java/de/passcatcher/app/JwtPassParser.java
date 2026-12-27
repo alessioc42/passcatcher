@@ -259,10 +259,10 @@ public final class JwtPassParser {
                 "ticketLegs", "passengerNames", "redemptionChannel", "subheader"}) {
             Object value = passObj.get(key);
             if (value == null) continue;
-            String display = extractLocalized(MiniJson.asObject(value));
-            if (display == null) display = value instanceof String ? (String) value : MiniJson.stringify(value);
+            String display = formatGoogleFieldValue(key, value);
+            if (display == null || display.isEmpty()) continue;
             if (display.length() > 4096) display = display.substring(0, 4096) + "…";
-            pass.fields.add(new PassModel.PassField("Details", key.replaceAll("([A-Z])", " $1"), display));
+            pass.fields.add(new PassModel.PassField("Details", humanizeCamelKey(key), display));
         }
 
         // Seat Info
@@ -364,6 +364,66 @@ public final class JwtPassParser {
                     ? pass.barcodeAltText : detectedLabel;
         }
         pass.capPersistedCollections();
+    }
+
+    private static String humanizeCamelKey(String key) {
+        if (key == null || key.isEmpty()) return "";
+        String spaced = key.replaceAll("([A-Z])", " $1").trim();
+        return Character.toUpperCase(spaced.charAt(0)) + spaced.substring(1);
+    }
+
+    private static String formatGoogleFieldValue(String key, Object value) {
+        Map<String, Object> obj = MiniJson.asObject(value);
+        if (obj == null) {
+            return value instanceof String ? (String) value : MiniJson.stringify(value);
+        }
+        String localized = extractLocalized(obj);
+        if (localized != null) return localized;
+
+        if ("origin".equals(key) || "destination".equals(key)) {
+            String iata = MiniJson.getString(obj, "airportIataCode");
+            if (iata != null && !iata.isEmpty()) return iata;
+            String station = extractLocalized(MiniJson.getObject(obj, "stationName"));
+            if (station != null) return station;
+            String name = extractLocalized(MiniJson.getObject(obj, "name"));
+            if (name != null) return name;
+        } else if ("venue".equals(key)) {
+            String name = extractLocalized(MiniJson.getObject(obj, "name"));
+            if (name != null) return name;
+        } else if ("loyaltyPoints".equals(key)) {
+            Map<String, Object> bal = MiniJson.getObject(obj, "balance");
+            if (bal != null) {
+                String v = firstNonNull(MiniJson.getString(bal, "string"),
+                        MiniJson.asString(bal.get("int")),
+                        MiniJson.asString(bal.get("double")));
+                if (v != null) {
+                    String lbl = MiniJson.getString(obj, "label");
+                    return (lbl != null && !lbl.isEmpty()) ? (v + " " + lbl) : v;
+                }
+            }
+        } else if ("balance".equals(key)) {
+            String code = MiniJson.getString(obj, "currencyCode");
+            Long micros = MiniJson.asLong(obj.get("micros"));
+            if (code != null && micros != null) {
+                java.math.BigDecimal amount = java.math.BigDecimal.valueOf(micros, 6).stripTrailingZeros();
+                return amount.toPlainString() + " " + code;
+            }
+        } else if ("flightHeader".equals(key)) {
+            Map<String, Object> carrier = MiniJson.getObject(obj, "carrier");
+            String cCode = carrier != null ? MiniJson.getString(carrier, "carrierIataCode") : null;
+            String num = MiniJson.getString(obj, "flightNumber");
+            if (num != null && !num.isEmpty()) {
+                return (cCode != null && !cCode.isEmpty()) ? (cCode + " " + num) : num;
+            }
+        }
+        return MiniJson.stringify(value);
+    }
+
+    private static String firstNonNull(String... values) {
+        for (String v : values) {
+            if (v != null && !v.isEmpty()) return v;
+        }
+        return null;
     }
 
     private static String extractLocalized(Map<String, Object> obj) {

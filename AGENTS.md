@@ -1,0 +1,118 @@
+# AGENTS.md
+
+Development guide for **PassCatcher** (`de.passcatcher.app`, dev: `de.passcatcher.app.dev`), a zero-dependency, offline-first Android wallet pass interceptor, viewer, and Tutu Wallet companion.
+
+## Quick Reference
+
+- **Current version:** `1.7.0` (`versionCode="8"`). Both `src/main/AndroidManifest.xml` and `src/main/java/de/passcatcher/app/AppVersion.java` must match (`build.sh` enforces this).
+- **SDK / toolchain:** `minSdk 26`, `targetSdk 36`, Java source/target `--release 11`, Android build-tools `36.1.0`, platform `android-36`, no Gradle/Maven (shell scripts using `aapt2`, `javac`, `d8`, `zipalign`, `apksigner`).
+- **Runtime dependencies:** **None.** Keep the Android app pure Java + Android SDK. Third-party tools (`numpy`, `opencv-python`, `zxing-cpp==3.2.2`) are **host test verifiers only**.
+- **Permissions:** Only `android.permission.INTERNET`. Do not add storage, camera, NFC, or other permissions.
+
+## Commands
+
+Run from the repository root:
+
+```bash
+# Host unit tests (689 assertions), fixture SHA-256 + generator reproducibility,
+# and independent QR (V1-V20 ECC M/L) + Code 128 (Sets B/C) decoding
+./test.sh
+
+# Build isolated dev APK (dist/dev/PassCatcher-<ver>-dev.apk, package de.passcatcher.app.dev)
+./build.sh
+
+# Build dev + androidTest APKs and run instrumentation on attached ADB device/emulator
+./test-android.sh --require-device
+
+# Reproducible clean-build check (two release builds with umask 022 vs 077)
+./scripts/verify_reproducible.sh
+
+# Full release gate: test.sh -> verify_reproducible.sh -> test-android.sh -> build.sh --release -> manifest JSON
+./scripts/release.sh                    # add --allow-no-device only for non-release local checks
+```
+
+### Installing Host Test Decoder Dependency
+```bash
+python3 -m pip install --target build/test-python zxing-cpp==3.2.2
+```
+`test.sh` automatically adds `build/test-python` to `PYTHONPATH` and verifies `cv2`, `numpy`, and `zxingcpp`.
+
+### Build Script Flags
+- `build.sh`: `--release`, `--work-dir <dir>`, `--out-dir <dir>`, `--export-classes-dir <dir>`
+- `test-android.sh`: `--require-device`
+- `scripts/release.sh`: `--allow-no-device`
+
+### Signing Isolation & Environment Variables
+Signing credentials **must live outside the repo** (default dir: `${XDG_DATA_HOME:-$HOME/.local/share}/passcatcher-signing`).
+
+- **Dev builds (`./build.sh`):** Auto-create and use `passcatcher-dev-only.jks` + `.dev-only-pass` (alias `passcatcher-dev`), overridden by `PASSCATCHER_DEV_KEYSTORE`, `PASSCATCHER_DEV_PASS_FILE`, `PASSCATCHER_DEV_KEY_ALIAS`. Never reads release env vars.
+- **Release builds (`./build.sh --release`):** Require all three:
+  - `PASSCATCHER_KEYSTORE` (must be outside repo)
+  - `PASSCATCHER_PASS_FILE` (outside repo) or `PASSCATCHER_KEY_PASS`
+  - `PASSCATCHER_EXPECTED_CERT_SHA256` (exact 64-hex signer SHA-256)
+  - Optional: `PASSCATCHER_KEY_ALIAS` (default `passcatcher`)
+- `build.sh` fails closed if a release certificate matches the dev certificate (or if certificate extraction fails) and fails if a legacy `keystore/` directory exists inside the repo.
+- `build.sh` rewrites `android:authorities="de.passcatcher.app.export"` to `${APP_ID}.export` for dev builds so release and dev APKs can be installed side-by-side.
+
+## Architecture & Source Layout
+
+All app code lives in `src/main/java/de/passcatcher/app/`:
+
+- **Entry & UI (programmatic views, no XML layouts):**
+  - `MainActivity.java`: launcher, intent receiver (`VIEW` / `SEND`), SAF file picker, import queue listener, link settings shortcut, recovery banner/dialog, Tutu Companion dialog.
+  - `PassDetailActivity.java`: ticket card renderer, bundle Prev/Next nav, redacted inspector, lazy raw JSON viewer, SAF JSON export, Apple/refetch update triggers, **Open in Tutu** / share `.pkpass` bar.
+  - `PassDetailCoordinator.java`: async store/network operations for detail screen.
+  - `PassImageLoader.java`: bounded async encrypted image decoder.
+  - `BarcodePresentationController.java`: dedicated-executor barcode encoding, fullscreen brightness dialog, rotating TOTP refresh scheduling.
+  - `UiKit.java`: theme colors, window insets, `FLAG_SECURE` helpers, contrast helpers.
+  - `LocalizedStrings.java`: maps typed enums/errors/sections to `strings.xml` resources.
+- **App State & Import Pipeline:**
+  - `PassCatcherApp.java`: app-scoped `PassStore`, `PassImportService`, `ioExecutor` (2 threads), `barcodeExecutor` (1 thread), FIFO import queue, rotation-surviving confirmation state.
+  - `PassImportService.java`: pure-Java unified import, update, poll, refetch, and optional Tutu handoff orchestration (`HandoffMode`: `NONE`, `SAVE_AND_PACKAGE`, `PASS_THROUGH`).
+  - `PassFetcher.java`: HTTPS-only fetcher with DNS resolution + private/reserved IP blocking, pinned-IP connect with issuer-host SNI/hostname verification, explicit proxy rejection, redirect classification, and Apple Web Service URL builder.
+- **Parsers & Model:**
+  - `WalletUrlParser.java`: URL classification (Google Wallet, Airship, PassKit, WalletPasses, Samsung, Huawei, generic HTTPS), bridge unwrapping, HTML `<a href>` extraction, strict JWT base64url decoding.
+  - `JwtPassParser.java`: Google Wallet Save JWT (7 object types, class merging, max 50 objects/JWT) and read-only Samsung/Huawei outer metadata parsers.
+  - `PkPassParser.java`: Zip-Slip-safe parser for `.pkpass`, `.pkpasses` (max 20), `.order`, and `.espass`; preserves original Apple `.pkpass` bytes in `pass.payload.originalPkpassBytes` for Tutu signature verification.
+  - `PassModel.java`: schema v4 model, `PassIdentity`, URL redaction, lifecycle computation, WCAG contrast utilities, persisted collection caps.
+  - `MiniJson.java`: pure-Java JSON parser/serializer (lossless integer/decimal precision, depth/size limits).
+  - `PassExceptions.java`: typed validation, archive, and HTTP exceptions.
+- **Storage & Crypto:**
+  - `PassStore.java`: transactional generation-switched filesystem store with crash-recoverable batch journals, legacy plaintext migration (`.migrated-v2`), authoritative cache, shared `.bundles/` sources, and encrypted `archive.pkpass` storage.
+  - `StoreCipher.java` & `AndroidKeystoreCipher.java`: AES-256-GCM (`PCE1` envelope) with StrongBox preference and TEE/Software fallback; strict encrypted reads.
+- **Barcodes & TOTP:**
+  - `BarcodeSymbology.java`: canonical enum and candidate resolver/registry.
+  - `QrCodeEncoder.java` / `QrCodeView.java`: ISO/IEC 18004 Byte mode V1–20, ECC M/L, whitelisted ECI charsets, strict reporting charset encoder, integer pixel scaling.
+  - `Code128Encoder.java` / `Code128View.java`: ISO/IEC 15417 Sets B & C (max 80 symbols / 160 digits), mod-103 checksum, integer pixel scaling.
+  - `TotpGenerator.java`, `RotatingBarcodeSpec.java`, `BarcodeRefreshGuard.java`: RFC 6238 TOTP evaluation and period-boundary expiry clearing.
+- **Tutu Companion Integration:**
+  - `TutuPassPackager.java`: pure-Java eligibility checker and `.pkpass`/`.pkpasses` packager enforcing `tutu-wallet/passes-android` constraints (256/8192 text caps, surrogate stripping, ISO-8601 UTC `expirationDate`, allowed `messageEncoding`, PNG header/pixel caps, deterministic SHA-1 `manifest.json`, root-level `pass-NN.pkpass` bundles).
+  - `PassExportProvider.java`: non-exported, read-only `ContentProvider` streaming staged packages from memory over an OS pipe (128-bit random tokens, 5-min TTL, LRU cap 6, supports `OpenableColumns.DISPLAY_NAME`/`SIZE`).
+  - `TutuCompanion.java`: certificate-pinned detector for `is.tutu.app` (`fcfcb7b1…`) and legacy `is.walt.app` (`6c8d5053…`), explicit-package `ACTION_VIEW` launcher (0 clicks for single passes), and share-sheet fallback.
+
+### Tests & Scripts
+- `src/test/java/de/passcatcher/app/PassCatcherTest.java`: standalone host unit tests (no JUnit JAR). Note: `test.sh` compiles an explicit list of Java sources — **if you add a new pure-Java class used by tests, add it to `javac` in `test.sh`.**
+- `src/test/resources/fixtures/` + `SHA256SUMS` + `scripts/generate_fixtures.py`: deterministic fixture suite verified on every `test.sh` run. If you intentionally change generated fixtures, regenerate and update `SHA256SUMS`.
+- `src/androidTest/java/de/passcatcher/app/PassCatcherTestRunner.java`: instrumentation runner targeting **only** `de.passcatcher.app.dev`, using isolated Keystore alias `passcatcher_inst_test_v1` and cleaning up created records.
+- `scripts/verify_qr.py`: host OpenCV + ZXing-C++ decoder for `--dump-qr` and `--device` instrumentation bitmaps.
+
+## Critical Invariants & Conventions
+
+- **No network leaks on redirects/bridges:** Never auto-follow redirects to Google/Samsung/Huawei servers or cross-origin hosts; always pause for user confirmation (`ConfirmationKind`).
+- **Explicit proxy fail-closed:** `PassFetcher` rejects non-`DIRECT` proxies because IP-pinned SSRF checks cannot validate the proxy target.
+- **No unverified trust claims:** Apple PKCS#7 and Google JWS signatures are **not** verified in PassCatcher; keep the badge and polling warnings intact. Do not forge a `signature` file in `TutuPassPackager`.
+- **Tutu eligibility:** Never auto-forward rotating TOTP tickets (Tutu ADR 0006), thin ID-only Google JWTs, Samsung/Huawei encrypted links, or Apple `.order` files — even in Pass-through mode, they must fall back to `SAVED` locally.
+- **Privacy defaults:** `FLAG_SECURE` defaults ON for all activities and dialogs; URLs are redacted by default and re-redacted on `onPause()`; copied secrets/URLs set `EXTRA_IS_SENSITIVE`; `allowBackup="false"` and backup exclusions stay enabled.
+- **Crash-safe storage:** In `PassStore`, always delete and verify the `.pending` batch journal *before* deleting `.committed`. Never write plaintext files to flash for Tutu handoff (`PassExportProvider` streams from memory).
+- **EN/DE string parity:** Keep `src/main/res/values/strings.xml` and `src/main/res/values-de/strings.xml` in exact key and format-specifier parity (currently 204/204):
+  ```bash
+  python3 -c 'import re,xml.etree.ElementTree as ET; g=lambda s:{(e.tag,e.get("name")):sorted(re.findall(r"%[0-9]+\$[sd]","".join(e.itertext()))) for e in ET.parse("src/main/res/values"+s+"/strings.xml").getroot()}; a,b=g(""),g("-de"); assert a==b, set(a)^set(b); print(len(a), "OK")'
+  ```
+- **Keep `README.md` and `CAPABILITIES.md` truthful:** Update version/assertion counts and distinguish emulator instrumentation (`androidInstrumentation: true`) from physical GrapheneOS hardware (`liveDeviceInstrumentation: false` unless actually run on a physical device).
+
+## Known Pitfalls
+
+- **`test.sh` source list:** Adding a pure-Java file imported by `PassCatcherTest` or `PassImportService` requires updating the explicit `javac` list in `test.sh`.
+- **Headless emulator GPU:** On this Linux host, Android 15 SwiftShader can crash; `AOSP_-_API_36_-_Android_16` with `-gpu host -no-window` boots cleanly and runs the full 9/9 suite.
+- **`file://` vs `content://`:** PassCatcher has no storage permission, so Android scoped storage blocks raw `file:///sdcard/...` intents in tests — use `content://` URIs when testing local file imports.
+- **Reproducibility:** `build.sh` pins `LC_ALL=C`, `TZ=UTC`, `SOURCE_DATE_EPOCH=1766400000`, and normalized ZIP timestamps. Avoid introducing timestamps, absolute paths, or nondeterministic iteration orders into generated artifacts.

@@ -554,7 +554,7 @@ public final class TutuPassPackager {
         return null;
     }
 
-    private static String sanitizeFilenameBase(String raw) {
+    static String sanitizeFilenameBase(String raw) {
         if (raw == null) return "pass";
         String cleaned = raw.replaceAll("[^A-Za-z0-9._-]", "_").replaceAll("_+", "_");
         while (cleaned.startsWith(".") || cleaned.startsWith("_")) cleaned = cleaned.substring(1);

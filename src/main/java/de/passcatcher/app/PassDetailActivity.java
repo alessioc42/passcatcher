@@ -45,6 +45,9 @@ public final class PassDetailActivity extends Activity {
     private static final int MAX_VISIBLE_ENTRIES = 100;
     private static final int MAX_CLIPBOARD_CHARS = 128_000;
     private static final int REQ_EXPORT_JSON = 2001;
+    private static final int REQ_SAVE_PKPASS = 2002;
+
+    private enum HandoffAction { OPEN_TUTU, SHARE }
 
     private PassCatcherApp app;
     private PassDetailCoordinator coordinator;
@@ -62,6 +65,9 @@ public final class PassDetailActivity extends Activity {
     private String resolvedFullSourceUrl;
     private long exportRevision = -1;
     private String exportId;
+    private String savePassId;
+    private String saveBundleId;
+    private boolean saveBundleMode;
     private boolean restoreFullscreen;
     private boolean hasHero;
     private Runnable redactVisibleUrls;
@@ -71,6 +77,9 @@ public final class PassDetailActivity extends Activity {
         super.onSaveInstanceState(state);
         state.putLong("exportRevision", exportRevision);
         state.putString("exportId", exportId);
+        state.putString("savePassId", savePassId);
+        state.putString("saveBundleId", saveBundleId);
+        state.putBoolean("saveBundleMode", saveBundleMode);
         state.putBoolean("fullscreen", barcodeController != null && barcodeController.isFullscreen());
     }
 
@@ -88,6 +97,9 @@ public final class PassDetailActivity extends Activity {
         if (savedInstanceState != null) {
             exportRevision = savedInstanceState.getLong("exportRevision", -1);
             exportId = savedInstanceState.getString("exportId");
+            savePassId = savedInstanceState.getString("savePassId");
+            saveBundleId = savedInstanceState.getString("saveBundleId");
+            saveBundleMode = savedInstanceState.getBoolean("saveBundleMode");
             restoreFullscreen = savedInstanceState.getBoolean("fullscreen");
         }
         app = (PassCatcherApp) getApplication();
@@ -106,6 +118,7 @@ public final class PassDetailActivity extends Activity {
 
         rootHost = new FrameLayout(this);
         rootHost.setBackgroundColor(UiKit.color(this, R.color.pc_bg));
+        UiKit.applySystemBarPadding(rootHost, 0, 0, 0, 0);
         setContentView(rootHost);
         showLoadingState();
         loadPassAsync();
@@ -172,6 +185,41 @@ public final class PassDetailActivity extends Activity {
                     if (isFinishing() || isDestroyed()) return;
                     Toast.makeText(this,
                             saved ? R.string.toast_export_saved : R.string.toast_export_failed,
+                            Toast.LENGTH_SHORT).show();
+                });
+            });
+        } else if (requestCode == REQ_SAVE_PKPASS) {
+            final String targetPassId = savePassId;
+            final String targetBundleId = saveBundleId;
+            final boolean isBundle = saveBundleMode;
+            savePassId = null;
+            saveBundleId = null;
+            saveBundleMode = false;
+            if (resultCode != RESULT_OK || targetPassId == null || data == null || data.getData() == null) return;
+            final Uri outUri = data.getData();
+            app.getIoExecutor().execute(() -> {
+                boolean ok = false;
+                try {
+                    if (!"content".equals(outUri.getScheme())) throw new IOException("Invalid URI scheme");
+                    List<PassModel.Summary> members = (isBundle && targetBundleId != null && !targetBundleId.isEmpty())
+                            ? app.getStore().listBundleMembers(targetBundleId) : null;
+                    TutuPassPackager.PackageResult pkg = buildPassPackageSync(targetPassId, members);
+                    if (pkg == null || pkg.bytes == null || pkg.bytes.length == 0) {
+                        throw new IOException("Empty package");
+                    }
+                    try (OutputStream out = getContentResolver().openOutputStream(outUri, "w")) {
+                        if (out == null) throw new IOException("Cannot open destination URI");
+                        out.write(pkg.bytes);
+                    }
+                    ok = true;
+                } catch (IOException | RuntimeException ignored) {
+                    ok = false;
+                }
+                final boolean saved = ok;
+                app.getMainHandler().post(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(this,
+                            saved ? R.string.toast_save_pass_ok : R.string.toast_save_pass_failed,
                             Toast.LENGTH_SHORT).show();
                 });
             });
@@ -245,7 +293,7 @@ public final class PassDetailActivity extends Activity {
         wrap.setOrientation(LinearLayout.VERTICAL);
         wrap.setBackgroundColor(bg);
         int pad = UiKit.dp(this, 16);
-        UiKit.applySystemBarPadding(wrap, pad, pad, pad, pad);
+        wrap.setPaddingRelative(pad, pad, pad, pad);
 
         Button back = UiKit.button(this, getString(R.string.btn_back), surfaceAlt, text);
         back.setLayoutParams(UiKit.lpWrapEndMargin(0));
@@ -295,7 +343,7 @@ public final class PassDetailActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = UiKit.dp(this, 16);
-        UiKit.applySystemBarPadding(root, pad, pad, pad, pad);
+        root.setPaddingRelative(pad, pad, pad, pad);
 
         // Top nav bar
         LinearLayout nav = new LinearLayout(this);
@@ -418,22 +466,76 @@ public final class PassDetailActivity extends Activity {
         box.setLayoutParams(UiKit.lpMatchWrap(UiKit.dp(this, 14)));
 
         boolean useTutu = det.isVerified();
-        Button primaryBtn = UiKit.button(this,
-                useTutu ? getString(R.string.btn_open_in_tutu) : getString(R.string.btn_share_pkpass),
-                accent, 0xFFFFFFFF);
         boolean hasBundle = bundleMembers != null && bundleMembers.size() > 1;
-        primaryBtn.setLayoutParams(UiKit.lpMatchWrap(hasBundle ? UiKit.dp(this, 8) : 0));
-        primaryBtn.setOnClickListener(v -> exportAndLaunchHandoff(primaryBtn, false, useTutu));
-        box.addView(primaryBtn);
+        int gap = UiKit.dp(this, 8);
+
+        if (useTutu) {
+            Button openTutuBtn = UiKit.button(this, getString(R.string.btn_open_in_tutu), accent, 0xFFFFFFFF);
+            openTutuBtn.setLayoutParams(UiKit.lpMatchWrap(gap));
+            openTutuBtn.setOnClickListener(v -> exportAndLaunchHandoff(openTutuBtn, false, HandoffAction.OPEN_TUTU));
+            box.addView(openTutuBtn);
+        }
+
+        LinearLayout singleRow = new LinearLayout(this);
+        singleRow.setOrientation(LinearLayout.HORIZONTAL);
+        singleRow.setLayoutParams(UiKit.lpMatchWrap(hasBundle ? UiKit.dp(this, 10) : 0));
+
+        Button shareBtn = UiKit.button(this,
+                getString(R.string.btn_share_pkpass),
+                useTutu ? surfaceAlt : accent,
+                useTutu ? UiKit.color(this, R.color.pc_text) : 0xFFFFFFFF);
+        LinearLayout.LayoutParams shareLp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        shareLp.setMarginEnd(gap);
+        shareBtn.setLayoutParams(shareLp);
+        shareBtn.setOnClickListener(v -> exportAndLaunchHandoff(shareBtn, false, HandoffAction.SHARE));
+        singleRow.addView(shareBtn);
+
+        Button saveBtn = UiKit.button(this,
+                getString(R.string.btn_save_pkpass),
+                surfaceAlt,
+                UiKit.color(this, R.color.pc_text));
+        saveBtn.setLayoutParams(new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        saveBtn.setOnClickListener(v -> confirmAndSavePass(false));
+        singleRow.addView(saveBtn);
+        box.addView(singleRow);
 
         if (hasBundle) {
             int n = bundleMembers.size();
-            Button bundleBtn = UiKit.button(this,
-                    useTutu ? getString(R.string.btn_open_bundle_in_tutu, n) : getString(R.string.btn_share_pkpasses, n),
-                    accentSoft, accentText);
-            bundleBtn.setLayoutParams(UiKit.lpMatchWrap(0));
-            bundleBtn.setOnClickListener(v -> exportAndLaunchHandoff(bundleBtn, true, useTutu));
-            box.addView(bundleBtn);
+            if (useTutu) {
+                Button bundleTutuBtn = UiKit.button(this,
+                        getString(R.string.btn_open_bundle_in_tutu, n),
+                        accentSoft, accentText);
+                bundleTutuBtn.setLayoutParams(UiKit.lpMatchWrap(gap));
+                bundleTutuBtn.setOnClickListener(v -> exportAndLaunchHandoff(bundleTutuBtn, true, HandoffAction.OPEN_TUTU));
+                box.addView(bundleTutuBtn);
+            }
+
+            LinearLayout bundleRow = new LinearLayout(this);
+            bundleRow.setOrientation(LinearLayout.HORIZONTAL);
+            bundleRow.setLayoutParams(UiKit.lpMatchWrap(0));
+
+            Button shareBundleBtn = UiKit.button(this,
+                    getString(R.string.btn_share_pkpasses_short, n),
+                    useTutu ? surfaceAlt : accentSoft,
+                    useTutu ? UiKit.color(this, R.color.pc_text) : accentText);
+            LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            sbLp.setMarginEnd(gap);
+            shareBundleBtn.setLayoutParams(sbLp);
+            shareBundleBtn.setOnClickListener(v -> exportAndLaunchHandoff(shareBundleBtn, true, HandoffAction.SHARE));
+            bundleRow.addView(shareBundleBtn);
+
+            Button saveBundleBtn = UiKit.button(this,
+                    getString(R.string.btn_save_pkpasses_short, n),
+                    surfaceAlt,
+                    UiKit.color(this, R.color.pc_text));
+            saveBundleBtn.setLayoutParams(new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            saveBundleBtn.setOnClickListener(v -> confirmAndSavePass(true));
+            bundleRow.addView(saveBundleBtn);
+            box.addView(bundleRow);
         } else if (det.state == TutuCompanion.TargetState.UNVERIFIED_SIGNATURE) {
             TextView warn = UiKit.text(this, getString(R.string.toast_tutu_unverified_signer), 11f, muted, false);
             LinearLayout.LayoutParams wLp = UiKit.lpMatchWrap(0);
@@ -444,7 +546,72 @@ public final class PassDetailActivity extends Activity {
         return box;
     }
 
-    private void exportAndLaunchHandoff(Button triggerBtn, boolean wholeBundle, boolean targetTutu) {
+    private void confirmAndSavePass(boolean wholeBundle) {
+        if (pass == null) return;
+        final PassModel selected = pass;
+        final boolean hasBundle = wholeBundle && bundleMembers != null && bundleMembers.size() > 1;
+        int titleRes = hasBundle ? R.string.btn_save_pkpasses_title : R.string.btn_save_pkpass;
+        showDialogSecurely(new AlertDialog.Builder(this)
+                .setTitle(titleRes)
+                .setMessage(R.string.confirm_save_pass)
+                .setPositiveButton(R.string.btn_save, (d, w) -> {
+                    if (selected == pass) launchPassSave(hasBundle);
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .create());
+    }
+
+    private void launchPassSave(boolean wholeBundle) {
+        if (pass == null) return;
+        boolean hasBundle = wholeBundle && pass.bundleId != null && !pass.bundleId.isEmpty()
+                && bundleMembers != null && bundleMembers.size() > 1;
+        String base = TutuPassPackager.sanitizeFilenameBase(
+                pass.title != null ? pass.title : pass.organization);
+        String ext = hasBundle ? ".pkpasses" : ".pkpass";
+        String mime = hasBundle ? TutuPassPackager.MIME_PKPASSES : TutuPassPackager.MIME_PKPASS;
+
+        savePassId = pass.id;
+        saveBundleId = hasBundle ? pass.bundleId : null;
+        saveBundleMode = hasBundle;
+
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType(mime);
+        intent.putExtra(Intent.EXTRA_TITLE, base + ext);
+        try {
+            startActivityForResult(intent, REQ_SAVE_PKPASS);
+        } catch (RuntimeException ex) {
+            savePassId = null;
+            saveBundleId = null;
+            saveBundleMode = false;
+            Toast.makeText(this, R.string.toast_save_pass_failed, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private TutuPassPackager.PackageResult buildPassPackageSync(String targetId,
+                                                                List<PassModel.Summary> membersSnapshot) throws IOException {
+        if (membersSnapshot != null && membersSnapshot.size() > 1) {
+            List<PassModel> models = new java.util.ArrayList<>(membersSnapshot.size());
+            Map<String, byte[]> origArchives = new LinkedHashMap<>();
+            Map<String, Map<String, byte[]>> imagesByPass = new LinkedHashMap<>();
+            for (PassModel.Summary s : membersSnapshot) {
+                PassModel m = app.getStore().load(s.id, false);
+                if (m == null) continue;
+                models.add(m);
+                byte[] orig = app.getStore().readOriginalPkpass(s.id);
+                if (orig != null) origArchives.put(s.id, orig);
+                else imagesByPass.put(s.id, app.getStore().readAllImages(s.id));
+            }
+            return TutuPassPackager.packageBundle(models, origArchives, imagesByPass);
+        }
+        PassModel fresh = app.getStore().load(targetId, false);
+        if (fresh == null) return null;
+        byte[] orig = app.getStore().readOriginalPkpass(targetId);
+        Map<String, byte[]> imgs = orig != null ? null : app.getStore().readAllImages(targetId);
+        return TutuPassPackager.packageSingle(fresh, orig, imgs);
+    }
+
+    private void exportAndLaunchHandoff(Button triggerBtn, boolean wholeBundle, HandoffAction action) {
         if (pass == null) return;
         final String targetId = pass.id;
         final List<PassModel.Summary> membersSnapshot = wholeBundle && bundleMembers != null
@@ -476,12 +643,7 @@ public final class PassDetailActivity extends Activity {
                         pkg = TutuPassPackager.packageBundle(models, origArchives, imagesByPass);
                     }
                 } else {
-                    PassModel fresh = app.getStore().load(targetId, false);
-                    if (fresh != null) {
-                        byte[] orig = app.getStore().readOriginalPkpass(targetId);
-                        Map<String, byte[]> imgs = orig != null ? null : app.getStore().readAllImages(targetId);
-                        pkg = TutuPassPackager.packageSingle(fresh, orig, imgs);
-                    }
+                    pkg = buildPassPackageSync(targetId, null);
                 }
             } catch (IOException | RuntimeException ignored) {
                 pkg = null;
@@ -502,7 +664,7 @@ public final class PassDetailActivity extends Activity {
                     Toast.makeText(this, R.string.toast_tutu_package_failed, Toast.LENGTH_SHORT).show();
                     return;
                 }
-                boolean ok = targetTutu
+                boolean ok = (action == HandoffAction.OPEN_TUTU)
                         ? TutuCompanion.launchInVerifiedTutu(this, finalPkg)
                         : TutuCompanion.launchSystemShare(this, finalPkg, getString(R.string.btn_share_pkpass));
                 if (!ok) {
@@ -876,19 +1038,33 @@ public final class PassDetailActivity extends Activity {
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.VERTICAL);
         TextView titleTv = UiKit.text(this, title, 12f, text, true);
-        titleTv.setLayoutParams(UiKit.lpMatchWrap(0));
+        titleTv.setLayoutParams(UiKit.lpMatchWrap(UiKit.dp(this, 8)));
         header.addView(titleTv);
 
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setLayoutParams(UiKit.lpMatchWrap(0));
+
         Button copyBtn = UiKit.button(this, getString(R.string.btn_copy), surfaceAlt, text);
-        copyBtn.setLayoutParams(UiKit.lpWrapEndMargin(UiKit.dp(this, 6)));
-        header.addView(copyBtn);
+        LinearLayout.LayoutParams copyLp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        copyLp.setMarginEnd(UiKit.dp(this, 6));
+        copyBtn.setLayoutParams(copyLp);
+        btnRow.addView(copyBtn);
 
         Button exportBtn = UiKit.button(this, getString(R.string.btn_export_json), surfaceAlt, text);
-        exportBtn.setLayoutParams(UiKit.lpWrapEndMargin(UiKit.dp(this, 6)));
-        header.addView(exportBtn);
+        LinearLayout.LayoutParams exportLp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        exportLp.setMarginEnd(UiKit.dp(this, 6));
+        exportBtn.setLayoutParams(exportLp);
+        btnRow.addView(exportBtn);
 
         Button toggleBtn = UiKit.button(this, getString(R.string.btn_show), accentSoft, accentText);
-        header.addView(toggleBtn);
+        LinearLayout.LayoutParams toggleLp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        toggleBtn.setLayoutParams(toggleLp);
+        btnRow.addView(toggleBtn);
+        header.addView(btnRow);
         card.addView(header);
 
         TextView code = UiKit.text(this, "", 11f, text, false);
@@ -998,16 +1174,27 @@ public final class PassDetailActivity extends Activity {
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.VERTICAL);
         TextView titleTv = UiKit.text(this, title, 12f, text, true);
-        titleTv.setLayoutParams(UiKit.lpMatchWrap(0));
+        titleTv.setLayoutParams(UiKit.lpMatchWrap(UiKit.dp(this, 8)));
         header.addView(titleTv);
 
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setLayoutParams(UiKit.lpMatchWrap(0));
+
         Button copyBtn = UiKit.button(this, getString(R.string.btn_copy), surfaceAlt, text);
-        copyBtn.setLayoutParams(UiKit.lpWrapEndMargin(UiKit.dp(this, 8)));
+        LinearLayout.LayoutParams copyLp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        copyLp.setMarginEnd(UiKit.dp(this, 8));
+        copyBtn.setLayoutParams(copyLp);
         copyBtn.setOnClickListener(v -> copyToClipboard(title, json, true));
-        header.addView(copyBtn);
+        btnRow.addView(copyBtn);
 
         Button toggleBtn = UiKit.button(this, getString(R.string.btn_show), accentSoft, accentText);
-        header.addView(toggleBtn);
+        LinearLayout.LayoutParams toggleLp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        toggleBtn.setLayoutParams(toggleLp);
+        btnRow.addView(toggleBtn);
+        header.addView(btnRow);
         card.addView(header);
 
         TextView code = UiKit.text(this, json, 11f, text, false);

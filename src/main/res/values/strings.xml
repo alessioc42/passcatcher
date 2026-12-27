@@ -205,8 +205,16 @@
     <string name="btn_tutu_unverified">Tutu Companion: Signer unverified</string>
     <string name="btn_open_in_tutu">Open in Tutu</string>
     <string name="btn_open_bundle_in_tutu">Open all %1$d tickets in Tutu</string>
-    <string name="btn_share_pkpass">Share as .pkpass</string>
+    <string name="btn_share_pkpass">Share .pkpass</string>
     <string name="btn_share_pkpasses">Share all %1$d tickets (.pkpasses)</string>
+    <string name="btn_share_pkpasses_short">Share all %1$d</string>
+    <string name="btn_save_pkpass">Save .pkpass</string>
+    <string name="btn_save_pkpasses_short">Save all %1$d</string>
+    <string name="btn_save_pkpasses_title">Save .pkpasses bundle</string>
+    <string name="btn_save">Save</string>
+    <string name="confirm_save_pass">The saved pass archive is unencrypted and may contain private ticket codes and access tokens. Save it only to a trusted location.</string>
+    <string name="toast_save_pass_ok">Pass archive saved</string>
+    <string name="toast_save_pass_failed">Could not save pass archive</string>
     <string name="status_preparing_tutu">Preparing .pkpass…</string>
     <string name="tutu_dialog_title">Tutu Companion Mode</string>
     <string name="tutu_status_verified">Detected verified Tutu Wallet (%1$s)</string>

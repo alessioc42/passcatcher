@@ -205,8 +205,16 @@
     <string name="btn_tutu_unverified">Tutu-Begleiter: Signatur ungeprüft</string>
     <string name="btn_open_in_tutu">In Tutu öffnen</string>
     <string name="btn_open_bundle_in_tutu">Alle %1$d Tickets in Tutu öffnen</string>
-    <string name="btn_share_pkpass">Als .pkpass teilen</string>
+    <string name="btn_share_pkpass">.pkpass teilen</string>
     <string name="btn_share_pkpasses">Alle %1$d Tickets teilen (.pkpasses)</string>
+    <string name="btn_share_pkpasses_short">Alle %1$d teilen</string>
+    <string name="btn_save_pkpass">.pkpass speichern</string>
+    <string name="btn_save_pkpasses_short">Alle %1$d speichern</string>
+    <string name="btn_save_pkpasses_title">.pkpasses-Paket speichern</string>
+    <string name="btn_save">Speichern</string>
+    <string name="confirm_save_pass">Das gespeicherte Pass-Archiv ist unverschlüsselt und kann private Ticketcodes und Zugangsdaten enthalten. Bitte nur an einem vertrauenswürdigen Ort speichern.</string>
+    <string name="toast_save_pass_ok">Pass-Archiv gespeichert</string>
+    <string name="toast_save_pass_failed">Pass-Archiv konnte nicht gespeichert werden</string>
     <string name="status_preparing_tutu">.pkpass wird vorbereitet…</string>
     <string name="tutu_dialog_title">Tutu-Begleitmodus</string>
     <string name="tutu_status_verified">Verifiziertes Tutu Wallet erkannt (%1$s)</string>

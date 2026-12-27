@@ -151,7 +151,20 @@ final class UiKit {
             v.setPadding(padLeft, baseTop + top, padRight, baseBottom + bottom);
             return insets;
         });
-        target.requestApplyInsets();
+        if (target.isAttachedToWindow()) {
+            target.requestApplyInsets();
+        } else {
+            target.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override
+                public void onViewAttachedToWindow(View v) {
+                    v.removeOnAttachStateChangeListener(this);
+                    v.requestApplyInsets();
+                }
+
+                @Override
+                public void onViewDetachedFromWindow(View v) {}
+            });
+        }
     }
 
     /**

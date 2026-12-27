@@ -1226,9 +1226,35 @@ public final class PassCatcherTest {
             String clamped = TutuPassPackager.clampText(weird, 256);
             assertEq(256, clamped.length(), "v17 name clamped to 256");
             assertTrue(clamped.indexOf('\uD800') < 0, "v17 unpaired high surrogate stripped");
+
+            // 9. Google Wallet field label humanization & readable nested field extraction
+            String nicePayload = "{\"iss\":\"rail@example.com\",\"typ\":\"savetowallet\",\"payload\":{\"transitObjects\":[{"
+                    + "\"id\":\"rail.nice.1\",\"tripType\":\"ONE_WAY\",\"passengerNames\":\"A. Example\","
+                    + "\"origin\":{\"airportIataCode\":\"BER\"},\"destination\":{\"airportIataCode\":\"MUC\"},"
+                    + "\"flightHeader\":{\"carrier\":{\"carrierIataCode\":\"LH\"},\"flightNumber\":\"194\"},"
+                    + "\"balance\":{\"currencyCode\":\"EUR\",\"micros\":12500000},"
+                    + "\"loyaltyPoints\":{\"label\":\"pts\",\"balance\":{\"int\":420}}"
+                    + "}]}}";
+            PassModel nice = JwtPassParser.parseJwt(hdr + "."
+                    + b64.encodeToString(nicePayload.getBytes(StandardCharsets.UTF_8)) + ".sig",
+                    "https://pay.google.com/gp/v/save/nice", 0L);
+            assertTrue(hasField(nice, "Origin", "BER"), "origin IATA humanized");
+            assertTrue(hasField(nice, "Destination", "MUC"), "destination IATA humanized");
+            assertTrue(hasField(nice, "Trip Type", "ONE_WAY"), "tripType humanized");
+            assertTrue(hasField(nice, "Passenger Names", "A. Example"), "passengerNames humanized");
+            assertTrue(hasField(nice, "Flight Header", "LH 194"), "flightHeader humanized");
+            assertTrue(hasField(nice, "Balance", "12.5 EUR"), "balance formatted");
+            assertTrue(hasField(nice, "Loyalty Points", "420 pts"), "loyaltyPoints formatted");
         } finally {
             PassStore.deleteRecursiveVerified(root);
         }
+    }
+
+    private static boolean hasField(PassModel pass, String label, String value) {
+        for (PassModel.PassField f : pass.fields) {
+            if (label.equals(f.label) && value.equals(f.value)) return true;
+        }
+        return false;
     }
 
     private static Map<String, byte[]> readZipEntries(byte[] zipBytes) throws IOException {
