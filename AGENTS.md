@@ -4,7 +4,7 @@ Development guide for **PassCatcher** (`de.passcatcher.app`, dev: `de.passcatche
 
 ## Quick Reference
 
-- **Current version:** `1.7.0` (`versionCode="8"`). Both `src/main/AndroidManifest.xml` and `src/main/java/de/passcatcher/app/AppVersion.java` must match (`build.sh` enforces this).
+- **Current version:** `1.8.0` (`versionCode="9"`). Both `src/main/AndroidManifest.xml` and `src/main/java/de/passcatcher/app/AppVersion.java` must match (`build.sh` enforces this).
 - **SDK / toolchain:** `minSdk 26`, `targetSdk 36`, Java source/target `--release 11`, Android build-tools `36.1.0`, platform `android-36`, no Gradle/Maven (shell scripts using `aapt2`, `javac`, `d8`, `zipalign`, `apksigner`).
 - **Runtime dependencies:** **None.** Keep the Android app pure Java + Android SDK. Third-party tools (`numpy`, `opencv-python`, `zxing-cpp==3.2.2`) are **host test verifiers only**.
 - **Permissions:** Only `android.permission.INTERNET`. Do not add storage, camera, NFC, or other permissions.
