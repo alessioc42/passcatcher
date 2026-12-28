@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="de.passcatcher.app"
+    package="dev.alessioc42.passcatcher"
     android:versionCode="9"
     android:versionName="1.8.0">
 
@@ -24,7 +24,7 @@
         android:targetSdkVersion="36" />
 
     <application
-        android:name="de.passcatcher.app.PassCatcherApp"
+        android:name="dev.alessioc42.passcatcher.PassCatcherApp"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:enableOnBackInvokedCallback="true"
@@ -36,7 +36,7 @@
         android:theme="@style/AppTheme">
 
         <activity
-            android:name="de.passcatcher.app.MainActivity"
+            android:name="dev.alessioc42.passcatcher.MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
@@ -167,13 +167,13 @@
         </activity>
 
         <activity
-            android:name="de.passcatcher.app.PassDetailActivity"
+            android:name="dev.alessioc42.passcatcher.PassDetailActivity"
             android:exported="false"
-            android:parentActivityName="de.passcatcher.app.MainActivity" />
+            android:parentActivityName="dev.alessioc42.passcatcher.MainActivity" />
 
         <provider
-            android:name="de.passcatcher.app.PassExportProvider"
-            android:authorities="de.passcatcher.app.export"
+            android:name="dev.alessioc42.passcatcher.PassExportProvider"
+            android:authorities="dev.alessioc42.passcatcher.export"
             android:exported="false"
             android:grantUriPermissions="true" />
     </application>

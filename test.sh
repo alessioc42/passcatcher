@@ -42,26 +42,26 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 
 javac --release 11 -Xlint:all -d "$OUT" \
-  "$ROOT/src/main/java/de/passcatcher/app/AppVersion.java" \
-  "$ROOT/src/main/java/de/passcatcher/app/PassExceptions.java" \
-  "$ROOT/src/main/java/de/passcatcher/app/MiniJson.java" \
-  "$ROOT/src/main/java/de/passcatcher/app/BarcodeSymbology.java" \
-  "$ROOT/src/main/java/de/passcatcher/app/BarcodeRefreshGuard.java" \
-  "$ROOT/src/main/java/de/passcatcher/app/TotpGenerator.java" \
-  "$ROOT/src/main/java/de/passcatcher/app/RotatingBarcodeSpec.java" \
-  "$ROOT/src/main/java/de/passcatcher/app/PassModel.java" \
-  "$ROOT/src/main/java/de/passcatcher/app/WalletUrlParser.java" \
-  "$ROOT/src/main/java/de/passcatcher/app/JwtPassParser.java" \
-  "$ROOT/src/main/java/de/passcatcher/app/PkPassParser.java" \
-  "$ROOT/src/main/java/de/passcatcher/app/PassFetcher.java" \
-  "$ROOT/src/main/java/de/passcatcher/app/StoreCipher.java" \
-  "$ROOT/src/main/java/de/passcatcher/app/PassStore.java" \
-  "$ROOT/src/main/java/de/passcatcher/app/TutuPassPackager.java" \
-  "$ROOT/src/main/java/de/passcatcher/app/PassImportService.java" \
-  "$ROOT/src/main/java/de/passcatcher/app/QrCodeEncoder.java" \
-  "$ROOT/src/main/java/de/passcatcher/app/Code128Encoder.java" \
-  "$ROOT/src/test/java/de/passcatcher/app/PassCatcherTest.java"
+  "$ROOT/src/main/java/dev/alessioc42/passcatcher/AppVersion.java" \
+  "$ROOT/src/main/java/dev/alessioc42/passcatcher/PassExceptions.java" \
+  "$ROOT/src/main/java/dev/alessioc42/passcatcher/MiniJson.java" \
+  "$ROOT/src/main/java/dev/alessioc42/passcatcher/BarcodeSymbology.java" \
+  "$ROOT/src/main/java/dev/alessioc42/passcatcher/BarcodeRefreshGuard.java" \
+  "$ROOT/src/main/java/dev/alessioc42/passcatcher/TotpGenerator.java" \
+  "$ROOT/src/main/java/dev/alessioc42/passcatcher/RotatingBarcodeSpec.java" \
+  "$ROOT/src/main/java/dev/alessioc42/passcatcher/PassModel.java" \
+  "$ROOT/src/main/java/dev/alessioc42/passcatcher/WalletUrlParser.java" \
+  "$ROOT/src/main/java/dev/alessioc42/passcatcher/JwtPassParser.java" \
+  "$ROOT/src/main/java/dev/alessioc42/passcatcher/PkPassParser.java" \
+  "$ROOT/src/main/java/dev/alessioc42/passcatcher/PassFetcher.java" \
+  "$ROOT/src/main/java/dev/alessioc42/passcatcher/StoreCipher.java" \
+  "$ROOT/src/main/java/dev/alessioc42/passcatcher/PassStore.java" \
+  "$ROOT/src/main/java/dev/alessioc42/passcatcher/TutuPassPackager.java" \
+  "$ROOT/src/main/java/dev/alessioc42/passcatcher/PassImportService.java" \
+  "$ROOT/src/main/java/dev/alessioc42/passcatcher/QrCodeEncoder.java" \
+  "$ROOT/src/main/java/dev/alessioc42/passcatcher/Code128Encoder.java" \
+  "$ROOT/src/test/java/dev/alessioc42/passcatcher/PassCatcherTest.java"
 
-java -Xmx128m -Dpasscatcher.fixtures="$FIX_DIR" -cp "$OUT" de.passcatcher.app.PassCatcherTest
+java -Xmx128m -Dpasscatcher.fixtures="$FIX_DIR" -cp "$OUT" dev.alessioc42.passcatcher.PassCatcherTest
 echo "=== Verifying QR (scale 2 & 6, UTF-8 + ISO-8859-1 ECI) & Code128 (ISO 15417 + mod-103) ==="
-java -Xmx128m -Dpasscatcher.fixtures="$FIX_DIR" -cp "$OUT" de.passcatcher.app.PassCatcherTest --dump-qr | python3 -O "$ROOT/scripts/verify_qr.py"
+java -Xmx128m -Dpasscatcher.fixtures="$FIX_DIR" -cp "$OUT" dev.alessioc42.passcatcher.PassCatcherTest --dump-qr | python3 -O "$ROOT/scripts/verify_qr.py"

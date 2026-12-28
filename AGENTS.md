@@ -1,10 +1,10 @@
 # AGENTS.md
 
-Development guide for **PassCatcher** (`de.passcatcher.app`, dev: `de.passcatcher.app.dev`), a zero-dependency, offline-first Android wallet pass interceptor, viewer, and Tutu Wallet companion.
+Development guide for **PassCatcher** (`dev.alessioc42.passcatcher`, dev: `dev.alessioc42.passcatcher.dev`), a zero-dependency, offline-first Android wallet pass interceptor, viewer, and Tutu Wallet companion.
 
 ## Quick Reference
 
-- **Current version:** `1.8.0` (`versionCode="9"`). Both `src/main/AndroidManifest.xml` and `src/main/java/de/passcatcher/app/AppVersion.java` must match (`build.sh` enforces this).
+- **Current version:** `1.8.0` (`versionCode="9"`). Both `src/main/AndroidManifest.xml` and `src/main/java/dev/alessioc42/passcatcher/AppVersion.java` must match (`build.sh` enforces this).
 - **SDK / toolchain:** `minSdk 26`, `targetSdk 36`, Java source/target `--release 11`, Android build-tools `36.1.0`, platform `android-36`, no Gradle/Maven (shell scripts using `aapt2`, `javac`, `d8`, `zipalign`, `apksigner`).
 - **Runtime dependencies:** **None.** Keep the Android app pure Java + Android SDK. Third-party tools (`numpy`, `opencv-python`, `zxing-cpp==3.2.2`) are **host test verifiers only**.
 - **Permissions:** Only `android.permission.INTERNET`. Do not add storage, camera, NFC, or other permissions.
@@ -18,7 +18,7 @@ Run from the repository root:
 # and independent QR (V1-V20 ECC M/L) + Code 128 (Sets B/C) decoding
 ./test.sh
 
-# Build isolated dev APK (dist/dev/PassCatcher-<ver>-dev.apk, package de.passcatcher.app.dev)
+# Build isolated dev APK (dist/dev/PassCatcher-<ver>-dev.apk, package dev.alessioc42.passcatcher.dev)
 ./build.sh
 
 # Build dev + androidTest APKs and run instrumentation on attached ADB device/emulator
@@ -52,11 +52,11 @@ Signing credentials **must live outside the repo** (default dir: `${XDG_DATA_HOM
   - `PASSCATCHER_EXPECTED_CERT_SHA256` (exact 64-hex signer SHA-256)
   - Optional: `PASSCATCHER_KEY_ALIAS` (default `passcatcher`)
 - `build.sh` fails closed if a release certificate matches the dev certificate (or if certificate extraction fails) and fails if a legacy `keystore/` directory exists inside the repo.
-- `build.sh` rewrites `android:authorities="de.passcatcher.app.export"` to `${APP_ID}.export` for dev builds so release and dev APKs can be installed side-by-side.
+- `build.sh` rewrites `android:authorities="dev.alessioc42.passcatcher.export"` to `${APP_ID}.export` for dev builds so release and dev APKs can be installed side-by-side.
 
 ## Architecture & Source Layout
 
-All app code lives in `src/main/java/de/passcatcher/app/`:
+All app code lives in `src/main/java/dev/alessioc42/passcatcher/`:
 
 - **Entry & UI (programmatic views, no XML layouts):**
   - `MainActivity.java`: launcher, intent receiver (`VIEW` / `SEND`), SAF file picker, import queue listener, link settings shortcut, recovery banner/dialog, Tutu Companion dialog.
@@ -91,9 +91,9 @@ All app code lives in `src/main/java/de/passcatcher/app/`:
   - `TutuCompanion.java`: certificate-pinned detector for `is.tutu.app` (`fcfcb7b1…`) and legacy `is.walt.app` (`6c8d5053…`), explicit-package `ACTION_VIEW` launcher (0 clicks for single passes), and share-sheet fallback.
 
 ### Tests & Scripts
-- `src/test/java/de/passcatcher/app/PassCatcherTest.java`: standalone host unit tests (no JUnit JAR). Note: `test.sh` compiles an explicit list of Java sources — **if you add a new pure-Java class used by tests, add it to `javac` in `test.sh`.**
+- `src/test/java/dev/alessioc42/passcatcher/PassCatcherTest.java`: standalone host unit tests (no JUnit JAR). Note: `test.sh` compiles an explicit list of Java sources — **if you add a new pure-Java class used by tests, add it to `javac` in `test.sh`.**
 - `src/test/resources/fixtures/` + `SHA256SUMS` + `scripts/generate_fixtures.py`: deterministic fixture suite verified on every `test.sh` run. If you intentionally change generated fixtures, regenerate and update `SHA256SUMS`.
-- `src/androidTest/java/de/passcatcher/app/PassCatcherTestRunner.java`: instrumentation runner targeting **only** `de.passcatcher.app.dev`, using isolated Keystore alias `passcatcher_inst_test_v1` and cleaning up created records.
+- `src/androidTest/java/dev/alessioc42/passcatcher/PassCatcherTestRunner.java`: instrumentation runner targeting **only** `dev.alessioc42.passcatcher.dev`, using isolated Keystore alias `passcatcher_inst_test_v1` and cleaning up created records.
 - `scripts/verify_qr.py`: host OpenCV + ZXing-C++ decoder for `--dump-qr` and `--device` instrumentation bitmaps.
 
 ## Critical Invariants & Conventions

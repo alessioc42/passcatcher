@@ -59,7 +59,7 @@ out_path, vname, vcode, apk_sha, cert_sha, plat_sha, dev_ok, device_kind, api = 
 javac_v = subprocess.check_output(["javac", "-version"], stderr=subprocess.STDOUT, text=True).strip()
 py_v = platform.python_version()
 data = {
-    "applicationId": "de.passcatcher.app",
+    "applicationId": "dev.alessioc42.passcatcher",
     "versionName": vname,
     "versionCode": int(vcode),
     "apkSha256": apk_sha,

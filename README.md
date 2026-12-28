@@ -38,9 +38,11 @@ Offline-first Android wallet pass interceptor, viewer, and optional **[Tutu Wall
 
 **Limits:** No issuer signature verification (PKCS#7/JWS), no explicit system HTTP proxy support, and JSON exports are unencrypted plaintext. See [CAPABILITIES.md](CAPABILITIES.md) for full technical bounds.
 
+On Android 12 and later, **Links (N/M)** shows how many supported web domains are enabled. Tap it to change your selection. Privacy, Tutu Wallet and Help are in the **⋮** menu.
+
 ## Tutu Companion Mode
 
-Tutu accepts `.pkpass`/`.pkpasses` files but does not handle wallet URLs, Google JWTs, or `.espass`. Enable it via **Tutu Companion** on the home screen (optional **Pass-through mode** skips saving a copy in PassCatcher).
+Tutu accepts `.pkpass`/`.pkpasses` files but does not handle wallet URLs, Google JWTs, or `.espass`. Enable it via **⋮ → Tutu Wallet** on the home screen (optional **Pass-through mode** skips saving a copy in PassCatcher).
 
 | Pass Type | Behavior | Clicks |
 |---|---|---|
@@ -76,7 +78,7 @@ Requires JDK 11+, Android SDK (`android-36`, build-tools `36.1.0`), and Python 3
 
 ```bash
 ./test.sh                        # Host tests (689 assertions) + QR/Code 128 verification
-./build.sh                       # Dev APK (de.passcatcher.app.dev, isolated dev key)
+./build.sh                       # Dev APK (dev.alessioc42.passcatcher.dev, isolated dev key)
 ./test-android.sh --require-device  # Android instrumentation tests (9/9)
 ./scripts/verify_reproducible.sh # Clean-build SHA-256 reproducibility check
 ./scripts/release.sh             # Full release gate (requires external release keystore)

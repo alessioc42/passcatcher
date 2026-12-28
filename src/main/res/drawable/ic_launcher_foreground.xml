@@ -4,20 +4,15 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Ticket silhouette with side notches -->
-    <path
-        android:fillColor="#E5E9F5"
-        android:pathData="M28,36h52a4,4 0 0,1 4,4v9a5,5 0 0,0 0,10v9a4,4 0 0,1 -4,4h-52a4,4 0 0,1 -4,-4v-9a5,5 0 0,0 0,-10v-9a4,4 0 0,1 4,-4z" />
-    <!-- Accent bar -->
-    <path
-        android:fillColor="#6366F1"
-        android:pathData="M28,36h52a4,4 0 0,1 4,4v5h-60v-5a4,4 0 0,1 4,-4z" />
-    <!-- Minimal QR glyph inside ticket -->
-    <path
-        android:fillColor="#171B26"
-        android:pathData="M34,51h10v10h-10zM36,53v6h6v-6zM38,55h2v2h-2zM48,51h4v4h-4zM54,51h4v4h-4zM48,57h4v4h-4zM54,57h10v4h-10zM60,51h4v4h-4z" />
-    <!-- Ticket text lines -->
-    <path
-        android:fillColor="#6366F1"
-        android:pathData="M68,52h10v2.5h-10zM68,57h7v2.5h-7z" />
+    <group
+        android:translateX="22.8"
+        android:translateY="22.8"
+        android:scaleX="2.6"
+        android:scaleY="2.6">
+        <!-- Material Icons "wallet" (filled, evenOdd cutouts matching Google/icon.kitchen) -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M18,4H6C3.79,4 2,5.79 2,8v8c0,2.21 1.79,4 4,4h12c2.21,0 4,-1.79 4,-4V8C22,5.79 20.21,4 18,4zM6,6h12c1.1,0 2,0.9 2,2v0.55C19.41,8.21 18.73,8 18,8H6C5.27,8 4.59,8.21 4,8.55V8C4,6.9 4.9,6 6,6zM19.63,10.84l-3.49,2.93c-0.24,0.2 -0.57,0.28 -0.88,0.2L4.15,11.25C4.45,10.52 5.16,10 6,10h12C18.67,10 19.26,10.34 19.63,10.84z" />
+    </group>
 </vector>

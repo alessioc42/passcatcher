@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="de.passcatcher.app.dev.test">
+    package="dev.alessioc42.passcatcher.dev.test">
 
     <uses-sdk
         android:minSdkVersion="26"
@@ -9,6 +9,6 @@
     <application android:label="PassCatcher Dev Tests" />
 
     <instrumentation
-        android:name="de.passcatcher.app.test.PassCatcherTestRunner"
-        android:targetPackage="de.passcatcher.app.dev" />
+        android:name="dev.alessioc42.passcatcher.test.PassCatcherTestRunner"
+        android:targetPackage="dev.alessioc42.passcatcher.dev" />
 </manifest>

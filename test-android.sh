@@ -20,7 +20,7 @@ cleanup() { rm -rf "$WORK"; }
 trap cleanup EXIT
 
 APP_CLASSES="$WORK/app-classes"
-# Build ONLY the isolated dev APK (de.passcatcher.app.dev, dev-only key — never touches release!)
+# Build ONLY the isolated dev APK (dev.alessioc42.passcatcher.dev, dev-only key — never touches release!)
 "$ROOT/build.sh" --export-classes-dir "$APP_CLASSES"
 
 DEV_DIST="$ROOT/dist/dev"
@@ -33,7 +33,7 @@ if [ ! -f "$MAIN_APK" ]; then
 fi
 
 BADGING="$("$BUILD_TOOLS/aapt2" dump badging "$MAIN_APK")"
-echo "$BADGING" | grep -q "name='de.passcatcher.app.dev'"
+echo "$BADGING" | grep -q "name='dev.alessioc42.passcatcher.dev'"
 echo "$BADGING" | grep -q "versionCode='$VERSION_CODE'"
 echo "$BADGING" | grep -q "versionName='$VERSION_NAME'"
 
@@ -44,7 +44,7 @@ KEY_ALIAS="${PASSCATCHER_DEV_KEY_ALIAS:-passcatcher-dev}"
 
 mkdir -p "$WORK/classes" "$WORK/dex"
 
-echo "[1/4] Linking instrumentation manifest (targetPackage=de.passcatcher.app.dev)..."
+echo "[1/4] Linking instrumentation manifest (targetPackage=dev.alessioc42.passcatcher.dev)..."
 "$BUILD_TOOLS/aapt2" link \
   -o "$WORK/test.unsigned.apk" \
   -I "$PLATFORM_JAR" \
@@ -54,7 +54,7 @@ echo "[2/4] Compiling instrumentation tests against dev app classes..."
 javac --release 11 -Xlint:deprecation \
   -classpath "$PLATFORM_JAR:$APP_CLASSES" \
   -d "$WORK/classes" \
-  "$ROOT/src/androidTest/java/de/passcatcher/app/PassCatcherTestRunner.java"
+  "$ROOT/src/androidTest/java/dev/alessioc42/passcatcher/PassCatcherTestRunner.java"
 
 echo "[3/4] Converting test classes to DEX..."
 mapfile -d '' TEST_CLASSES < <(find "$WORK/classes" -name '*.class' -print0 | sort -z)
@@ -82,7 +82,7 @@ cp "$WORK/test.unsigned.apk" "$WORK/test.apk"
 
 "$BUILD_TOOLS/apksigner" verify "$OUT_TEST_APK"
 MAIN_SHA="$(sha256sum "$MAIN_APK" | awk '{print $1}')"
-echo "Built instrumentation APK: $OUT_TEST_APK (for de.passcatcher.app.dev v$VERSION_NAME/$VERSION_CODE, SHA-256 $MAIN_SHA)"
+echo "Built instrumentation APK: $OUT_TEST_APK (for dev.alessioc42.passcatcher.dev v$VERSION_NAME/$VERSION_CODE, SHA-256 $MAIN_SHA)"
 
 if "$SDK/platform-tools/adb" get-state >/dev/null 2>&1; then
   DEV_MODEL="$("$SDK/platform-tools/adb" shell getprop ro.product.model 2>/dev/null | tr -d '\r')"
@@ -94,7 +94,7 @@ if "$SDK/platform-tools/adb" get-state >/dev/null 2>&1; then
   "$SDK/platform-tools/adb" install -r "$OUT_TEST_APK"
 
   set +e
-  INSTR_OUT="$("$SDK/platform-tools/adb" shell am instrument -w -r de.passcatcher.app.dev.test/de.passcatcher.app.test.PassCatcherTestRunner 2>&1)"
+  INSTR_OUT="$("$SDK/platform-tools/adb" shell am instrument -w -r dev.alessioc42.passcatcher.dev.test/dev.alessioc42.passcatcher.test.PassCatcherTestRunner 2>&1)"
   INSTR_RC=$?
   set -e
   echo "$INSTR_OUT" | grep -vE '^INSTRUMENTATION_RESULT: pc(qr|128)='

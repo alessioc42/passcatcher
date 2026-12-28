@@ -40,7 +40,7 @@ SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
 BUILD_TOOLS="$SDK/build-tools/36.1.0"
 PLATFORM_JAR="$SDK/platforms/android-36/android.jar"
 MANIFEST="$ROOT/src/main/AndroidManifest.xml"
-APP_VERSION_JAVA="$ROOT/src/main/java/de/passcatcher/app/AppVersion.java"
+APP_VERSION_JAVA="$ROOT/src/main/java/dev/alessioc42/passcatcher/AppVersion.java"
 
 canonical_path() {
   python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1"
@@ -133,7 +133,7 @@ DEV_DEFAULT_PASS="$KEYSTORE_DIR/.dev-only-pass"
 DEV_DEFAULT_ALIAS="${PASSCATCHER_DEV_KEY_ALIAS:-passcatcher-dev}"
 
 if [ "$RELEASE_MODE" -eq 1 ]; then
-  APP_ID="de.passcatcher.app"
+  APP_ID="dev.alessioc42.passcatcher"
   if [ -d "$ROOT/keystore" ]; then
     echo "ERROR: Legacy in-repo keystore directory still exists at $ROOT/keystore; remove it before building a release." >&2
     exit 1
@@ -167,9 +167,9 @@ if [ "$RELEASE_MODE" -eq 1 ]; then
     exit 1
   fi
 else
-  # Strictly isolated development build: separate applicationId (de.passcatcher.app.dev)
+  # Strictly isolated development build: separate applicationId (dev.alessioc42.passcatcher.dev)
   # and dedicated dev-only signing key (NEVER reads PASSCATCHER_KEYSTORE release credentials!)
-  APP_ID="de.passcatcher.app.dev"
+  APP_ID="dev.alessioc42.passcatcher.dev"
   mkdir -p "$KEYSTORE_DIR"
   chmod 700 "$KEYSTORE_DIR"
   KEYSTORE="${PASSCATCHER_DEV_KEYSTORE:-$DEV_DEFAULT_KEYSTORE}"
@@ -210,9 +210,9 @@ echo "[1/6] Compiling resources with aapt2..."
 
 echo "[2/6] Linking resources & generating R.java ($APP_ID v$VERSION_NAME / code $VERSION_CODE)..."
 LINK_MANIFEST="$MANIFEST"
-if [ "$APP_ID" != "de.passcatcher.app" ]; then
+if [ "$APP_ID" != "dev.alessioc42.passcatcher" ]; then
   LINK_MANIFEST="$WORK/AndroidManifest.xml"
-  sed "s/android:authorities=\"de\\.passcatcher\\.app\\.export\"/android:authorities=\"${APP_ID}.export\"/g" \
+  sed "s/dev[.]alessioc42[.]passcatcher[.]export/${APP_ID}.export/g" \
     "$MANIFEST" > "$LINK_MANIFEST"
 fi
 AAPT_LINK_ARGS=(
@@ -222,7 +222,7 @@ AAPT_LINK_ARGS=(
   --java "$WORK/gen"
   --auto-add-overlay
 )
-if [ "$APP_ID" != "de.passcatcher.app" ]; then
+if [ "$APP_ID" != "dev.alessioc42.passcatcher" ]; then
   AAPT_LINK_ARGS+=(--rename-manifest-package "$APP_ID")
 fi
 "$BUILD_TOOLS/aapt2" link "${AAPT_LINK_ARGS[@]}" "$WORK/res-compiled.zip"
