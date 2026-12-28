@@ -72,7 +72,7 @@ All app code lives in `src/main/java/dev/alessioc42/passcatcher/`:
   - `PassImportService.java`: pure-Java unified import, update, poll, refetch, and optional Tutu handoff orchestration (`HandoffMode`: `NONE`, `SAVE_AND_PACKAGE`, `PASS_THROUGH`).
   - `PassFetcher.java`: HTTPS-only fetcher with DNS resolution + private/reserved IP blocking, pinned-IP connect with issuer-host SNI/hostname verification, explicit proxy rejection, redirect classification, and Apple Web Service URL builder.
 - **Parsers & Model:**
-  - `WalletUrlParser.java`: URL classification (Google Wallet, Airship, PassKit, WalletPasses, Samsung, Huawei, generic HTTPS), bridge unwrapping, HTML `<a href>` extraction, strict JWT base64url decoding.
+  - `WalletUrlParser.java`: URL classification (Google Wallet, Airship, PassKit, Samsung, Huawei, generic HTTPS), HTML `<a href>` extraction, strict JWT base64url decoding.
   - `JwtPassParser.java`: Google Wallet Save JWT (7 object types, class merging, max 50 objects/JWT) and read-only Samsung/Huawei outer metadata parsers.
   - `PkPassParser.java`: Zip-Slip-safe parser for `.pkpass`, `.pkpasses` (max 50), `.order`, and `.espass`; preserves original Apple `.pkpass` bytes in `pass.payload.originalPkpassBytes` for Tutu signature verification.
   - `PassModel.java`: schema v4 model, `PassIdentity`, URL redaction, lifecycle computation, WCAG contrast utilities, persisted collection caps.
@@ -99,7 +99,7 @@ All app code lives in `src/main/java/dev/alessioc42/passcatcher/`:
 
 ## Critical Invariants & Conventions
 
-- **No network leaks on redirects/bridges:** Never auto-follow redirects to Google/Samsung/Huawei servers or cross-origin hosts; always pause for user confirmation (`ConfirmationKind`).
+- **No network leaks on redirects:** Never auto-follow redirects to Google/Samsung/Huawei servers or cross-origin hosts; always pause for user confirmation (`ConfirmationKind`).
 - **Explicit proxy fail-closed:** `PassFetcher` rejects non-`DIRECT` proxies because IP-pinned SSRF checks cannot validate the proxy target.
 - **No unverified trust claims:** Apple PKCS#7 and Google JWS signatures are **not** verified in PassCatcher; keep the badge and polling warnings intact. Do not forge a `signature` file in `TutuPassPackager`.
 - **Tutu eligibility:** Never auto-forward rotating TOTP tickets (Tutu ADR 0006), thin ID-only Google JWTs, Samsung/Huawei encrypted links, or Apple `.order` files — even in Pass-through mode, they must fall back to `SAVED` locally.

@@ -56,14 +56,6 @@
 
             <!-- GENERATED_HTTPS_ROUTES -->
 
-            <!-- WalletPasses custom scheme bridge -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="walletpasses" android:host="import" />
-            </intent-filter>
-
             <!-- Huawei Wallet custom scheme (read-only JWE header inspector) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

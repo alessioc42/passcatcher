@@ -9,7 +9,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Classifies standardized wallet URLs (Google Wallet, Airship, PassKit, WalletPasses,
+ * Classifies standardized wallet URLs (Google Wallet, Airship, PassKit,
  * Samsung Wallet, Huawei Wallet). All other HTTPS web-provider links route through
  * explicit user confirmation via Share/Paste for maximum reliability.
  */
@@ -18,7 +18,6 @@ public final class WalletUrlParser {
         AIRSHIP_ADAPTIVE,
         PASSKIT_ADAPTIVE,
         DIRECT_PKPASS,
-        WALLETPASSES_BRIDGE,
         GOOGLE_WALLET_SAVE,
         SAMSUNG_WALLET_LINK,
         HUAWEI_WALLET_LINK,
@@ -56,7 +55,7 @@ public final class WalletUrlParser {
 
     private static final Pattern ENCODED_DELIMITER = Pattern.compile("%(?:2f|3f|23|5c)", Pattern.CASE_INSENSITIVE);
     private static final Pattern ANY_WALLET_URL_PATTERN = Pattern.compile(
-            "(?:https://|walletpasses://|wallet://)[^\\s<>\"'\\])]+", Pattern.CASE_INSENSITIVE);
+            "(?:https://|wallet://)[^\\s<>\"'\\])]+", Pattern.CASE_INSENSITIVE);
     private static final Pattern RAW_JWT_PATTERN = Pattern.compile(
             "^[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}(?:\\.[A-Za-z0-9_-]*)?$");
     // Only extract URLs inside <a ... href="..."> attributes (avoids data-href, comments, scripts)
@@ -133,9 +132,6 @@ public final class WalletUrlParser {
                 return lowerScheme.equals("https") ? UrlKind.OTHER_HTTPS : UrlKind.INVALID;
             }
 
-            if (lowerScheme.equals("walletpasses") && lowerHost.equals("import")) {
-                return UrlKind.WALLETPASSES_BRIDGE;
-            }
             if (lowerScheme.equals("wallet") && lowerHost.equals("com.huawei.wallet")
                     && isHuaweiSavePath(path)) {
                 return UrlKind.HUAWEI_WALLET_LINK;
@@ -165,9 +161,6 @@ public final class WalletUrlParser {
                 case PASSKIT_ADAPTIVE:
                     if (path.length() <= 1) return UrlKind.OTHER_HTTPS;
                     break;
-                case WALLETPASSES_BRIDGE:
-                    if (findParamInQuery(uri.getRawQuery(), "u") == null) return UrlKind.OTHER_HTTPS;
-                    break;
                 default:
                     break;
             }
@@ -180,41 +173,6 @@ public final class WalletUrlParser {
     private static boolean isHuaweiSavePath(String path) {
         if (path == null) return false;
         return path.equals(HUAWEI_SAVE_PATH) || path.startsWith(HUAWEI_SAVE_PATH + "/");
-    }
-
-    /**
-     * Unwraps walletpass.io?u=<encoded> or walletpasses://import/<encoded> into the inner HTTPS URL.
-     */
-    public static String unwrapWalletPassesBridge(String bridgeUrl) {
-        if (bridgeUrl == null) return null;
-        try {
-            URI uri = URI.create(bridgeUrl.trim());
-            String scheme = uri.getScheme();
-            String host = uri.getHost();
-            if (scheme == null || host == null) return null;
-
-            String encoded = null;
-            if (scheme.equalsIgnoreCase("walletpasses") && host.equalsIgnoreCase("import")) {
-                String ssp = uri.getRawSchemeSpecificPart(); // preserves unencoded ?query too
-                int idx = ssp.toLowerCase(Locale.ROOT).indexOf("import/");
-                if (idx >= 0) {
-                    encoded = ssp.substring(idx + "import/".length());
-                }
-            } else if (scheme.equalsIgnoreCase("https")
-                    && classify(bridgeUrl) == UrlKind.WALLETPASSES_BRIDGE) {
-                encoded = findParamInQuery(uri.getRawQuery(), "u");
-            }
-            if (encoded == null || encoded.isEmpty()) return null;
-            String decoded = percentDecodeOnly(encoded).trim();
-            URI inner = URI.create(decoded).normalize();
-            if ("https".equalsIgnoreCase(inner.getScheme()) && inner.getHost() != null
-                    && inner.getRawUserInfo() == null) {
-                return inner.toString();
-            }
-        } catch (IllegalArgumentException ignored) {
-            return null;
-        }
-        return null;
     }
 
     /**
@@ -272,7 +230,7 @@ public final class WalletUrlParser {
     /**
      * Extracts Google Wallet, direct .pkpass, Samsung Wallet, or Huawei Wallet links
      * strictly from HTML <a href="..."> attributes, resolving relative and protocol-relative
-     * hrefs against baseUrl when provided (does NOT auto-unwrap bridge URLs).
+     * hrefs against baseUrl when provided.
      */
     public static HtmlLinkHints extractLinksFromHtml(String html, String baseUrl) {
         if (html == null || html.isEmpty()) return new HtmlLinkHints(null, null, null, null);
@@ -307,7 +265,7 @@ public final class WalletUrlParser {
                 sw = resolved;
             } else if (hw == null && kind == UrlKind.HUAWEI_WALLET_LINK) {
                 hw = resolved;
-            } else if (pk == null && kind != UrlKind.WALLETPASSES_BRIDGE) {
+            } else if (pk == null) {
                 String lower = resolved.toLowerCase(Locale.ROOT);
                 if (lower.startsWith("https://")) {
                     String pathPart = URI.create(lower).getRawPath();

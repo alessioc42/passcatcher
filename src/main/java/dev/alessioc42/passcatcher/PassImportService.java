@@ -38,7 +38,6 @@ public final class PassImportService {
         NONE,
         NO_VALID_URL,
         UNSUPPORTED_URL,
-        BRIDGE_UNWRAP_FAILED,
         ARCHIVE_READ_FAILED,
         JWT_DECODE_FAILED,
         JWT_TOO_MANY_OBJECTS,
@@ -51,7 +50,6 @@ public final class PassImportService {
         CONFLICT_CONCURRENT,
         STORAGE_ERROR,
         NO_SOURCE_URL,
-        WALLETPASSES_REFETCH_UNSUPPORTED,
         FILE_OPEN_FAILED,
         FILE_TOO_LARGE,
         PRIVATE_PATH_BLOCKED,
@@ -60,7 +58,6 @@ public final class PassImportService {
 
     public enum ConfirmationKind {
         NONE,
-        WALLETPASSES_BRIDGE,
         NON_STANDARD_HOST,
         HTML_LANDING_PKPASS,
         CROSS_ORIGIN_REDIRECT
@@ -193,16 +190,6 @@ public final class PassImportService {
                 return finalizeBatch(Collections.singletonList(
                         JwtPassParser.parseHuaweiWalletLink(extracted, nowMillis)),
                         0, null, null, null, null, null, handoffMode);
-            case WALLETPASSES_BRIDGE: {
-                String unwrapped = WalletUrlParser.unwrapWalletPassesBridge(extracted);
-                if (unwrapped == null) {
-                    return Outcome.error(PassError.BRIDGE_UNWRAP_FAILED, "Could not unwrap WalletPasses bridge URL.");
-                }
-                return Outcome.needsConfirmation(
-                        ConfirmationKind.WALLETPASSES_BRIDGE,
-                        unwrapped, unwrapped, PassModel.SourceType.WAAS_PKPASS,
-                        Collections.singletonList(extracted));
-            }
             case AIRSHIP_ADAPTIVE:
                 return fetchAndImport(extracted, extracted, PassModel.SourceType.AIRSHIP_PKPASS,
                         Collections.emptyList(), true, nowMillis, handoffMode);
@@ -237,7 +224,6 @@ public final class PassImportService {
             case SAMSUNG_WALLET_LINK:
             case HUAWEI_WALLET_LINK:
             case RAW_JWT:
-            case WALLETPASSES_BRIDGE:
                 return importFromText(targetUrl, nowMillis, handoffMode);
             default:
                 return fetchAndImport(originalUrl, targetUrl, srcType, outerChain, allowHtmlFollow, nowMillis, handoffMode);
@@ -322,10 +308,6 @@ public final class PassImportService {
 
     private static Outcome updateConsent(PassFetcher.FetchResult res, PassModel existing) {
         String target = res.kind == PassFetcher.FetchResult.Kind.CONSENT ? res.finalUrl : null;
-        if (res.kind == PassFetcher.FetchResult.Kind.BRIDGE) {
-            target = WalletUrlParser.unwrapWalletPassesBridge(res.finalUrl);
-            if (target == null) return Outcome.error(PassError.BRIDGE_UNWRAP_FAILED, "Invalid bridge");
-        }
         if (target == null) return null;
         return Outcome.needsConfirmation(ConfirmationKind.CROSS_ORIGIN_REDIRECT, target,
                 existing.sourceUrl, existing.sourceType, res.redirectChain);
@@ -346,12 +328,6 @@ public final class PassImportService {
         }
         try {
             String target = confirmed == null ? original : confirmed;
-            if (WalletUrlParser.classify(target) == WalletUrlParser.UrlKind.WALLETPASSES_BRIDGE) {
-                String inner = WalletUrlParser.unwrapWalletPassesBridge(target);
-                if (inner == null) return Outcome.error(PassError.BRIDGE_UNWRAP_FAILED, "Invalid bridge");
-                return Outcome.needsConfirmation(ConfirmationKind.WALLETPASSES_BRIDGE, inner, existing.sourceUrl,
-                        existing.sourceType, Collections.singletonList(target));
-            }
             PassFetcher.FetchResult res = fetchUpdateTarget(target);
             Outcome pause = updateConsent(res, existing);
             if (pause != null) return pause;
@@ -433,16 +409,6 @@ public final class PassImportService {
         try {
             PassFetcher.FetchResult res = network.fetchPass(targetUrl);
             List<String> mergedChain = mergeChains(outerChain, res.redirectChain);
-
-            if (res.kind == PassFetcher.FetchResult.Kind.BRIDGE) {
-                String unwrapped = WalletUrlParser.unwrapWalletPassesBridge(res.finalUrl);
-                if (unwrapped == null) {
-                    return Outcome.error(PassError.BRIDGE_UNWRAP_FAILED, "Redirected WalletPasses bridge could not be unwrapped.");
-                }
-                return Outcome.needsConfirmation(
-                        ConfirmationKind.WALLETPASSES_BRIDGE,
-                        unwrapped, originalUrl, srcType, mergedChain);
-            }
 
             if (res.kind == PassFetcher.FetchResult.Kind.CONSENT) {
                 return Outcome.needsConfirmation(

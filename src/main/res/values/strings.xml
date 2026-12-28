@@ -97,8 +97,6 @@
     <string name="confirm_delete_msg">This permanently removes the pass and its cached images from PassCatcher.</string>
     <string name="confirm_copy_secret_title">Copy sensitive data?</string>
     <string name="confirm_copy_secret_msg">This content may contain ticket tokens, auth credentials, or TOTP seeds. Copy to clipboard?</string>
-    <string name="confirm_bridge_title">Fetch unwrapped WalletPasses link?</string>
-    <string name="confirm_bridge_msg">This bridge points to:\n\n%1$s\n\nFetch it with User-Agent: iPhone?</string>
     <string name="confirm_host_title">Fetch this link?</string>
     <string name="confirm_host_msg">This link is outside the configured pass routes:\n\n%1$s\n\nFetch it with User-Agent: iPhone?</string>
     <string name="confirm_html_title">Download pass link found in page?</string>
@@ -139,7 +137,6 @@
     <string name="error_network_hint">Network unavailable or blocked (check GrapheneOS Network permission if fetching a remote link). Local files and Google Wallet JWT links work offline.</string>
     <string name="err_no_valid_url">No valid HTTPS wallet URL or JWT found.</string>
     <string name="err_unsupported_url">Unsupported URL format.</string>
-    <string name="err_bridge_unwrap">Could not unwrap WalletPasses bridge URL.</string>
     <string name="err_archive_read">Could not read or validate pass archive.</string>
     <string name="err_jwt_decode">Could not decode Google Wallet JWT payload.</string>
     <string name="err_jwt_too_many">Google Wallet JWT exceeds the maximum supported ticket limit.</string>
@@ -152,7 +149,6 @@
     <string name="err_conflict">Pass was changed or deleted while updating.</string>
     <string name="err_storage">Could not save pass securely to local storage.</string>
     <string name="err_no_source_url">Pass has no source URL to re-fetch.</string>
-    <string name="err_bridge_refetch">Server redirected to a WalletPasses bridge; paste the URL on the home screen to confirm.</string>
     <string name="err_file_open">Cannot open selected file.</string>
     <string name="err_file_too_large">Selected pass archive exceeds the maximum allowed size.</string>
     <string name="err_private_path">Refusing to open private app storage path.</string>

@@ -514,7 +514,6 @@ public final class PassCatcherApp extends Application {
                 return executeLocalUriImport(clipUri, now, null, mode);
             }
             if ("https".equalsIgnoreCase(scheme)
-                    || "walletpasses".equalsIgnoreCase(scheme)
                     || "wallet".equalsIgnoreCase(scheme)) {
                 return importService.importFromText(clipUri.toString(), now, mode);
             }

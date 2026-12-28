@@ -1027,7 +1027,6 @@ public final class PassDetailActivity extends Activity {
         if (sourceKind == WalletUrlParser.UrlKind.AIRSHIP_ADAPTIVE
                 || sourceKind == WalletUrlParser.UrlKind.DIRECT_PKPASS
                 || sourceKind == WalletUrlParser.UrlKind.PASSKIT_ADAPTIVE
-                || sourceKind == WalletUrlParser.UrlKind.WALLETPASSES_BRIDGE
                 || sourceKind == WalletUrlParser.UrlKind.OTHER_HTTPS) {
             Button refetch = UiKit.button(this, getString(R.string.btn_refetch_url), accentSoft, accentText);
             refetch.setOnClickListener(v -> refetchPass(refetch));

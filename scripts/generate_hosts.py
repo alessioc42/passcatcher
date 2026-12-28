@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MARKER = "            <!-- GENERATED_HTTPS_ROUTES -->"
 HANDLERS = {
     "airship": "AIRSHIP_ADAPTIVE", "passkit": "PASSKIT_ADAPTIVE",
-    "google": "GOOGLE_WALLET_SAVE", "bridge": "WALLETPASSES_BRIDGE",
+    "google": "GOOGLE_WALLET_SAVE",
     "samsung": "SAMSUNG_WALLET_LINK", "huawei": "HUAWEI_WALLET_LINK",
     "direct": "DIRECT_PKPASS",
 }
@@ -43,7 +43,7 @@ def validate(entries):
         key, = row.keys() - {"host", "handler"}
         value = row[key]
         if key == "anyPath":
-            if value is not True or handler not in ("passkit", "bridge"):
+            if value is not True or handler != "passkit":
                 raise ValueError(f"unrestricted route for {host}")
         elif (key not in MATCHERS or not isinstance(value, str)
               or not re.fullmatch(r"[a-zA-Z0-9._~/-]+", value)

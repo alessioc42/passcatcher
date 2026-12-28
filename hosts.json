@@ -1,15 +1,21 @@
 [
   {"host": "a.swallet.link", "pathPrefix": "/atw/", "handler": "samsung"},
+  {"host": "app.passcreator.com", "path": "/passinstance/pkpass", "handler": "direct"},
+  {"host": "app.tickets-and-passes.com", "path": "/api/AppleCustomerPass", "handler": "direct"},
+  {"host": "app.tickets-and-passes.com", "path": "/api/ApplePass", "handler": "direct"},
   {"host": "mobilepass.cineworld.co.uk", "path": "/v1/Passes/pass.uk.co.cineworld.event.ticket", "handler": "direct"},
+  {"host": "passworks.io", "pathSuffix": ".pkpass", "handler": "direct"},
   {"host": "pay.google.com", "pathPrefix": "/gp/v/save/", "handler": "google"},
   {"host": "pay.sandbox.google.com", "pathPrefix": "/gp/v/save/", "handler": "google"},
-  {"host": "pskt.io", "anyPath": true, "handler": "passkit"},
   {"host": "pub1.pskt.io", "anyPath": true, "handler": "passkit"},
   {"host": "pub2.pskt.io", "anyPath": true, "handler": "passkit"},
+  {"host": "reach-api.urbanairship.com", "path": "/v1/pass/adaptive", "handler": "airship"},
   {"host": "reach-api.urbanairship.com", "pathPrefix": "/v1/pass/adaptive/", "handler": "airship"},
   {"host": "reach-api.urbanairship.com", "pathPrefix": "/v1/download/pass/", "handler": "airship"},
+  {"host": "wallet-api.asnapieu.com", "path": "/v1/pass/adaptive", "handler": "airship"},
   {"host": "wallet-api.asnapieu.com", "pathPrefix": "/v1/pass/adaptive/", "handler": "airship"},
   {"host": "wallet-api.asnapieu.com", "pathPrefix": "/v1/download/pass/", "handler": "airship"},
+  {"host": "wallet-api.urbanairship.com", "path": "/v1/pass/adaptive", "handler": "airship"},
   {"host": "wallet-api.urbanairship.com", "pathPrefix": "/v1/pass/adaptive/", "handler": "airship"},
   {"host": "wallet-api.urbanairship.com", "pathPrefix": "/v1/download/pass/", "handler": "airship"},
   {"host": "walletpass-dra.cloud.huawei.com", "path": "/walletkit/consumer/pass/save", "handler": "huawei"},
@@ -19,7 +25,5 @@
   {"host": "walletpass-dre.cloud.huawei.com", "path": "/walletkit/consumer/pass/save", "handler": "huawei"},
   {"host": "walletpass-dre.cloud.huawei.com", "pathPrefix": "/walletkit/consumer/pass/save/", "handler": "huawei"},
   {"host": "walletpass-drru.cloud.huawei.com", "path": "/walletkit/consumer/pass/save", "handler": "huawei"},
-  {"host": "walletpass-drru.cloud.huawei.com", "pathPrefix": "/walletkit/consumer/pass/save/", "handler": "huawei"},
-  {"host": "walletpass.io", "anyPath": true, "handler": "bridge"},
-  {"host": "www.walletpass.io", "anyPath": true, "handler": "bridge"}
+  {"host": "walletpass-drru.cloud.huawei.com", "pathPrefix": "/walletkit/consumer/pass/save/", "handler": "huawei"}
 ]

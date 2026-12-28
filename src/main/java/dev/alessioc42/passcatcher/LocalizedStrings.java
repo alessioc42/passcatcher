@@ -26,8 +26,6 @@ final class LocalizedStrings {
                 return ctx.getString(R.string.err_no_valid_url);
             case UNSUPPORTED_URL:
                 return ctx.getString(R.string.err_unsupported_url);
-            case BRIDGE_UNWRAP_FAILED:
-                return ctx.getString(R.string.err_bridge_unwrap);
             case ARCHIVE_READ_FAILED:
                 return ctx.getString(R.string.err_archive_read);
             case JWT_DECODE_FAILED:
@@ -52,8 +50,6 @@ final class LocalizedStrings {
                 return ctx.getString(R.string.err_storage);
             case NO_SOURCE_URL:
                 return ctx.getString(R.string.err_no_source_url);
-            case WALLETPASSES_REFETCH_UNSUPPORTED:
-                return ctx.getString(R.string.err_bridge_refetch);
             case FILE_OPEN_FAILED:
                 return ctx.getString(R.string.err_file_open);
             case FILE_TOO_LARGE:
@@ -68,8 +64,6 @@ final class LocalizedStrings {
     static String confirmationTitle(Context ctx, PassImportService.ConfirmationKind kind) {
         if (kind == null) return ctx.getString(R.string.confirm_host_title);
         switch (kind) {
-            case WALLETPASSES_BRIDGE:
-                return ctx.getString(R.string.confirm_bridge_title);
             case HTML_LANDING_PKPASS:
                 return ctx.getString(R.string.confirm_html_title);
             case CROSS_ORIGIN_REDIRECT:
@@ -83,8 +77,6 @@ final class LocalizedStrings {
         String url = redactedUrl == null ? "" : redactedUrl;
         if (kind == null) return ctx.getString(R.string.confirm_host_msg, url);
         switch (kind) {
-            case WALLETPASSES_BRIDGE:
-                return ctx.getString(R.string.confirm_bridge_msg, url);
             case HTML_LANDING_PKPASS:
                 return ctx.getString(R.string.confirm_html_msg, url);
             case CROSS_ORIGIN_REDIRECT:

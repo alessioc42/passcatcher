@@ -97,8 +97,6 @@
     <string name="confirm_delete_msg">Der Pass und alle gespeicherten Bilder werden dauerhaft entfernt.</string>
     <string name="confirm_copy_secret_title">Sensible Daten kopieren?</string>
     <string name="confirm_copy_secret_msg">Dieser Inhalt kann Ticket-Tokens, Zugangsdaten oder TOTP-Schlüssel enthalten. In die Zwischenablage kopieren?</string>
-    <string name="confirm_bridge_title">WalletPasses-Ziel-Link abrufen?</string>
-    <string name="confirm_bridge_msg">Diese Weiterleitung zeigt auf:\n\n%1$s\n\nMit User-Agent „iPhone“ abrufen?</string>
     <string name="confirm_host_title">Diesen Link abrufen?</string>
     <string name="confirm_host_msg">Dieser Link entspricht keiner eingerichteten Pass-Route:\n\n%1$s\n\nMit User-Agent „iPhone“ abrufen?</string>
     <string name="confirm_html_title">Pass-Link von Webseite laden?</string>
@@ -139,7 +137,6 @@
     <string name="error_network_hint">Netzwerk nicht verfügbar oder blockiert (GrapheneOS-Netzwerkberechtigung prüfen). Lokale Dateien und Google-Wallet-JWTs funktionieren offline.</string>
     <string name="err_no_valid_url">Keine gültige HTTPS-Wallet-URL oder kein JWT gefunden.</string>
     <string name="err_unsupported_url">Nicht unterstütztes URL-Format.</string>
-    <string name="err_bridge_unwrap">WalletPasses-Bridge-URL konnte nicht entpackt werden.</string>
     <string name="err_archive_read">Pass-Archiv konnte nicht gelesen oder geprüft werden.</string>
     <string name="err_jwt_decode">Google-Wallet-JWT konnte nicht dekodiert werden.</string>
     <string name="err_jwt_too_many">Google-Wallet-JWT überschreitet die maximale Ticketanzahl.</string>
@@ -152,7 +149,6 @@
     <string name="err_conflict">Pass wurde während der Aktualisierung geändert oder gelöscht.</string>
     <string name="err_storage">Pass konnte nicht sicher im lokalen Speicher abgelegt werden.</string>
     <string name="err_no_source_url">Pass besitzt keine Quell-URL zum erneuten Abrufen.</string>
-    <string name="err_bridge_refetch">Server leitete zu einer WalletPasses-Bridge weiter; URL auf der Startseite bestätigen.</string>
     <string name="err_file_open">Ausgewählte Datei konnte nicht geöffnet werden.</string>
     <string name="err_file_too_large">Ausgewähltes Pass-Archiv überschreitet die maximale Dateigröße.</string>
     <string name="err_private_path">Zugriff auf privaten App-Speicherpfad verweigert.</string>

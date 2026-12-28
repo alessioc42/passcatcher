@@ -7,16 +7,22 @@ The app also checks provider-specific requirements before importing.
 | Domain | Path rule | Handler |
 |---|---|---|
 | `a.swallet.link` | pathPrefix `/atw/` | samsung |
+| `app.passcreator.com` | path `/passinstance/pkpass` | direct |
+| `app.tickets-and-passes.com` | path `/api/AppleCustomerPass` | direct |
+| `app.tickets-and-passes.com` | path `/api/ApplePass` | direct |
 | `mobilepass.cineworld.co.uk` | path `/v1/Passes/pass.uk.co.cineworld.event.ticket` | direct |
+| `passworks.io` | pathSuffix `.pkpass` | direct |
 | `pay.google.com` | pathPrefix `/gp/v/save/` | google |
 | `pay.sandbox.google.com` | pathPrefix `/gp/v/save/` | google |
-| `pskt.io` | Any path | passkit |
 | `pub1.pskt.io` | Any path | passkit |
 | `pub2.pskt.io` | Any path | passkit |
+| `reach-api.urbanairship.com` | path `/v1/pass/adaptive` | airship |
 | `reach-api.urbanairship.com` | pathPrefix `/v1/download/pass/` | airship |
 | `reach-api.urbanairship.com` | pathPrefix `/v1/pass/adaptive/` | airship |
+| `wallet-api.asnapieu.com` | path `/v1/pass/adaptive` | airship |
 | `wallet-api.asnapieu.com` | pathPrefix `/v1/download/pass/` | airship |
 | `wallet-api.asnapieu.com` | pathPrefix `/v1/pass/adaptive/` | airship |
+| `wallet-api.urbanairship.com` | path `/v1/pass/adaptive` | airship |
 | `wallet-api.urbanairship.com` | pathPrefix `/v1/download/pass/` | airship |
 | `wallet-api.urbanairship.com` | pathPrefix `/v1/pass/adaptive/` | airship |
 | `walletpass-dra.cloud.huawei.com` | path `/walletkit/consumer/pass/save` | huawei |
@@ -27,5 +33,3 @@ The app also checks provider-specific requirements before importing.
 | `walletpass-dre.cloud.huawei.com` | pathPrefix `/walletkit/consumer/pass/save/` | huawei |
 | `walletpass-drru.cloud.huawei.com` | path `/walletkit/consumer/pass/save` | huawei |
 | `walletpass-drru.cloud.huawei.com` | pathPrefix `/walletkit/consumer/pass/save/` | huawei |
-| `walletpass.io` | Any path | bridge |
-| `www.walletpass.io` | Any path | bridge |

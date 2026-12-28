@@ -42,7 +42,7 @@ public final class PassFetcher {
         public final String finalUrl;
         public final List<String> redirectChain;
         public final byte[] body;
-        public enum Kind { CONTENT, UNCHANGED, GOOGLE, SAMSUNG, HUAWEI, BRIDGE, CONSENT }
+        public enum Kind { CONTENT, UNCHANGED, GOOGLE, SAMSUNG, HUAWEI, CONSENT }
         public final Kind kind;
 
         private FetchResult(Kind kind, int status, String url, List<String> chain, byte[] body,
@@ -171,7 +171,6 @@ public final class PassFetcher {
             case GOOGLE_WALLET_SAVE: kind = FetchResult.Kind.GOOGLE; break;
             case SAMSUNG_WALLET_LINK: kind = FetchResult.Kind.SAMSUNG; break;
             case HUAWEI_WALLET_LINK: kind = FetchResult.Kind.HUAWEI; break;
-            case WALLETPASSES_BRIDGE: kind = FetchResult.Kind.BRIDGE; break;
             default:
                 // Direct download consent covers registered paths only, even on the same host.
                 if (sameOrigin(from, requireHttps(to))

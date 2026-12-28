@@ -36,7 +36,7 @@ Android enables links **per domain**, while PassCatcher enforces the configured 
 
    - Use a lowercase exact DNS `host` and one case-sensitive rule (`path`, `pathPrefix`, or `pathSuffix`).
    - `direct` routes fetch without the initial prompt, do not follow HTML links, and require confirmation for redirects outside registered direct routes or to another origin.
-   - Only dedicated PassKit and WalletPasses bridge hosts may use `"anyPath": true`. Complex provider protocols (`airship`, `passkit`, `google`, `bridge`, `samsung`, `huawei`) stay handwritten in Java.
+   - Only dedicated PassKit hosts may use `"anyPath": true`. Complex provider protocols (`airship`, `passkit`, `google`, `samsung`, `huawei`) stay handwritten in Java.
 2. Regenerate the docs table: `python3 scripts/generate_hosts.py --write-docs`
 3. Verify everything passes: `./test.sh` (includes registry validation and manifest/doc parity checks)
 4. Commit **`hosts.json`** and **`docs/hosts.md`** together — generated manifest filters and `GeneratedHosts.java` live only in `build/` and should not be committed.
@@ -52,7 +52,7 @@ New domains take effect after an app update; users see the updated count right a
 | **PassAndroid `.espass`** | Full | Yes | QR, Code 128 | Unsupported barcode types show raw text. |
 | **Google Wallet Save JWT** (inline) | Full | Yes | QR, Code 128, rotating TOTP | All 7 object types (max 50/JWT). Thin ID-only JWTs & `initialRotatingBarcodeValues` unsupported. |
 | **Airship / PassKit links** | Full | Needs HTTPS | Via pass | Uses `User-Agent: iPhone` to fetch `.pkpass` directly. |
-| **WalletPasses bridges / generic HTTPS** | Best-effort | Needs HTTPS | Via pass | Always confirms before fetching; cannot bypass logins or JS. |
+| **Generic HTTPS landing pages** | Best-effort | Needs HTTPS | Via pass | Always confirms before fetching; cannot bypass logins or JS. |
 | **Samsung / Huawei links** | Read-only | Yes | None | Vendor-encrypted payloads; outer metadata/JWE header only. |
 | **In-app SDKs / NFC / payments / car keys** | None | — | — | No `PayClient`, Smart Tap, Apple VAS, EMV, or HCE. |
 

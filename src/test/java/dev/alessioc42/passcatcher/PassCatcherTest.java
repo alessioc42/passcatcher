@@ -133,7 +133,7 @@ public final class PassCatcherTest {
         try {
             PassStore store = PassStore.createUnencryptedForTest(root);
             String link = googleTickets(2, "ACTIVE");
-            String provider = "https://pskt.io/review";
+            String provider = "https://pub1.pskt.io/review";
             int[] requests = {0};
             PassImportService service = new PassImportService(store, new PassImportService.NetworkClient() {
                 @Override public PassFetcher.FetchResult fetchPass(String url) {
@@ -530,12 +530,18 @@ public final class PassCatcherTest {
         assertEq("https://pub1.pskt.io/XYZ99.pkpass?ref=1",
                 WalletUrlParser.toPassKitDirectPkpassUrl(pk), "passkit direct .pkpass");
 
-        // WalletPasses bridge unwrap
-        String bridge = "https://walletpass.io?u=https%3A%2F%2Fexample.com%2Fpass.pkpass";
-        assertEq(WalletUrlParser.UrlKind.WALLETPASSES_BRIDGE, WalletUrlParser.classify(bridge), "walletpass.io");
-        assertEq("https://example.com/pass.pkpass", WalletUrlParser.unwrapWalletPassesBridge(bridge), "unwrap https");
-        String wpScheme = "walletpasses://import/https%3A%2F%2Fexample.com%2Fa.pkpass";
-        assertEq("https://example.com/a.pkpass", WalletUrlParser.unwrapWalletPassesBridge(wpScheme), "unwrap custom scheme");
+        // Removed routes (broken TLS / defunct WalletPasses) must not match
+        assertEq(WalletUrlParser.UrlKind.OTHER_HTTPS,
+                WalletUrlParser.classify("https://pskt.io/XYZ99"), "bare pskt.io removed");
+        assertEq(WalletUrlParser.UrlKind.OTHER_HTTPS,
+                WalletUrlParser.classify("https://walletpass.io?u=https%3A%2F%2Fexample.com%2Fpass.pkpass"),
+                "walletpass.io removed");
+        assertEq(WalletUrlParser.UrlKind.OTHER_HTTPS,
+                WalletUrlParser.classify("https://www.walletpass.io?u=https%3A%2F%2Fexample.com%2Fpass.pkpass"),
+                "www.walletpass.io removed");
+        assertEq(WalletUrlParser.UrlKind.INVALID,
+                WalletUrlParser.classify("walletpasses://import/https%3A%2F%2Fexample.com%2Fa.pkpass"),
+                "walletpasses scheme removed");
 
         // Google Wallet sandbox
         String sb = "https://pay.sandbox.google.com/gp/v/save/eyJhbGciOiJSUzI1NiJ9.eyJ0ZXN0IjoxfQ.sig";
@@ -561,10 +567,7 @@ public final class PassCatcherTest {
         assertTrue(swJweModel.payload.rawJson.contains("data_transmit_jwe"), "samsung 5-part JWE labeled properly");
         assertTrue(swJweModel.jwtHeaderJson.contains("RSA1_5"), "samsung JWE header parsed");
 
-        // Fragment parameter fallback must NOT bleed into walletpass.io or Huawei links
-        assertEq(WalletUrlParser.UrlKind.OTHER_HTTPS,
-                WalletUrlParser.classify("https://walletpass.io/#x?u=https%3A%2F%2Fexample.com%2Fa.pkpass"),
-                "no fragment bleed on walletpass.io");
+        // Fragment parameter fallback must NOT bleed into Huawei links
 
         assertEq(WalletUrlParser.UrlKind.DIRECT_PKPASS,
                 WalletUrlParser.classify("https://mobilepass.cineworld.co.uk/v1/Passes/pass.uk.co.cineworld.event.ticket?serialNumber=abc"),
@@ -590,6 +593,30 @@ public final class PassCatcherTest {
                 WalletUrlParser.classify("https://app.passcreator.com/p/demo"), "waas routes via confirmation");
         assertEq(WalletUrlParser.UrlKind.OTHER_HTTPS,
                 WalletUrlParser.classify("https://app.passcreator.com/login"), "waas login routes via confirmation");
+        assertEq(WalletUrlParser.UrlKind.DIRECT_PKPASS,
+                WalletUrlParser.classify("https://app.passcreator.com/passinstance/pkpass?passInstance%5B__identity%5D=1"),
+                "passcreator direct pkpass");
+        assertEq(WalletUrlParser.UrlKind.DIRECT_PKPASS,
+                WalletUrlParser.classify("https://passworks.io/p/hello-passworks.pkpass"),
+                "passworks direct pkpass");
+        assertEq(WalletUrlParser.UrlKind.OTHER_HTTPS,
+                WalletUrlParser.classify("https://passworks.io/p/hello-passworks"),
+                "passworks landing page routes via confirmation");
+        assertEq(WalletUrlParser.UrlKind.DIRECT_PKPASS,
+                WalletUrlParser.classify("https://app.tickets-and-passes.com/api/ApplePass?client=test&barcode=1"),
+                "spektrix ApplePass direct");
+        assertEq(WalletUrlParser.UrlKind.DIRECT_PKPASS,
+                WalletUrlParser.classify("https://app.tickets-and-passes.com/api/AppleCustomerPass?client=test&customerId=1&templateId=1"),
+                "spektrix AppleCustomerPass direct");
+        assertEq(WalletUrlParser.UrlKind.OTHER_HTTPS,
+                WalletUrlParser.classify("https://app.tickets-and-passes.com/api/GooglePass?client=test&barcode=1"),
+                "spektrix GooglePass unlisted");
+        for (String host : new String[]{"wallet-api.urbanairship.com", "wallet-api.asnapieu.com", "reach-api.urbanairship.com"}) {
+            String multi = "https://" + host + "/v1/pass/adaptive?ids=ID1,ID2";
+            assertEq(WalletUrlParser.UrlKind.AIRSHIP_ADAPTIVE, WalletUrlParser.classify(multi),
+                    "airship multi-pass " + host);
+            assertEq(null, WalletUrlParser.toAirshipIosUrl(multi), "airship multi-pass not rewritten " + host);
+        }
         assertEq(WalletUrlParser.UrlKind.OTHER_HTTPS,
                 WalletUrlParser.classify("https://wallet-api.asnapieu.com/v1/pass/adaptive/../secret"), "normalize blocks traversal");
         assertEq(WalletUrlParser.UrlKind.OTHER_HTTPS,
@@ -608,7 +635,7 @@ public final class PassCatcherTest {
         PassModel hwMissModel = JwtPassParser.parseHuaweiWalletLink(hwMissing, 1L);
         assertEq("No content parameter present", hwMissModel.subtitle, "huawei missing content handled");
 
-        // HTML landing-page scraping (ignores comments/scripts/data-href/İ-drift & does NOT unwrap bridges!)
+        // HTML landing-page scraping (ignores comments/scripts/data-href/İ-drift & unlisted hosts)
         String html = "\u0130<!-- <a href=\"https://evil.com/x.pkpass\">c</a> -->"
                 + "<script>var u='<a href=\"https://evil.com/s.pkpass\">s</a>';</script >"
                 + "<a data-href=\"https://evil.com/d.pkpass\">data</a>"
@@ -1549,7 +1576,7 @@ public final class PassCatcherTest {
         assertEq(masked, PassModel.redactUrl(masked), "idempotent multi-object redaction");
         assertEq("https://cdn.example/a%20b?k=a%2Bb", PassFetcher.upgradeHttpToHttps(
                 "http://cdn.example:80/a%20b?k=a%2Bb"), "preserve raw escapes on upgrade");
-        for (String host : new String[]{"https://pskt.io/a", "https://wallet-api.asnapieu.com/v1/pass/adaptive/short",
+        for (String host : new String[]{"https://pub1.pskt.io/a", "https://wallet-api.asnapieu.com/v1/pass/adaptive/short",
                 "https://issuer.example:8443/ticket", "https://other.example/path"}) {
             assertEq(PassFetcher.FetchResult.Kind.CONSENT, PassFetcher.classifyRedirect(
                     302, issuer, host, java.util.Collections.singletonList(issuer)).kind, "all new origins pause");
@@ -1575,8 +1602,6 @@ public final class PassCatcherTest {
         assertEq("https://issuer.example/file.pkpass#open",
                 WalletUrlParser.extractLinksFromHtml("<a href='/file.pkpass#open'>Download</a>", issuer).pkpassUrl,
                 "fragment preserved for HTML");
-        assertEq(issuer, WalletUrlParser.unwrapWalletPassesBridge("walletpasses://IMPORT/https%3A%2F%2Fissuer.example%2Fticket"),
-                "bridge host case insensitive");
         String raw = "{ \"description\" : \"name\", \"serialNumber\":\"1\", \"extra\":18446744073709551619 }";
         PassModel localized = PkPassParser.parse(buildZip(new String[][]{{"pass.json", raw},
                 {"Base.lproj/pass.strings", "\"name\" = \"My ticket\";"}}), PassModel.SourceType.LOCAL_PKPASS, issuer, 0);
@@ -1659,7 +1684,7 @@ public final class PassCatcherTest {
             });
             assertEq(PassImportService.Outcome.Kind.SAVED, offline.fetchConfirmedUrl(issuer,
                     "https://pay.google.com/gp/v/save/" + jwt, PassModel.SourceType.WAAS_PKPASS,
-                    java.util.Collections.singletonList(issuer), true, 0).kind, "confirmed bridge dispatches offline");
+                    java.util.Collections.singletonList(issuer), true, 0).kind, "confirmed redirect dispatches offline");
         } finally {
             PassStore.deleteRecursiveVerified(root);
         }

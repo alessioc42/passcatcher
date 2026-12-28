@@ -859,7 +859,6 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
             Uri uri = intent.getData();
             String scheme = uri.getScheme();
             if ("https".equalsIgnoreCase(scheme)
-                    || "walletpasses".equalsIgnoreCase(scheme)
                     || "wallet".equalsIgnoreCase(scheme)) {
                 req = PassCatcherApp.ImportRequest.fromText(uri.toString());
             } else if ("content".equalsIgnoreCase(scheme) || "file".equalsIgnoreCase(scheme)) {
