@@ -225,7 +225,8 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
                 < 340 * getResources().getConfiguration().fontScale;
         if (narrow) header.addView(title);
         titleRow.addView(narrow ? new View(this) : title, weightedButtonLp(0));
-        linksBtn = UiKit.button(this, getString(R.string.btn_links), accentSoft, accentText);
+        linksBtn = UiKit.button(this, "", accentSoft, accentText);
+        UiKit.setButtonIconLabel(linksBtn, R.drawable.ic_link, accentText, getString(R.string.btn_links));
         linksBtn.setOnClickListener(v -> openLinkSettings());
         titleRow.addView(linksBtn);
         Button more = UiKit.button(this, "⋮", bg, text);
@@ -265,17 +266,24 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
         inputField.setLayoutParams(inputLp);
         inputCard.addView(inputField);
 
-        interceptBtn = UiKit.button(this, getString(R.string.btn_paste), accent, 0xFFFFFFFF);
+        interceptBtn = UiKit.button(this, "", accent, 0xFFFFFFFF);
+        UiKit.setButtonIconLabel(interceptBtn, R.drawable.ic_paste, 0xFFFFFFFF, getString(R.string.btn_paste));
         inputField.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
             @Override public void afterTextChanged(android.text.Editable s) {
-                interceptBtn.setText(android.text.TextUtils.getTrimmedLength(s) == 0
-                        ? R.string.btn_paste : R.string.btn_intercept);
+                if (android.text.TextUtils.getTrimmedLength(s) == 0) {
+                    UiKit.setButtonIconLabel(interceptBtn, R.drawable.ic_paste, 0xFFFFFFFF,
+                            getString(R.string.btn_paste));
+                } else {
+                    interceptBtn.setText(R.string.btn_intercept);
+                    interceptBtn.setContentDescription(null);
+                }
             }
         });
         LinearLayout actions = new LinearLayout(this);
-        Button openFileBtn = UiKit.button(this, getString(R.string.btn_open_file), accentSoft, accentText);
+        Button openFileBtn = UiKit.button(this, "", accentSoft, accentText);
+        UiKit.setButtonIconLabel(openFileBtn, R.drawable.ic_open_file, accentText, getString(R.string.btn_open_file));
         openFileBtn.setOnClickListener(v -> launchFilePicker());
         actions.addView(openFileBtn, weightedButtonLp(UiKit.dp(this, 10)));
         interceptBtn.setOnClickListener(v -> {
@@ -467,8 +475,8 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
     }
 
     private void updateLinkCount() {
-        linksBtn.setText(R.string.btn_links);
-        linksBtn.setContentDescription(null);
+        int accentText = UiKit.color(this, R.color.pc_accent_text);
+        UiKit.setButtonIconLabel(linksBtn, R.drawable.ic_link, accentText, getString(R.string.btn_links));
         try {
             android.content.pm.verify.domain.DomainVerificationManager manager =
                     getSystemService(android.content.pm.verify.domain.DomainVerificationManager.class);
@@ -484,7 +492,8 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
                             || value == android.content.pm.verify.domain.DomainVerificationUserState.DOMAIN_STATE_VERIFIED) enabled++;
                 }
             }
-            linksBtn.setText(getString(R.string.link_count, enabled, total));
+            UiKit.setButtonIconLabel(linksBtn, R.drawable.ic_link, accentText,
+                    getString(R.string.link_count, enabled, total));
             linksBtn.setContentDescription(getString(R.string.link_count_a11y, enabled, total));
         } catch (android.content.pm.PackageManager.NameNotFoundException | SecurityException ignored) {
             // Keep the plain Links shortcut if the OS cannot report our domains.
@@ -493,7 +502,12 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
 
     private void showOptions(View anchor) {
         android.widget.PopupMenu menu = new android.widget.PopupMenu(this, anchor);
-        menu.getMenu().add(app.isScreenPrivacyEnabled() ? R.string.btn_privacy_on : R.string.btn_privacy_off)
+        menu.setForceShowIcon(true);
+        int iconTint = UiKit.color(this, R.color.pc_text);
+        boolean privacyOn = app.isScreenPrivacyEnabled();
+        menu.getMenu().add(privacyOn ? R.string.btn_privacy_on : R.string.btn_privacy_off)
+                .setIcon(UiKit.tintedIcon(this,
+                        privacyOn ? R.drawable.ic_privacy_on : R.drawable.ic_privacy_off, iconTint, 20))
                 .setOnMenuItemClickListener(item -> {
                     boolean next = !app.isScreenPrivacyEnabled();
                     app.setScreenPrivacyEnabled(next);
@@ -502,14 +516,47 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
                             Toast.LENGTH_SHORT).show();
                     return true;
                 });
-        menu.getMenu().add("Tutu Wallet").setOnMenuItemClickListener(item -> {
-            showTutuCompanionDialog();
-            return true;
-        });
-        menu.getMenu().add(R.string.btn_help).setOnMenuItemClickListener(item -> {
-            showHelpDialog();
-            return true;
-        });
+        TutuCompanion.DetectionResult target = TutuCompanion.detect(this);
+        if (target.isVerified()) {
+            android.graphics.drawable.Drawable tutuIcon = TutuCompanion.loadAppIcon(this, target.packageName);
+            android.view.MenuItem tutuItem = menu.getMenu().add("Tutu Wallet")
+                    .setOnMenuItemClickListener(item -> {
+                        showTutuCompanionDialog();
+                        return true;
+                    });
+            if (tutuIcon != null) {
+                tutuItem.setIcon(tutuIcon);
+            }
+        }
+        if (isPackageInstalled("com.google.android.gms")) {
+            android.graphics.drawable.Drawable gmsIcon = TutuCompanion.loadAppIcon(this, "com.google.android.gms");
+            if (gmsIcon == null) {
+                gmsIcon = UiKit.tintedIcon(this, R.drawable.ic_link, iconTint, 20);
+            }
+            menu.getMenu().add(R.string.btn_play_services_links)
+                    .setIcon(gmsIcon)
+                    .setOnMenuItemClickListener(item -> {
+                        openAppLinkSettings("com.google.android.gms");
+                        return true;
+                    });
+        }
+        menu.getMenu().add(R.string.btn_help)
+                .setIcon(UiKit.tintedIcon(this, R.drawable.ic_help, iconTint, 20))
+                .setOnMenuItemClickListener(item -> {
+                    showHelpDialog();
+                    return true;
+                });
+        menu.getMenu().add(R.string.btn_github)
+                .setIcon(UiKit.tintedIcon(this, R.drawable.ic_github, iconTint, 20))
+                .setOnMenuItemClickListener(item -> {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW,
+                                Uri.parse("https://github.com/alessioc42/passcatcher")));
+                    } catch (RuntimeException ex) {
+                        Toast.makeText(this, R.string.error_open_link_settings, Toast.LENGTH_SHORT).show();
+                    }
+                    return true;
+                });
         menu.show();
     }
 
@@ -832,14 +879,32 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
         }
     }
 
-    private void openLinkSettings() {
+    private boolean isPackageInstalled(String packageName) {
+        try {
+            getPackageManager().getPackageInfo(packageName, 0);
+            return true;
+        } catch (android.content.pm.PackageManager.NameNotFoundException | RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private void openAppLinkSettings(String packageName) {
         Intent intent = new Intent(Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS,
-                Uri.parse("package:" + getPackageName()));
+                Uri.parse("package:" + packageName));
         try {
             startActivity(intent);
         } catch (RuntimeException ex) {
-            showLocalError(getString(R.string.error_open_link_settings));
+            try {
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + packageName)));
+            } catch (RuntimeException ex2) {
+                showLocalError(getString(R.string.error_open_link_settings));
+            }
         }
+    }
+
+    private void openLinkSettings() {
+        openAppLinkSettings(getPackageName());
     }
 
     private void handleIncomingIntent(Intent intent) {

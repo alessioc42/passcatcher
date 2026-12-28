@@ -7,6 +7,9 @@ import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.ImageSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -85,6 +88,7 @@ final class UiKit {
         btn.setTextColor(textColor);
         btn.setTypeface(Typeface.DEFAULT_BOLD);
         btn.setGravity(Gravity.CENTER);
+        btn.setIncludeFontPadding(false);
         btn.setBackground(buttonBg(ctx, bgColor));
         int minTouch = dp(ctx, 48);
         btn.setMinHeight(minTouch);
@@ -95,6 +99,64 @@ final class UiKit {
         btn.setFocusable(true);
         btn.setClickable(true);
         return btn;
+    }
+
+    static Drawable tintedIcon(Context ctx, int iconRes, int tintColor, int sizeDp) {
+        Drawable d = ctx.getDrawable(iconRes);
+        if (d == null) return null;
+        d = d.mutate();
+        d.setTint(tintColor);
+        int size = dp(ctx, sizeDp);
+        d.setBounds(0, 0, size, size);
+        return d;
+    }
+
+    /**
+     * Renders a leading vector icon centered together with the button label while preserving
+     * native Button semantics and clean TalkBack labeling.
+     */
+    static void setButtonIconLabel(Button btn, int iconRes, int tintColor, String label) {
+        Drawable icon = tintedIcon(btn.getContext(), iconRes, tintColor, 18);
+        if (icon == null) {
+            btn.setText(label);
+            btn.setContentDescription(null);
+            return;
+        }
+        SpannableStringBuilder ssb = new SpannableStringBuilder("\uFFFC  ");
+        ssb.setSpan(new ImageSpan(icon) {
+            // ImageSpan normally reserves the whole icon above the baseline. Measure
+            // around the same font center used for drawing so the line stays centered.
+            @Override
+            public int getSize(android.graphics.Paint paint, CharSequence text, int start, int end,
+                               android.graphics.Paint.FontMetricsInt fm) {
+                if (fm != null) {
+                    paint.getFontMetricsInt(fm);
+                    int center = (fm.ascent + fm.descent) / 2;
+                    int height = icon.getBounds().height();
+                    fm.ascent = Math.min(fm.ascent, center - height / 2);
+                    fm.descent = Math.max(fm.descent, center + (height + 1) / 2);
+                    fm.top = Math.min(fm.top, fm.ascent);
+                    fm.bottom = Math.max(fm.bottom, fm.descent);
+                }
+                return icon.getBounds().width();
+            }
+
+            @Override
+            public void draw(android.graphics.Canvas canvas, CharSequence text, int start, int end,
+                             float x, int top, int y, int bottom, android.graphics.Paint paint) {
+                Drawable d = getDrawable();
+                android.graphics.Paint.FontMetricsInt fm = paint.getFontMetricsInt();
+                int textCenter = y + (fm.ascent + fm.descent) / 2;
+                int transY = textCenter - d.getBounds().height() / 2;
+                canvas.save();
+                canvas.translate(x, transY);
+                d.draw(canvas);
+                canvas.restore();
+            }
+        }, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        ssb.append(label);
+        btn.setText(ssb);
+        btn.setContentDescription(label);
     }
 
     static LinearLayout card(Context ctx, int fillColor, int borderColor) {

@@ -10,6 +10,7 @@ import android.content.pm.verify.domain.DomainVerificationManager;
 import android.content.pm.verify.domain.DomainVerificationUserState;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.provider.Settings;
@@ -192,7 +193,7 @@ final class SetupSheet {
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setLayoutParams(UiKit.lpMatchWrap(UiKit.dp(activity, 12)));
 
-        android.graphics.drawable.Drawable appIcon = TutuCompanion.loadAppIcon(activity, activity.getPackageName());
+        Drawable appIcon = TutuCompanion.loadAppIcon(activity, activity.getPackageName());
         if (appIcon != null) {
             ImageView iv = new ImageView(activity);
             iv.setImageDrawable(appIcon);
@@ -220,7 +221,7 @@ final class SetupSheet {
             linkCard.addView(desc);
 
             if (status.needsLinks()) {
-                Button openLinks = UiKit.button(activity, activity.getString(R.string.setup_open_links), accent, Color.WHITE);
+                Button openLinks = settingsButton(R.string.setup_open_links, activity.getPackageName(), accent, Color.WHITE);
                 openLinks.setOnClickListener(v -> {
                     if (onOpenLinks != null) onOpenLinks.run();
                 });
@@ -240,7 +241,8 @@ final class SetupSheet {
             gDesc.setLayoutParams(UiKit.lpMatchWrap(UiKit.dp(activity, 8)));
             gmsCard.addView(gDesc);
 
-            Button openGms = UiKit.button(activity, activity.getString(R.string.setup_open_app_settings), Color.WHITE, text);
+            Button openGms = settingsButton(R.string.setup_open_app_settings, status.playInterceptorPkg,
+                    UiKit.color(activity, R.color.pc_surface), text);
             openGms.setOnClickListener(v -> openAppLinkSettings(status.playInterceptorPkg));
             gmsCard.addView(openGms);
             content.addView(gmsCard);
@@ -253,6 +255,19 @@ final class SetupSheet {
         doneBtn.setLayoutParams(UiKit.lpMatchWrap(0));
         doneBtn.setOnClickListener(v -> dismiss());
         content.addView(doneBtn);
+    }
+
+    private Button settingsButton(int label, String pkg, int background, int foreground) {
+        Button button = UiKit.button(activity, activity.getString(label), background, foreground);
+        Drawable icon = TutuCompanion.loadAppIcon(activity, pkg);
+        if (icon != null) {
+            int size = UiKit.dp(activity, 28);
+            icon.setBounds(0, 0, size, size);
+            button.setCompoundDrawablesRelative(null, null, icon, null);
+            button.setCompoundDrawablePadding(UiKit.dp(activity, 12));
+            button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        }
+        return button;
     }
 
     private void openAppLinkSettings(String pkg) {

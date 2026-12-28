@@ -116,4 +116,4 @@ Requires JDK 11+, Android SDK (`android-36`, build-tools `36.1.0`), and Python 3
 
 Release builds require `PASSCATCHER_KEYSTORE`, `PASSCATCHER_PASS_FILE` (or `PASSCATCHER_KEY_PASS`), and `PASSCATCHER_EXPECTED_CERT_SHA256` pointing outside the repo.
 
-**Current status (`v1.9.1` / code `11`):** All 789 host assertions passed. Two clean release builds produced identical APKs, and all 9 instrumentation tests passed on an Android 16 (API 36) emulator. Physical GrapheneOS device instrumentation has not been run yet (`liveDeviceInstrumentation: false`).
+**Current status (`v1.9.2` / code `12`):** All 800 host assertions passed. Two clean release builds produced identical APKs, and all 9 instrumentation tests passed on an Android 16 (API 36) emulator. Physical GrapheneOS device instrumentation has not been run yet (`liveDeviceInstrumentation: false`).

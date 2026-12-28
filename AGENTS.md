@@ -4,7 +4,7 @@ Development guide for **PassCatcher** (`dev.alessioc42.passcatcher`, dev: `dev.a
 
 ## Quick Reference
 
-- **Current version:** `1.9.1` (`versionCode="11"`). Both `src/main/AndroidManifest.xml` and `src/main/java/dev/alessioc42/passcatcher/AppVersion.java` must match (`build.sh` enforces this).
+- **Current version:** `1.9.2` (`versionCode="12"`). Both `src/main/AndroidManifest.xml` and `src/main/java/dev/alessioc42/passcatcher/AppVersion.java` must match (`build.sh` enforces this).
 - **SDK / toolchain:** `minSdk 31`, `targetSdk 36`, Java source/target `--release 11`, Android build-tools `36.1.0`, platform `android-36`, no Gradle/Maven (shell scripts using `aapt2`, `javac`, `d8`, `zipalign`, `apksigner`).
 - **HTTPS routes:** Edit `hosts.json` and run `python3 scripts/generate_hosts.py --write-docs`. The build generates the linked manifest and `GeneratedHosts.java` from the registry. Keep the marker in the source manifest.
 - **Runtime dependencies:** **None.** Keep the Android app pure Java + Android SDK. Third-party tools (`numpy`, `opencv-python`, `zxing-cpp==3.2.2`) are **host test verifiers only**.

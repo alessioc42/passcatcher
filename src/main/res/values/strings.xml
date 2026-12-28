@@ -2,6 +2,8 @@
 <resources>
     <string name="app_name">PassCatcher</string>
     <string name="btn_links">Links</string>
+    <string name="btn_play_services_links">Play Services Links</string>
+    <string name="btn_github">GitHub</string>
     <string name="btn_open_file">Open file</string>
     <string name="btn_help">Help</string>
     <string name="btn_intercept">Import</string>
