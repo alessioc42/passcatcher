@@ -8,10 +8,9 @@ import tutu from '../../../docs/screenshots/tutu-companion.png';
 import WalletFlow from "../WalletFlow.astro";
 import '../style.css';
 
-import { latestDownload, repo } from '../release.mjs';
+import { repo, version, apk, url, sha256, sizeKB } from '../release.mjs';
+import { certificateSha256 as signer } from '../signing.json';
 
-const { version, apk, url, sha256, sizeKB } = await latestDownload();
-const signer = '84650292b927c785e0bdb2f164400d0cc5a0bf379898ec3fa364c80dfa17408c';
 const verification = [
   ['Signing certificate · SHA-256', signer],
   ['AppVerifier / keytool', signer.toUpperCase().match(/../g)!.join(':')],

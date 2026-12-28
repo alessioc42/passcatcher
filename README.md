@@ -116,4 +116,10 @@ Requires JDK 11+, Android SDK (`android-36`, build-tools `36.1.0`), and Python 3
 
 Release builds require `PASSCATCHER_KEYSTORE`, `PASSCATCHER_PASS_FILE` (or `PASSCATCHER_KEY_PASS`), and `PASSCATCHER_EXPECTED_CERT_SHA256` pointing outside the repo.
 
+### Publish a release
+
+Start on a clean local `main` with the signing environment above, an ADB device or emulator, Node 24, npm, curl and an authenticated GitHub CLI. Commit the app changes locally first. Run `./scripts/publish.sh X.Y.Z` with the intended version. Optionally set `RELEASE_NOTES_FILE` to a Markdown file outside the repository.
+
+The publisher increments the version code once per new version, runs the full release gate, builds the site and commits the version and download metadata. It pushes the tag, publishes the signed APK and verifies its public SHA-256 before pushing `main` for Cloudflare. It never replaces an existing release asset. After a publication interruption, rerun with the same version from the clean release commit.
+
 **Current status (`v1.9.3` / code `13`):** All 800 host assertions passed. Two clean release builds produced identical APKs, and all 9 instrumentation tests passed on an Android 16 (API 36) emulator. Physical GrapheneOS device instrumentation has not been run yet (`liveDeviceInstrumentation: false`).

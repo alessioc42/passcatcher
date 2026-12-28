@@ -84,3 +84,27 @@ with open(out_path, "w", encoding="utf-8") as f:
     f.write("\n")
 print("Wrote release manifest:", out_path)
 PY
+
+# Local checks without instrumentation must never change the public download.
+if [ "$DEVICE_VERIFIED" = true ]; then
+  python3 - "$ROOT/website/src" "$MANIFEST_OUT" "$REL_APK" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+site, manifest, apk = map(Path, sys.argv[1:])
+release = json.loads(manifest.read_text())
+pin = json.loads((site / "signing.json").read_text())["certificateSha256"]
+if release["signerCertSha256"] != pin:
+    sys.exit("Release certificate differs from the website pin. Refusing to update download.")
+metadata = {
+    "version": release["versionName"],
+    "versionCode": release["versionCode"],
+    "sizeBytes": apk.stat().st_size,
+    "sha256": release["apkSha256"],
+}
+target = site / "release.json"
+target.write_text(json.dumps(metadata, indent=2) + "\n")
+print("Updated website metadata:", target)
+PY
+fi

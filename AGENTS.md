@@ -28,8 +28,9 @@ Run from the repository root:
 # Reproducible clean-build check (two release builds with umask 022 vs 077)
 ./scripts/verify_reproducible.sh
 
-# Full release gate: test.sh -> verify_reproducible.sh -> test-android.sh -> build.sh --release -> manifest JSON
+# Full release gate: test.sh -> verify_reproducible.sh -> test-android.sh -> build.sh --release -> manifest and website download JSON
 ./scripts/release.sh                    # add --allow-no-device only for non-release local checks
+./scripts/publish.sh X.Y.Z              # Publishes to GitHub and pushes main after public APK verification
 ```
 
 ### Installing Host Test Decoder Dependency
