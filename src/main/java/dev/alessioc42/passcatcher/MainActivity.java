@@ -31,7 +31,7 @@ import java.util.List;
  * (via VIEW, SEND EXTRA_STREAM, or Storage Access Framework picker), and styled/plain text shares.
  * - Applies FLAG_SECURE to its window and dialogs whenever screen privacy is enabled.
  * - Submits immutable Activity-free ImportRequests to PassCatcherApp with FIFO queueing.
- * - Attaches/detaches ImportListener on visible lifecycle (onStart/onStop) so outcomes and
+ * - Attaches/detaches ImportListener on visible lifecycle (onResume/onPause) so outcomes and
  *   pending confirmation dialogs survive rotation without leaking Activities.
  * - Surfaces non-sensitive recovery actions for unreadable/undecryptable stored passes.
  */
@@ -89,11 +89,7 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
         handleIncomingIntent(intent);
     }
 
-    @Override
-    protected void onStart() {
-        super.onStart();
-        app.attachImportListener(this);
-    }
+    private PassCatcherApp.CompletedImport showingHandoff;
 
     @Override
     protected void onResume() {
@@ -101,14 +97,22 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
         UiKit.applyScreenPrivacy(getWindow(), app.isScreenPrivacyEnabled());
         updateLinkCount();
         updateTutuBanner();
+        app.attachImportListener(this);
         if (app.consumeListDirty()) {
             reloadSummariesAsync(false);
         }
     }
 
     @Override
-    protected void onStop() {
+    protected void onPause() {
         app.detachImportListener(this);
+        showingHandoff = null;
+        if (forwardingSheet != null) forwardingSheet.dismiss();
+        super.onPause();
+    }
+
+    @Override
+    protected void onStop() {
         if (activeConfirmationDialog != null && activeConfirmationDialog.isShowing()) {
             dismissingDialogForStop = true;
             activeConfirmationDialog.dismiss();
@@ -116,9 +120,6 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
         }
         activeConfirmationDialog = null;
         shownConfirmationOutcome = null;
-        if (forwardingSheet != null) {
-            forwardingSheet.dismiss();
-        }
         super.onStop();
     }
 
@@ -418,7 +419,6 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
     }
 
     private void updateLinkCount() {
-        if (Build.VERSION.SDK_INT < 31) return;
         linksBtn.setText(R.string.btn_links);
         linksBtn.setContentDescription(null);
         try {
@@ -498,7 +498,7 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
         int trackR = UiKit.dp(this, 4);
         int dotSize = UiKit.dp(this, 4);
         int dotInset = UiKit.dp(this, 14);
-        int sliderH = UiKit.dp(this, 40);
+        int sliderH = UiKit.dp(this, 48);
 
         android.widget.FrameLayout sliderWrap = new android.widget.FrameLayout(this);
         sliderWrap.setClipChildren(false);
@@ -538,6 +538,7 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
         }
 
         android.widget.SeekBar slider = new android.widget.SeekBar(this);
+        slider.setContentDescription(getString(R.string.tutu_dialog_title));
         slider.setMax(2);
         slider.setProgress(initialMode);
         slider.setEnabled(det.isVerified());
@@ -619,6 +620,7 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
         };
         Runnable syncMode = () -> {
             int mode = slider.getProgress();
+            slider.setStateDescription(modeLabels[mode].getText());
             for (int i = 0; i < modeLabels.length; i++) {
                 boolean active = (i == mode);
                 modeLabels[i].setTextColor(active ? (det.isVerified() ? accent : text) : muted);
@@ -644,6 +646,7 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
 
         for (int i = 0; i < modeLabels.length; i++) {
             final int target = i;
+            modeLabels[i].setMinHeight(UiKit.dp(this, 48));
             modeLabels[i].setOnClickListener(v -> {
                 if (det.isVerified()) {
                     slider.setProgress(target);
@@ -740,15 +743,9 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
             boolean allDeleted = true;
             boolean anyRecovered = false;
             for (PassStore.UnreadableRecord rec : records) {
-                // Fresh verification right before deletion: never delete a pass that became readable again!
-                PassStore.LoadResult fresh = app.getStore().loadDetailed(rec.passId, false);
-                if (fresh.status == PassStore.LoadResult.Status.FOUND) {
-                    anyRecovered = true;
-                    continue;
-                }
-                if (fresh.status != PassStore.LoadResult.Status.MISSING && !app.getStore().delete(rec.passId)) {
-                    allDeleted = false;
-                }
+                PassStore.DeleteResult result = app.getStore().deleteIfStillUnreadable(rec.passId);
+                if (result == PassStore.DeleteResult.RECOVERED) anyRecovered = true;
+                if (result == PassStore.DeleteResult.FAILED) allDeleted = false;
             }
             app.getStore().invalidateCache();
             final boolean ok = allDeleted;
@@ -788,14 +785,8 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
     }
 
     private void openLinkSettings() {
-        Intent intent;
-        if (Build.VERSION.SDK_INT >= 31) {
-            intent = new Intent(Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS,
-                    Uri.parse("package:" + getPackageName()));
-        } else {
-            intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.parse("package:" + getPackageName()));
-        }
+        Intent intent = new Intent(Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS,
+                Uri.parse("package:" + getPackageName()));
         try {
             startActivity(intent);
         } catch (RuntimeException ex) {
@@ -872,7 +863,6 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
     }
 
     private boolean submitImportRequest(PassCatcherApp.ImportRequest request) {
-        hideErrorBanner();
         PassCatcherApp.EnqueueStatus status = app.enqueueImport(request);
         if (status == PassCatcherApp.EnqueueStatus.QUEUED) {
             Toast.makeText(this, R.string.toast_import_queued, Toast.LENGTH_SHORT).show();
@@ -882,6 +872,7 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
             Toast.makeText(this, R.string.toast_queue_full, Toast.LENGTH_LONG).show();
             return false;
         }
+        hideErrorBanner();
         return true;
     }
 
@@ -895,7 +886,7 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
         if (autoFwd) {
             statusBanner.setVisibility(View.GONE);
             if (state.busy && state.pendingConfirmation == null) {
-                sheet.scheduleProcessing(state.queuedCount, null);
+                sheet.scheduleProcessing(state.queuedCount);
             } else if (!state.busy && sheet != null) {
                 sheet.cancelScheduled();
             }
@@ -914,10 +905,10 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
                 PassImportService.Outcome outcome = state.pendingConfirmation;
                 sheet.showConfirm(
                         LocalizedStrings.confirmationTitle(this, outcome.confirmationKind),
-                        outcome.confirmDisplayUrl,
+                        LocalizedStrings.confirmationMessage(this, outcome.confirmationKind, outcome.confirmDisplayUrl),
                         () -> {
                             app.confirmPendingConfirmation();
-                            sheet.showProcessing(state.queuedCount, null);
+                            sheet.showProcessing(state.queuedCount);
                         },
                         () -> app.cancelPendingConfirmation());
             } else {
@@ -974,29 +965,9 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
                 if (singleSaved.handoffPackage != null) {
                     if (sheet != null) sheet.cancelScheduled();
                     final PassCatcherApp.CompletedImport saved = singleSaved;
-                    Runnable launch = () -> {
-                        boolean launched = TutuCompanion.launchInVerifiedTutu(this, saved.handoffPackage);
-                        if (launched) {
-                            if (saved.passThrough && saved.externalIntent) {
-                                finish();
-                            }
-                            return;
-                        }
-                        if (autoFwd) {
-                            getForwardingSheet().showIssue(
-                                    false,
-                                    getString(R.string.toast_tutu_launch_failed),
-                                    saved.firstId != null ? getString(R.string.fwd_open_pass) : null,
-                                    saved.firstId != null ? () -> openDetail(saved.firstId) : null,
-                                    getString(R.string.fwd_close),
-                                    null);
-                        } else {
-                            Toast.makeText(this, R.string.toast_tutu_launch_failed, Toast.LENGTH_LONG).show();
-                            if (saved.firstId != null) {
-                                openDetail(saved.firstId);
-                            }
-                        }
-                    };
+                    if (showingHandoff == saved) return;
+                    showingHandoff = saved;
+                    Runnable launch = () -> launchHandoff(saved);
                     if (sheet != null && sheet.isShowing()) {
                         sheet.showSuccess(saved.passThrough, launch);
                     } else {
@@ -1034,6 +1005,25 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
                         Toast.LENGTH_SHORT).show();
             }
         }
+    }
+
+    private void launchHandoff(PassCatcherApp.CompletedImport saved) {
+        if (showingHandoff != saved || isFinishing() || isDestroyed()) return;
+        if (TutuCompanion.launchInVerifiedTutu(this, saved.handoffPackage)) {
+            showingHandoff = null;
+            app.detachImportListener(this);
+            boolean more = app.acknowledgeHandoff(saved);
+            if (!more && saved.passThrough && saved.externalIntent) finish();
+            return;
+        }
+        getForwardingSheet().showIssue(false,
+                getString(saved.passThrough ? R.string.handoff_unsaved : R.string.toast_tutu_launch_failed),
+                getString(R.string.btn_retry), () -> launchHandoff(saved),
+                getString(saved.passThrough ? R.string.discard_handoff : R.string.fwd_close), () -> {
+                    showingHandoff = null;
+                    app.acknowledgeHandoff(saved);
+                });
+        if (saved.passThrough) getForwardingSheet().requireExplicitChoice();
     }
 
     private void ensureConfirmationDialogShown(PassImportService.Outcome outcome) {

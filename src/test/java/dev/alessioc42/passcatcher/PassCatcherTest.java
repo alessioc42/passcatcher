@@ -22,6 +22,7 @@ public final class PassCatcherTest {
         }
 
         testMiniJson();
+        testReviewRegressions();
         testPassModelColorsAndRoundTrip();
         testWalletUrlParser();
         testJwtPassParser();
@@ -45,6 +46,46 @@ public final class PassCatcherTest {
         testQrEncoderBasics();
 
         System.out.println("ALL TESTS PASSED (" + passed + " assertions)");
+    }
+
+    private static void testReviewRegressions() throws Exception {
+        String signed = "https://cineworldtickets.com/a.pkpass?sig=a)b,.";
+        assertEq(signed, WalletUrlParser.extractInput(signed), "standalone signed URL unchanged");
+        for (String url : new String[]{"https://cineworldtickets.com/a%2epkpass",
+                "https://cineworldtickets.com/a%3fb.pkpass", "https://wallet-api.asnapieu.com/v1%2Fpass/adaptive/id"}) {
+            assertEq(WalletUrlParser.UrlKind.OTHER_HTTPS, WalletUrlParser.classify(url), "ambiguous path " + url);
+        }
+        assertThrows(() -> MiniJson.stringify(java.util.Collections.nCopies(100, "123456789"), 64),
+                "aggregate JSON budget");
+        assertThrows(() -> MiniJson.stringify(repeat("\n", 33), 64), "escaped JSON budget");
+        PassModel p = new PassModel();
+        p.sourceType = PassModel.SourceType.GOOGLE_WALLET_JWT;
+        p.barcodeValue = "1234567890123";
+        for (String format : new String[]{"EAN_13", "EAN_8", "UPC_A", "DATA_MATRIX"}) {
+            p.barcodeFormat = format;
+            assertEq(TutuPassPackager.Eligibility.UNSUPPORTED_BARCODE,
+                    TutuPassPackager.checkEligibility(p, false), "never silently drop " + format);
+        }
+        p.barcodeFormat = "QR_CODE";
+        p.barcodeEncoding = "not-a-charset";
+        assertEq(TutuPassPackager.Eligibility.UNSUPPORTED_BARCODE,
+                TutuPassPackager.checkEligibility(p, false), "unknown barcode encoding");
+        p.barcodeEncoding = "US-ASCII";
+        p.barcodeValue = "ä";
+        assertEq(TutuPassPackager.Eligibility.UNSUPPORTED_BARCODE,
+                TutuPassPackager.checkEligibility(p, false), "unencodable barcode");
+        p.barcodeValue = repeat("x", TutuPassPackager.MAX_VALUE_CHARS + 1);
+        assertEq(TutuPassPackager.Eligibility.UNSUPPORTED_BARCODE,
+                TutuPassPackager.checkEligibility(p, false), "overlong barcode cannot be truncated");
+        p.sourceType = PassModel.SourceType.LOCAL_PKPASS;
+        p.payload.originalPkpassBytes = new byte[TutuPassPackager.MAX_ARCHIVE_BYTES + 1];
+        assertEq(TutuPassPackager.Eligibility.OVERSIZED_ORIGINAL,
+                TutuPassPackager.checkBatchEligibility(java.util.Collections.singletonList(p), null),
+                "oversize archive cannot lose its signature");
+        try {
+            TutuPassPackager.packageSingle(p, null, null);
+            throw new AssertionError("Original was replaced with a synthesis");
+        } catch (IOException expected) { passed++; }
     }
 
     private static void testMiniJson() {
@@ -195,6 +236,14 @@ public final class PassCatcherTest {
         assertEq("PKTEST77", pass.barcodeValue, "pkpass barcode");
         assertEq("PNG3", new String(pass.payload.extractedImages.get("logo.png"), StandardCharsets.UTF_8), "prefers @3x image");
         assertEq(6, pass.archiveEntries.size(), "archive entry count");
+
+        String dateField = "{\"dateStyle\":\"PKDateStyleMedium\",\"value\":\"2026-12-31T00:00:00Z\"}";
+        String timestamp = "{\"value\":\"2026-12-31T00:00:00+02:00\"}";
+        byte[] dateZip = buildZip(new String[][]{{"pass.json",
+                "{\"generic\":{\"primaryFields\":[" + dateField + "," + timestamp + "]}}"}});
+        PassModel dates = PkPassParser.parse(dateZip, PassModel.SourceType.LOCAL_PKPASS, "file:///test.pkpass", 0L);
+        assertEq("2026-12-31", dates.fields.get(0).value, "date-only keeps issuer calendar day");
+        assertEq("2026-12-31T00:00:00+02:00", dates.fields.get(1).value, "midnight remains a timestamp");
 
         // Localized fallback + honor first supported barcode
         String locJson = "{"
@@ -374,6 +423,19 @@ public final class PassCatcherTest {
         assertEq(WalletUrlParser.UrlKind.OTHER_HTTPS,
                 WalletUrlParser.classify("https://walletpass.io/#x?u=https%3A%2F%2Fexample.com%2Fa.pkpass"),
                 "no fragment bleed on walletpass.io");
+
+        assertEq(WalletUrlParser.UrlKind.DIRECT_PKPASS,
+                WalletUrlParser.classify("https://cineworldtickets.com/show/1.pkpass?token=abc"),
+                "direct route matches the path without query");
+        for (String url : new String[] {
+                "https://cineworldtickets.com/login", "https://cineworldtickets.com/?file=t.pkpass",
+                "https://cineworldtickets.com/t.pkpass.html", "https://cineworldtickets.com/gp/v/save/abc",
+                "https://www.cineworldtickets.com/t.pkpass", "https://cineworldtickets.com:8443/t.pkpass",
+                "https://cineworldtickets.com/%2e%2e/t.pkpass", "https://cineworldtickets.com/a/../t.pkpass",
+                "https://pay.google.com/t.pkpass", "https://walletpass-dra.cloud.huawei.com/walletkit/consumer/pass/saveOther"
+        }) {
+            assertEq(WalletUrlParser.UrlKind.OTHER_HTTPS, WalletUrlParser.classify(url), "unlisted route " + url);
+        }
 
         // Third-party WaaS sites intentionally route through OTHER_HTTPS confirmation for reliability
         assertEq(WalletUrlParser.UrlKind.OTHER_HTTPS,
@@ -721,6 +783,26 @@ public final class PassCatcherTest {
             assertEq(PassImportService.Outcome.Kind.SAVED, imported.kind, "bundle imported");
             assertEq(2, imported.savedPasses.size(), "2 tickets saved");
 
+            PassModel first = imported.savedPasses.get(0);
+            PassModel second = imported.savedPasses.get(1);
+            String[] ids = {first.id, second.id};
+            long[] revisions = {first.revision, second.revision};
+            assertEq(PassStore.DeleteResult.RECOVERED, store.deleteIfStillUnreadable(first.id),
+                    "recovery skips readable passes");
+            assertEq(2, store.exportSnapshot(ids, revisions).size(), "snapshot includes both siblings");
+            try {
+                store.exportSnapshot(new String[]{first.id, "missing"}, revisions);
+                throw new AssertionError("Incomplete bundle exported");
+            } catch (PassStore.ConflictException expected) { passed++; }
+
+            PassStore failing = new PassStore(tmpRoot, new StoreCipher() {
+                public byte[] decrypt(byte[] data) { return data; }
+                public byte[] encrypt(byte[] data) throws IOException { throw new IOException("Storage unavailable"); }
+            });
+            assertEq(PassImportService.PassError.STORAGE_ERROR,
+                    new PassImportService(failing, mockNet).refetchPass(first, 15L).errorCode,
+                    "write failure reported as storage failure");
+
             // Re-fetching Ticket B MUST match SER-B and NOT overwrite Ticket B with Ticket A!
             PassModel ticketB = imported.savedPasses.get(1);
             assertEq("SER-B", ticketB.serialNumber, "ticket B serial");
@@ -728,6 +810,31 @@ public final class PassCatcherTest {
             assertEq(PassImportService.Outcome.Kind.SAVED, refetched.kind, "ticket B refetched");
             assertEq("Ticket B Updated", refetched.savedPasses.get(0).title, "ticket B updated with SER-B (not SER-A!)");
             assertEq("CODE-B-2", refetched.savedPasses.get(0).barcodeValue, "ticket B barcode updated");
+
+            try {
+                store.exportSnapshot(ids, revisions);
+                throw new AssertionError("Stale bundle exported");
+            } catch (PassStore.ConflictException expected) { passed++; }
+            PassModel unknown = new PassModel();
+            unknown.sourceUrl = "https://cineworldtickets.com/t.pkpass";
+            assertEq(PassImportService.PassError.IDENTITY_MISSING,
+                    svc.refetchPass(unknown, 40L).errorCode, "unknown identity cannot be overwritten");
+            PassImportService html = new PassImportService(store, new PassImportService.NetworkClient() {
+                public PassFetcher.FetchResult fetchPass(String url) {
+                    return PassFetcher.FetchResult.content(200, "text/html", null, null, url,
+                            java.util.Collections.singletonList(url),
+                            "<a href='/next.pkpass'>next</a>".getBytes(StandardCharsets.UTF_8));
+                }
+                public PassFetcher.FetchResult pollAppleWebService(PassModel model) {
+                    throw new AssertionError("Unexpected poll");
+                }
+            });
+            assertEq(PassImportService.PassError.NON_PASS_CONTENT,
+                    html.fetchConfirmedUrl(unknown.sourceUrl, unknown.sourceUrl, PassModel.SourceType.WAAS_PKPASS,
+                            java.util.Collections.emptyList(), true, 40L).errorCode, "confirmed direct rejects HTML");
+            first.sourceUrl = unknown.sourceUrl;
+            assertEq(PassImportService.PassError.NON_PASS_CONTENT, html.refetchPass(first, 40L).errorCode,
+                    "refetch direct rejects HTML");
 
             // Polling returning unrelated pass identity MUST be rejected without corrupting Ticket B!
             PassModel currentB = store.load(ticketB.id, false);
@@ -1208,6 +1315,13 @@ public final class PassCatcherTest {
             assertEq(TutuPassPackager.Eligibility.UNSUPPORTED_ORDER,
                     TutuPassPackager.checkEligibility(ord, false), "v17 Apple order blocked");
 
+            String unsupported = hdr + "." + b64.encodeToString(gwPayload.replace("AZTEC", "EAN_13")
+                    .getBytes(StandardCharsets.UTF_8)) + ".sig";
+            PassImportService.Outcome kept = svc.importFromText(unsupported, 60000L, PassImportService.HandoffMode.PASS_THROUGH);
+            assertEq(PassImportService.Outcome.Kind.SAVED, kept.kind, "ineligible barcode saved locally");
+            assertEq("EAN_13-TICKET-99", store.load(kept.savedPasses.get(0).id).barcodeValue,
+                    "unsupported barcode value preserved");
+
             // 7. PNG header validator accepts genuine PNG header and rejects non-PNG & oversized PNG
             byte[] validPng = new byte[]{
                     (byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A,
@@ -1292,6 +1406,12 @@ public final class PassCatcherTest {
             assertEq(PassFetcher.FetchResult.Kind.CONSENT, PassFetcher.classifyRedirect(
                     302, issuer, host, java.util.Collections.singletonList(issuer)).kind, "all new origins pause");
         }
+        String direct = "https://cineworldtickets.com/a.pkpass";
+        assertEq(PassFetcher.FetchResult.Kind.CONSENT, PassFetcher.classifyRedirect(
+                302, direct, "https://cineworldtickets.com/login", java.util.Collections.emptyList()).kind,
+                "same host outside direct route needs consent");
+        assertEq(null, PassFetcher.classifyRedirect(302, direct, "https://cineworldtickets.com/b.pkpass",
+                java.util.Collections.emptyList()), "same host direct route redirect");
         assertEq(null, PassFetcher.classifyRedirect(302, issuer, "https://issuer.example:443/file",
                 java.util.Collections.emptyList()), "same origin redirect");
         for (String invalid : new String[]{"x\ry", "x\ny", "a\u0000b", "ö"}) {
@@ -1559,6 +1679,13 @@ public final class PassCatcherTest {
                     "https://wallet-api.asnapieu.com/v1/pass/adaptive/TEST123", 10L);
             assertEq(PassImportService.Outcome.Kind.NEEDS_CONFIRMATION, crossOut.kind, "cross-origin redirect requires consent");
             assertEq(PassImportService.ConfirmationKind.CROSS_ORIGIN_REDIRECT, crossOut.confirmationKind, "CROSS_ORIGIN_REDIRECT kind");
+
+            assertEq(PassImportService.ConfirmationKind.CROSS_ORIGIN_REDIRECT,
+                    crossSvc.importFromText("https://cineworldtickets.com/t.pkpass", 10L).confirmationKind,
+                    "direct route fetches but still asks before changing origin");
+            assertEq(PassImportService.ConfirmationKind.NON_STANDARD_HOST,
+                    crossSvc.importFromText("https://cineworldtickets.com/login", 10L).confirmationKind,
+                    "other paths require consent before the first fetch");
 
             // Typed HTTP error classification without substring matching (ARCH-01)
             PassModel authPass = new PassModel();

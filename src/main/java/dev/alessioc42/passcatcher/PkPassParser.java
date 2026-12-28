@@ -278,18 +278,23 @@ public final class PkPassParser {
                 .matcher(strings.replace("\uFEFF", ""));
         while (m.find()) {
             try {
-                labels.put((String) MiniJson.parse(m.group(1)), (String) MiniJson.parse(m.group(2)));
+                String value = (String) MiniJson.parse(m.group(2));
+                if (value.length() <= 65536) labels.put((String) MiniJson.parse(m.group(1)), value);
             } catch (IllegalArgumentException ignored) { /* Keep original field. */ }
         }
         pass.title = labels.getOrDefault(pass.title, pass.title);
         pass.subtitle = labels.getOrDefault(pass.subtitle, pass.subtitle);
         pass.organization = labels.getOrDefault(pass.organization, pass.organization);
+        int remaining = 1024 * 1024;
         for (int i = 0; i < pass.fields.size(); i++) {
             PassModel.PassField f = pass.fields.get(i);
             if ("Header".equals(f.section) || "Primary".equals(f.section) || "Secondary".equals(f.section)
                     || "Auxiliary".equals(f.section) || "Back Fields".equals(f.section)) {
-                pass.fields.set(i, new PassModel.PassField(f.section,
-                        labels.getOrDefault(f.label, f.label), labels.getOrDefault(f.value, f.value)));
+                String label = labels.getOrDefault(f.label, f.label);
+                String value = labels.getOrDefault(f.value, f.value);
+                remaining -= (label == null ? 0 : label.length()) + (value == null ? 0 : value.length());
+                if (remaining < 0) break; // Leave subsequent issuer fields untranslated.
+                pass.fields.set(i, new PassModel.PassField(f.section, label, value));
             }
         }
     }
@@ -631,6 +636,14 @@ public final class PkPassParser {
                 }
             }
             if (value != null && !value.isEmpty()) {
+                String dateStyle = MiniJson.getString(f, "dateStyle");
+                String timeStyle = MiniJson.getString(f, "timeStyle");
+                if (dateStyle != null && !"PKDateStyleNone".equals(dateStyle)
+                        && (timeStyle == null || "PKDateStyleNone".equals(timeStyle))) {
+                    try {
+                        value = java.time.OffsetDateTime.parse(value).toLocalDate().toString();
+                    } catch (java.time.DateTimeException ignored) { /* Already date-only or issuer text. */ }
+                }
                 pass.fields.add(new PassModel.PassField(section, label == null ? "" : label, value));
             }
         }

@@ -3,8 +3,6 @@ package dev.alessioc42.passcatcher;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.Charset;
-import java.nio.charset.CharsetEncoder;
-import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -62,6 +60,9 @@ public final class TutuPassPackager {
         UNSUPPORTED_ENCRYPTED,
         UNSUPPORTED_ORDER,
         UNSUPPORTED_THIN_JWT,
+        UNSUPPORTED_BARCODE,
+        OVERSIZED_ORIGINAL,
+        PACKAGING_FAILED,
         UNSUPPORTED_EMPTY;
 
         public boolean isExportable() {
@@ -109,10 +110,16 @@ public final class TutuPassPackager {
         if (pass.sourceType == PassModel.SourceType.GOOGLE_WALLET_JWT && isThinGoogleJwt(pass)) {
             return Eligibility.UNSUPPORTED_THIN_JWT;
         }
-        boolean hasBarcode = !pass.getEffectiveBarcodeCandidates().isEmpty();
+        List<BarcodeSymbology.Candidate> candidates = pass.getEffectiveBarcodeCandidates();
+        for (BarcodeSymbology.Candidate c : candidates) {
+            if (toAppleBarcodeFormat(c.symbology) == null || c.value == null || c.value.isEmpty()
+                    || c.value.length() > MAX_VALUE_CHARS || resolveTutuBarcodeEncoding(c.encoding, c.value) == null) {
+                return Eligibility.UNSUPPORTED_BARCODE;
+            }
+        }
         boolean hasContent = (pass.title != null && !pass.title.trim().isEmpty())
                 || (pass.fields != null && !pass.fields.isEmpty());
-        if (!hasBarcode && !hasContent) {
+        if (candidates.isEmpty() && !hasContent) {
             return Eligibility.UNSUPPORTED_EMPTY;
         }
         return Eligibility.SYNTHESIZED_PKPASS;
@@ -125,6 +132,11 @@ public final class TutuPassPackager {
             boolean hasOrig = (p != null && p.payload.originalPkpassBytes != null && p.payload.originalPkpassBytes.length > 0)
                     || (p != null && p.id != null && originalArchives != null && originalArchives.get(p.id) != null);
             Eligibility e = checkEligibility(p, hasOrig);
+            if (e == Eligibility.ORIGINAL_PKPASS) {
+                byte[] original = originalArchives == null ? null : originalArchives.get(p.id);
+                if (original == null) original = p.payload.originalPkpassBytes;
+                if (original != null && original.length > MAX_ARCHIVE_BYTES) return Eligibility.OVERSIZED_ORIGINAL;
+            }
             if (!e.isExportable()) {
                 return e;
             }
@@ -144,8 +156,10 @@ public final class TutuPassPackager {
             throw new IOException("Pass is not eligible for Tutu handoff: " + elig.name());
         }
         String baseName = sanitizeFilenameBase(pass.title != null ? pass.title : pass.organization);
-        if (elig == Eligibility.ORIGINAL_PKPASS && orig != null && PkPassParser.looksLikeZip(orig)
-                && orig.length <= MAX_ARCHIVE_BYTES) {
+        if (elig == Eligibility.ORIGINAL_PKPASS) {
+            if (!PkPassParser.looksLikeZip(orig) || orig.length > MAX_ARCHIVE_BYTES) {
+                throw new IOException("Cannot forward the original Apple archive intact");
+            }
             return new PackageResult(orig, MIME_PKPASS, baseName + ".pkpass", true, 1);
         }
         Map<String, byte[]> effectiveImages = images != null ? images : pass.payload.extractedImages;
@@ -318,13 +332,13 @@ public final class TutuPassPackager {
         List<Map<String, Object>> out = new ArrayList<>();
         for (BarcodeSymbology.Candidate c : pass.getEffectiveBarcodeCandidates()) {
             String appleFmt = toAppleBarcodeFormat(c.symbology);
-            if (appleFmt == null || c.value == null || c.value.isEmpty()) continue;
-            String safeVal = clampText(c.value, MAX_VALUE_CHARS);
-            if (safeVal.isEmpty()) continue;
-            String enc = resolveTutuBarcodeEncoding(c.encoding, safeVal);
+            String enc = resolveTutuBarcodeEncoding(c.encoding, c.value);
+            if (appleFmt == null || enc == null || c.value.length() > MAX_VALUE_CHARS) {
+                throw new IllegalArgumentException("Unrepresentable barcode");
+            }
             Map<String, Object> node = new LinkedHashMap<>();
             node.put("format", appleFmt);
-            node.put("message", safeVal);
+            node.put("message", c.value);
             node.put("messageEncoding", enc);
             String alt = firstNonEmpty(c.altText, pass.showCodeText, pass.barcodeAltText);
             if (alt != null && !alt.isEmpty()) {
@@ -465,27 +479,15 @@ public final class TutuPassPackager {
      * (UTF-8, ISO-8859-1, US-ASCII, UTF-16) and ensures the message actually encodes cleanly.
      */
     private static String resolveTutuBarcodeEncoding(String declared, String message) {
-        String candidate = "UTF-8";
-        if (declared != null && !declared.trim().isEmpty()) {
-            String l = declared.trim().toLowerCase(Locale.ROOT);
-            if (l.equals("iso-8859-1") || l.equals("iso8859-1") || l.equals("latin1") || l.equals("iso_8859_1")) {
-                candidate = "ISO-8859-1";
-            } else if (l.equals("us-ascii") || l.equals("ascii") || l.equals("us_ascii")) {
-                candidate = "US-ASCII";
-            } else if (l.equals("utf-16") || l.equals("utf16") || l.equals("utf_16")) {
-                candidate = "UTF-16";
-            } else {
-                candidate = "UTF-8";
-            }
+        try {
+            Charset cs = declared == null || declared.trim().isEmpty()
+                    ? StandardCharsets.UTF_8 : Charset.forName(declared.trim());
+            if (!cs.equals(StandardCharsets.UTF_8) && !cs.equals(StandardCharsets.ISO_8859_1)
+                    && !cs.equals(StandardCharsets.US_ASCII) && !cs.equals(StandardCharsets.UTF_16)) return null;
+            return cs.newEncoder().canEncode(message) ? cs.name() : null;
+        } catch (IllegalArgumentException ex) {
+            return null;
         }
-        Charset cs = Charset.forName(candidate);
-        CharsetEncoder enc = cs.newEncoder()
-                .onMalformedInput(CodingErrorAction.REPORT)
-                .onUnmappableCharacter(CodingErrorAction.REPORT);
-        if (enc.canEncode(message)) {
-            return candidate;
-        }
-        return "UTF-8";
     }
 
     /**

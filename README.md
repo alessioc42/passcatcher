@@ -2,7 +2,7 @@
 
 Offline-first Android wallet pass interceptor, viewer, and optional **[Tutu Wallet](https://tutu.is) companion** for GrapheneOS and Android—no Apple Wallet or Google Wallet required.
 
-- **Minimal:** Pure Java + Android SDK, zero runtime dependencies, ~185 KB APK (`minSdk 26`, `targetSdk 36`).
+- **Minimal:** Pure Java + Android SDK, zero runtime dependencies, Android 12 or later (`minSdk 31`, `targetSdk 36`).
 - **Private:** `INTERNET`-only permission (revocable for offline use), AES-256-GCM storage, `FLAG_SECURE` on by default, no backups, no cleartext HTTP, redacted URLs, EN/DE UI.
 - **Tutu companion:** Forwards `.pkpass`, `.pkpasses`, `.espass`, and static Google Wallet JWTs directly into verified Tutu (`is.tutu.app`) with **zero clicks in PassCatcher**.
 
@@ -21,6 +21,28 @@ Offline-first Android wallet pass interceptor, viewer, and optional **[Tutu Wall
   </tr>
 </table>
 
+## Supported links
+
+See the [generated domain and path table](docs/hosts.md). Android enables links per domain.
+PassCatcher only requests matching paths. Sharing or pasting other HTTPS links still works
+with confirmation before fetching.
+
+To add a direct pass download, add a row to [hosts.json](hosts.json) like this one.
+
+```json
+{"host": "tickets.example.com", "pathSuffix": ".pkpass", "handler": "direct"}
+```
+
+Use a lowercase, exact DNS host and one case-sensitive rule (`path`, `pathPrefix` or
+`pathSuffix`). A direct route allows a fetch without the initial prompt. Restrict it
+to pass endpoints. It does not follow HTML links, and redirects outside the registered direct routes or to another origin need
+confirmation. Only dedicated PassKit and WalletPasses bridge hosts may use `"anyPath": true`.
+The other handlers implement provider-specific protocols.
+
+Run `python3 scripts/generate_hosts.py --write-docs` and `./test.sh`. Commit the JSON
+and updated table together. Builds generate the manifest filters and Java matcher in
+the build directory. New domains require an app update and user selection in Android.
+
 ## Support Matrix
 
 | Format / Platform | Support | Offline | Barcodes | Notes |
@@ -38,7 +60,7 @@ Offline-first Android wallet pass interceptor, viewer, and optional **[Tutu Wall
 
 **Limits:** No issuer signature verification (PKCS#7/JWS), no explicit system HTTP proxy support, and JSON exports are unencrypted plaintext. See [CAPABILITIES.md](CAPABILITIES.md) for full technical bounds.
 
-On Android 12 and later, **Links (N/M)** shows how many supported web domains are enabled. Tap it to change your selection. Privacy, Tutu Wallet and Help are in the **⋮** menu.
+**Links (N/M)** shows how many supported web domains are enabled. Tap it to change your selection. Privacy, Tutu Wallet and Help are in the **⋮** menu.
 
 ## Tutu Companion Mode
 
@@ -46,10 +68,16 @@ Tutu accepts `.pkpass`/`.pkpasses` files but does not handle wallet URLs, Google
 
 | Pass Type | Behavior | Clicks |
 |---|---|---|
-| Single `.pkpass` | Original signed archive preserved byte-for-byte | **0** (`Pass added` in Tutu) |
+| Single `.pkpass` up to 10 MiB | Original archive preserved byte-for-byte | **0** (`Pass added` in Tutu) |
 | Single static Google JWT / `.espass` | Converted to unsigned `.pkpass` (keeps QR, Aztec, PDF417, Code 128) | **0** (`Pass added` in Tutu) |
 | Multi-pass `.pkpasses` / multi-object JWT | Packed as `.pkpasses` bundle | **1** (`Add passes` in Tutu) |
 | Rotating TOTP / thin JWT / Samsung / Huawei / `.order` | Kept in PassCatcher | — |
+
+PassCatcher keeps a local copy if a barcode cannot be converted losslessly or an original
+archive exceeds the forwarding limit. You can save the original from the pass details.
+Pending pass-through handoffs stay in memory across rotation and backgrounding. A failed
+launch offers Retry or Discard. Android can reclaim that memory if it kills the process.
+Opening Tutu does not confirm that Tutu finished importing the pass.
 
 Auto-forward pins Tutu's official signing certificate (`is.tutu.app`, legacy `is.walt.app`) and streams staged bytes from memory over a non-exported `ContentProvider`.
 
@@ -77,7 +105,7 @@ Play Services, FCM, Play Store, and in-app flows keep working; only **tapped HTT
 Requires JDK 11+, Android SDK (`android-36`, build-tools `36.1.0`), and Python 3 with `numpy`, `opencv-python`, and `zxing-cpp==3.2.2` (host tests only: `python3 -m pip install --target build/test-python zxing-cpp==3.2.2`).
 
 ```bash
-./test.sh                        # Host tests (689 assertions) + QR/Code 128 verification
+./test.sh                        # Registry and host tests + QR/Code 128 verification
 ./build.sh                       # Dev APK (dev.alessioc42.passcatcher.dev, isolated dev key)
 ./test-android.sh --require-device  # Android instrumentation tests (9/9)
 ./scripts/verify_reproducible.sh # Clean-build SHA-256 reproducibility check

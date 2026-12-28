@@ -38,7 +38,6 @@ public final class PassCatcherApp extends Application {
     private static final int MAX_LOCAL_ARCHIVE_BYTES = 16 * 1024 * 1024;
     static final int MAX_COERCED_TEXT_CHARS = 512 * 1024;
     private static final int MAX_IMPORT_QUEUE_SIZE = 16;
-    private static final int MAX_COMPLETED_QUEUE_SIZE = 16;
 
     public enum EnqueueStatus {
         STARTED,
@@ -154,7 +153,8 @@ public final class PassCatcherApp extends Application {
 
     private final Object importLock = new Object();
     private final Deque<ImportRequest> pendingQueue = new ArrayDeque<>();
-    private final Deque<CompletedImport> completedQueue = new ArrayDeque<>();
+    private CompletedImport pendingHandoff;
+    private final List<CompletedImport> savedNotifications = new ArrayList<>();
     private long operationSeq = 0L;
     private boolean importBusy = false;
     private PassImportService.Outcome pendingConfirmation = null;
@@ -255,7 +255,7 @@ public final class PassCatcherApp extends Application {
         synchronized (importLock) {
             activeListener = listener;
             if (listener == null) return;
-            List<CompletedImport> drained = drainCompletedLocked();
+            List<CompletedImport> drained = snapshotCompletionsLocked();
             snapshot = new ImportUiState(
                     importBusy,
                     pendingQueue.size(),
@@ -278,7 +278,7 @@ public final class PassCatcherApp extends Application {
     public EnqueueStatus enqueueImport(ImportRequest request) {
         if (request == null) return EnqueueStatus.QUEUE_FULL;
         synchronized (importLock) {
-            if (importBusy || pendingConfirmation != null) {
+            if (importBusy || pendingConfirmation != null || pendingHandoff != null || lastErrorOutcome != null) {
                 if (pendingQueue.size() >= MAX_IMPORT_QUEUE_SIZE) {
                     return EnqueueStatus.QUEUE_FULL;
                 }
@@ -317,6 +317,25 @@ public final class PassCatcherApp extends Application {
         synchronized (importLock) {
             lastErrorOutcome = null;
             retryableRequest = null;
+            advanceQueueLocked();
+        }
+    }
+
+    private void advanceQueueLocked() {
+        if (!importBusy && pendingConfirmation == null && pendingHandoff == null
+                && lastErrorOutcome == null && !pendingQueue.isEmpty()) {
+            startRequestLocked(pendingQueue.removeFirst());
+        }
+    }
+
+    /** Returns whether another request is waiting. The caller must be the current handoff owner. */
+    public boolean acknowledgeHandoff(CompletedImport completed) {
+        synchronized (importLock) {
+            if (completed == null || pendingHandoff != completed) return false;
+            pendingHandoff = null;
+            boolean more = !pendingQueue.isEmpty();
+            advanceQueueLocked();
+            return more;
         }
     }
 
@@ -393,22 +412,27 @@ public final class PassCatcherApp extends Application {
 
             if (result.kind == PassImportService.Outcome.Kind.SAVED
                     || result.kind == PassImportService.Outcome.Kind.STAGED_HANDOFF) {
-                if (completedQueue.size() >= MAX_COMPLETED_QUEUE_SIZE) completedQueue.removeFirst();
-                completedQueue.addLast(new CompletedImport(result, request.originatingManualText, request.externalIntent));
+                CompletedImport completed = new CompletedImport(result, request.originatingManualText, request.externalIntent);
+                if (completed.handoffPackage != null) {
+                    // Hold at most one package in memory until the resumed activity acknowledges it.
+                    pendingHandoff = completed;
+                } else {
+                    if (savedNotifications.size() >= MAX_IMPORT_QUEUE_SIZE) savedNotifications.remove(0);
+                    savedNotifications.add(completed);
+                }
             }
             dispatchStateLocked();
-
-            if (pendingConfirmation == null && !pendingQueue.isEmpty()) {
-                startRequestLocked(pendingQueue.removeFirst());
-            }
+            advanceQueueLocked();
         }
     }
 
-    private List<CompletedImport> drainCompletedLocked() {
-        List<CompletedImport> out = new ArrayList<>(completedQueue.size());
-        while (!completedQueue.isEmpty()) {
-            out.add(completedQueue.removeFirst());
+    private List<CompletedImport> snapshotCompletionsLocked() {
+        if (pendingHandoff != null) {
+            savedNotifications.clear(); // Already persisted and included in the list refresh.
+            return java.util.Collections.singletonList(pendingHandoff);
         }
+        List<CompletedImport> out = new ArrayList<>(savedNotifications);
+        savedNotifications.clear();
         return out;
     }
 
@@ -420,7 +444,7 @@ public final class PassCatcherApp extends Application {
             synchronized (importLock) {
                 if (activeListener != listener) return;
                 snapshot = new ImportUiState(importBusy, pendingQueue.size(), pendingConfirmation,
-                        drainCompletedLocked(), lastErrorOutcome, retryableRequest != null);
+                        snapshotCompletionsLocked(), lastErrorOutcome, retryableRequest != null);
             }
             listener.onImportStateChanged(snapshot);
         });

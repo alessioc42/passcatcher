@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">PassCatcher</string>
-    <string name="subtitle_main">Offline-Viewer für .pkpass, .espass, .order &amp; Google-/Airship-Links</string>
     <string name="btn_links">Links</string>
     <string name="btn_open_file">Datei öffnen</string>
     <string name="btn_help">Hilfe</string>
@@ -47,7 +46,6 @@
     <string name="too_narrow_barcode_fullscreen">Barcode zu schmal — Gerät ins Querformat drehen</string>
     <string name="tap_qr_enlarge">Antippen zum Vergrößern</string>
     <string name="tap_close">Zum Schließen antippen</string>
-    <string name="tap_to_view_barcode">%1$s (antippen)</string>
     <string name="a11y_qr_code">Ticket-QR-Code. Doppeltippen für Vollbild.</string>
     <string name="a11y_code128">Ticket-Code-128-Barcode. Doppeltippen für Vollbild.</string>
     <string name="a11y_fullscreen_barcode">Vollbild-Ticket-Barcode. Zum Schließen antippen.</string>
@@ -101,12 +99,12 @@
     <string name="confirm_copy_secret_msg">Dieser Inhalt kann Ticket-Tokens, Zugangsdaten oder TOTP-Schlüssel enthalten. In die Zwischenablage kopieren?</string>
     <string name="confirm_bridge_title">WalletPasses-Ziel-Link abrufen?</string>
     <string name="confirm_bridge_msg">Diese Weiterleitung zeigt auf:\n\n%1$s\n\nMit User-Agent „iPhone“ abrufen?</string>
-    <string name="confirm_host_title">Unbekannten Host abrufen?</string>
-    <string name="confirm_host_msg">Diese URL gehört nicht zu den bekannten Wallet-Hosts:\n\n%1$s\n\nMit User-Agent „iPhone“ abrufen?</string>
+    <string name="confirm_host_title">Diesen Link abrufen?</string>
+    <string name="confirm_host_msg">Dieser Link entspricht keiner eingerichteten Pass-Route:\n\n%1$s\n\nMit User-Agent „iPhone“ abrufen?</string>
     <string name="confirm_html_title">Pass-Link von Webseite laden?</string>
     <string name="confirm_html_msg">Die Webseite verweist auf:\n\n%1$s\n\nDiesen .pkpass-Link mit User-Agent „iPhone“ abrufen?</string>
-    <string name="confirm_redirect_title">Weiterleitung zu anderem Host folgen?</string>
-    <string name="confirm_redirect_msg">Der Server leitete auf einen anderen Ursprung weiter:\n\n%1$s\n\nMit User-Agent „iPhone“ fortfahren?</string>
+    <string name="confirm_redirect_title">Weiterleitung folgen?</string>
+    <string name="confirm_redirect_msg">Die Weiterleitung zu dieser URL erfordert deine Zustimmung:\n\n%1$s\n\nMit User-Agent „iPhone“ fortfahren?</string>
     <string name="confirm_poll_title">webServiceURL nach Updates fragen?</string>
     <string name="confirm_poll_msg">Hinweis: Die Pass-Signatur wird nicht kryptografisch geprüft.\n\nDas %1$s-Authentifizierungstoken senden an:\n%2$s</string>
     <string name="confirm_poll_origin_mismatch">\n\nWarnung: Dieser Ursprung weicht vom ursprünglichen Pass-Ursprung (%1$s) ab.</string>
@@ -203,11 +201,6 @@
     <string name="count_desc">Gespeicherte Pässe %1$d</string>
     <string name="code_length">Dieser Code ist zu lang.</string>
     <string name="code_encoding">Der Barcode verwendet nicht unterstützte Zeichen oder eine unbekannte Kodierung.</string>
-    <string name="btn_tutu_auto_on">Tutu-Begleiter: Weiterleitung AN</string>
-    <string name="btn_tutu_passthrough">Tutu-Begleiter: Durchreichen AN</string>
-    <string name="btn_tutu_auto_off">Tutu-Begleiter: AUS</string>
-    <string name="btn_tutu_not_installed">Tutu-Begleiter (Tutu nicht installiert)</string>
-    <string name="btn_tutu_unverified">Tutu-Begleiter: Signatur ungeprüft</string>
     <string name="btn_open_in_tutu">In Tutu öffnen</string>
     <string name="btn_open_bundle_in_tutu">Alle %1$d Tickets in Tutu öffnen</string>
     <string name="btn_share_pkpass">.pkpass teilen</string>
@@ -249,7 +242,7 @@
     <string name="fwd_fetch_and_forward">Laden &amp; weiterleiten</string>
     <string name="fwd_failed_title">Weiterleitung fehlgeschlagen</string>
     <string name="fwd_blocked_title">Bleibt in PassCatcher</string>
-    <string name="fwd_success_title">An Tutu übergeben</string>
+    <string name="fwd_success_title">Tutu wird geöffnet…</string>
     <string name="fwd_success_nocopy">Keine lokale Kopie gespeichert</string>
     <string name="fwd_success_kept">Kopie in PassCatcher behalten</string>
     <string name="fwd_open_pass">Pass öffnen</string>
@@ -258,4 +251,9 @@
     <string name="link_count">Links (%1$d/%2$d)</string>
     <string name="link_count_a11y">Links, %1$d von %2$d Domains aktiviert</string>
     <string name="empty_hint">Du kannst auch einen Link aus dem Browser teilen.</string>
+    <string name="hide_processing">Ausblenden und fortfahren</string>
+    <string name="handoff_unsaved">Tutu konnte den Pass nicht öffnen. Es wurde keine lokale Kopie gespeichert. Erneut versuchen oder Pass verwerfen.</string>
+    <string name="discard_handoff">Pass verwerfen</string>
+    <string name="tutu_barcode_loss">Der Barcode kann nicht unverändert übertragen werden. Der Pass bleibt in PassCatcher.</string>
+    <string name="tutu_oversize">Das Original überschreitet das Weiterleitungslimit von 10 MiB. Speichere es über die Passdetails.</string>
 </resources>

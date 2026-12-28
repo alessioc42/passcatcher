@@ -60,6 +60,8 @@ public final class PassCatcherTestRunner extends Instrumentation {
 
         Context targetCtx = getTargetContext();
         PassCatcherApp app = (PassCatcherApp) targetCtx.getApplicationContext();
+        boolean origAuto = app.isTutuAutoForwardEnabled();
+        boolean origThrough = app.isTutuPassThroughEnabled();
         boolean origPrivacy = app.isScreenPrivacyEnabled();
         String createdPassId = null;
         File isolatedTestRoot = new File(targetCtx.getCacheDir(), "inst-store-" + UUID.randomUUID());
@@ -71,6 +73,8 @@ public final class PassCatcherTestRunner extends Instrumentation {
                         + targetCtx.getPackageName());
             }
 
+            app.setTutuAutoForwardEnabled(false);
+            app.setTutuPassThroughEnabled(false);
             if (checkPublicHttps) {
                 dev.alessioc42.passcatcher.PassFetcher.FetchResult probe = dev.alessioc42.passcatcher.PassFetcher.fetchPass("https://example.com/");
                 if (probe.body == null || !new String(probe.body, StandardCharsets.UTF_8).contains("Example Domain")) {
@@ -142,6 +146,7 @@ public final class PassCatcherTestRunner extends Instrumentation {
             if ((mainAct.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) == 0) {
                 throw new AssertionError("MainActivity missing FLAG_SECURE when privacy enabled");
             }
+            checkPendingLaunchCancelled(mainAct);
             mainAct.finish();
             waitForIdleSync();
             passed++;
@@ -331,6 +336,10 @@ public final class PassCatcherTestRunner extends Instrumentation {
             if (!writeBlocked) throw new AssertionError("PassExportProvider allowed write mode!");
             dev.alessioc42.passcatcher.TutuCompanion.DetectionResult det = dev.alessioc42.passcatcher.TutuCompanion.detect(targetCtx);
             results.putString("tutu_detect", det.state.name() + ":" + det.packageName);
+            if (det.isVerified()) {
+                checkHandoffQueue(app, url);
+                results.putString("handoff_queue", "retry state, reattachment and ordered acknowledgement passed");
+            }
             passed++;
 
             results.putString(Instrumentation.REPORT_KEY_STREAMRESULT,
@@ -341,12 +350,80 @@ public final class PassCatcherTestRunner extends Instrumentation {
                     "INSTRUMENTED TEST FAILED: " + t.getClass().getSimpleName() + ": " + t.getMessage() + "\n");
             passed = -1;
         } finally {
+            app.setTutuAutoForwardEnabled(origAuto);
+            app.setTutuPassThroughEnabled(origThrough);
             app.setScreenPrivacyEnabled(origPrivacy);
             if (createdPassId != null) {
                 app.getStore().delete(createdPassId);
             }
             deleteRecursive(isolatedTestRoot);
             finish(passed == total ? Activity.RESULT_OK : Activity.RESULT_CANCELED, results);
+        }
+    }
+
+    private void checkPendingLaunchCancelled(Activity activity) throws Exception {
+        java.lang.reflect.Method getSheet = MainActivity.class.getDeclaredMethod("getForwardingSheet");
+        getSheet.setAccessible(true);
+        java.util.concurrent.atomic.AtomicBoolean launched = new java.util.concurrent.atomic.AtomicBoolean();
+        runOnMainSync(() -> {
+            try {
+                Object sheet = getSheet.invoke(activity);
+                java.lang.reflect.Method success = sheet.getClass().getDeclaredMethod(
+                        "showSuccess", boolean.class, Runnable.class);
+                success.setAccessible(true);
+                success.invoke(sheet, true, (Runnable) () -> launched.set(true));
+                callActivityOnPause(activity);
+            } catch (ReflectiveOperationException ex) {
+                throw new AssertionError(ex);
+            }
+        });
+        Thread.sleep(550);
+        runOnMainSync(() -> callActivityOnResume(activity));
+        if (launched.get()) throw new AssertionError("Delayed launch survived pause");
+    }
+
+    private void checkHandoffQueue(PassCatcherApp app, String url) throws Exception {
+        // Use the real coordinator with synthetic offline tickets. Never send test data to Tutu.
+        app.setTutuAutoForwardEnabled(true);
+        app.setTutuPassThroughEnabled(true);
+        java.util.concurrent.LinkedBlockingQueue<PassCatcherApp.ImportUiState> events =
+                new java.util.concurrent.LinkedBlockingQueue<>();
+        PassCatcherApp.ImportListener listener = events::offer;
+        try {
+            runOnMainSync(() -> {
+                app.attachImportListener(listener);
+                app.enqueueImport(PassCatcherApp.ImportRequest.fromText("not a pass"));
+                app.enqueueImport(PassCatcherApp.ImportRequest.fromText(url));
+                app.enqueueImport(PassCatcherApp.ImportRequest.fromText(url));
+            });
+            PassCatcherApp.ImportUiState failure = awaitImport(events);
+            if (failure.activeError == null || !failure.canRetry || failure.queuedCount != 2) {
+                throw new AssertionError("Queue lost failed import");
+            }
+            runOnMainSync(app::dismissError);
+            PassCatcherApp.CompletedImport first = awaitImport(events).completedOutcomes.get(0);
+            if (!first.passThrough || first.handoffPackage == null) throw new AssertionError("Missing pass-through package");
+            runOnMainSync(() -> {
+                app.detachImportListener(listener);
+                events.clear();
+                app.attachImportListener(listener);
+            });
+            if (awaitImport(events).completedOutcomes.get(0) != first) throw new AssertionError("Lost pending handoff");
+            runOnMainSync(() -> app.acknowledgeHandoff(first));
+            PassCatcherApp.CompletedImport second = awaitImport(events).completedOutcomes.get(0);
+            if (!second.passThrough || second == first) throw new AssertionError("Incorrect second handoff");
+            runOnMainSync(() -> app.acknowledgeHandoff(second));
+        } finally {
+            runOnMainSync(() -> app.detachImportListener(listener));
+        }
+    }
+
+    private PassCatcherApp.ImportUiState awaitImport(
+            java.util.concurrent.LinkedBlockingQueue<PassCatcherApp.ImportUiState> events) throws Exception {
+        for (;;) {
+            PassCatcherApp.ImportUiState event = events.poll(5, java.util.concurrent.TimeUnit.SECONDS);
+            if (event == null) throw new AssertionError("Timed out waiting for import");
+            if (event.activeError != null || !event.completedOutcomes.isEmpty()) return event;
         }
     }
 
@@ -366,7 +443,19 @@ public final class PassCatcherTestRunner extends Instrumentation {
             }
             runOnMainSync(() -> button.get().performClick());
             if (!revealed.getBoolean(activity)) throw new AssertionError("Reveal did not activate");
-            runOnMainSync(() -> callActivityOnPause(activity));
+            String show = activity.getString(dev.alessioc42.passcatcher.R.string.btn_show);
+            String hide = activity.getString(dev.alessioc42.passcatcher.R.string.btn_hide);
+            runOnMainSync(() -> {
+                View root = activity.getWindow().getDecorView();
+                View inspector = findLabel(root, show);
+                inspector.performClick();
+                View json = findLabel(root, show);
+                if (json == null) throw new AssertionError("Missing JSON toggle");
+                json.performClick();
+                if (!hide.contentEquals(((android.widget.TextView) json).getText())) throw new AssertionError("JSON not shown");
+                callActivityOnPause(activity);
+                if (!show.contentEquals(((android.widget.TextView) json).getText())) throw new AssertionError("JSON not hidden");
+            });
             if (revealed.getBoolean(activity) || !label.contentEquals(((android.widget.TextView) button.get()).getText())) {
                 throw new AssertionError("URL toggle not reset on pause");
             }

@@ -5,7 +5,6 @@ import android.app.AlertDialog;
 import android.app.Dialog;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.os.Build;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -92,6 +91,10 @@ final class BarcodePresentationController {
     void onPause() {
         resumed = false;
         stopTicker();
+        if (pass != null && pass.rotatingSpec != null) {
+            guard.invalidate();
+            clearExpiredVisualsForRefresh();
+        }
     }
 
     void onDestroy() {
@@ -334,7 +337,7 @@ final class BarcodePresentationController {
             WindowManager.LayoutParams lp = win.getAttributes();
             lp.screenBrightness = 1.0f;
             win.setAttributes(lp);
-            if (Build.VERSION.SDK_INT >= 30 && win.getInsetsController() != null) {
+            if (win.getInsetsController() != null) {
                 win.getInsetsController().setSystemBarsAppearance(
                         WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
                                 | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
@@ -433,6 +436,7 @@ final class BarcodePresentationController {
 
     private void refreshOrReuseAsync(boolean showSpinnerIfMissing) {
         if (pass == null || destroyed) return;
+        if (!resumed && pass.rotatingSpec != null) return;
         final PassModel snapshot = pass;
         long now = System.currentTimeMillis();
 

@@ -37,7 +37,7 @@ final class ForwardingSheet {
     private Dialog dialog;
     private LinearLayout sheetContent;
     private Runnable pendingShow;
-    private boolean dismissedByCode = false;
+    private Runnable pendingLaunch;
     private Runnable onCancelAction;
 
     ForwardingSheet(Activity activity, boolean privacyEnabled) {
@@ -56,10 +56,6 @@ final class ForwardingSheet {
         return dialog != null && dialog.isShowing();
     }
 
-    boolean isScheduledOrShowing() {
-        return pendingShow != null || isShowing();
-    }
-
     void cancelScheduled() {
         if (pendingShow != null) {
             handler.removeCallbacks(pendingShow);
@@ -67,24 +63,24 @@ final class ForwardingSheet {
         }
     }
 
-    void scheduleProcessing(int queuedCount, Runnable onCancel) {
+    void scheduleProcessing(int queuedCount) {
         if (isShowing()) {
-            showProcessing(queuedCount, onCancel);
+            showProcessing(queuedCount);
             return;
         }
         if (pendingShow != null) return;
         pendingShow = () -> {
             pendingShow = null;
             if (!activity.isFinishing() && !activity.isDestroyed()) {
-                showProcessing(queuedCount, onCancel);
+                showProcessing(queuedCount);
             }
         };
         handler.postDelayed(pendingShow, SHOW_DELAY_MS);
     }
 
-    void showProcessing(int queuedCount, Runnable onCancel) {
+    void showProcessing(int queuedCount) {
         cancelScheduled();
-        onCancelAction = onCancel;
+        onCancelAction = null;
         LinearLayout content = prepareSheet();
         int text = UiKit.color(activity, R.color.pc_text);
         int muted = UiKit.color(activity, R.color.pc_text_muted);
@@ -120,14 +116,10 @@ final class ForwardingSheet {
         subtitle.setLayoutParams(UiKit.lpMatchWrap(UiKit.dp(activity, 18)));
         content.addView(subtitle);
 
-        Button cancelBtn = UiKit.button(activity, activity.getString(android.R.string.cancel), surfaceAlt, text);
-        cancelBtn.setLayoutParams(UiKit.lpMatchWrap(0));
-        cancelBtn.setOnClickListener(v -> {
-            Runnable action = onCancelAction;
-            dismiss();
-            if (action != null) action.run();
-        });
-        content.addView(cancelBtn);
+        Button hide = UiKit.button(activity, activity.getString(R.string.hide_processing), surfaceAlt, text);
+        hide.setLayoutParams(UiKit.lpMatchWrap(0));
+        hide.setOnClickListener(v -> dismiss());
+        content.addView(hide);
     }
 
     void showConfirm(String titleStr, String url, Runnable onConfirm, Runnable onCancel) {
@@ -175,6 +167,10 @@ final class ForwardingSheet {
         });
         row.addView(fetchBtn, fetchLp);
         content.addView(row);
+    }
+
+    void requireExplicitChoice() {
+        if (dialog != null) dialog.setCancelable(false);
     }
 
     void showIssue(boolean blocked, String message, String primaryLabel, Runnable onPrimary, String secondaryLabel, Runnable onSecondary) {
@@ -264,31 +260,39 @@ final class ForwardingSheet {
         sub.setLayoutParams(UiKit.lpMatchWrap(UiKit.dp(activity, 8)));
         content.addView(sub);
 
+        dialog.setCancelable(false);
         if (onDone != null) {
-            handler.postDelayed(() -> {
+            pendingLaunch = () -> {
+                pendingLaunch = null;
                 if (!activity.isFinishing() && !activity.isDestroyed()) {
                     dismiss();
                     onDone.run();
                 }
-            }, 420L);
+            };
+            handler.postDelayed(pendingLaunch, 420L);
         }
     }
 
+    private void cancelLaunch() {
+        if (pendingLaunch != null) handler.removeCallbacks(pendingLaunch);
+        pendingLaunch = null;
+    }
+
     void dismiss() {
+        cancelLaunch();
         cancelScheduled();
         onCancelAction = null;
         if (dialog != null) {
-            dismissedByCode = true;
             try {
                 if (dialog.isShowing()) dialog.dismiss();
             } catch (IllegalArgumentException ignored) {}
-            dismissedByCode = false;
             dialog = null;
             sheetContent = null;
         }
     }
 
     private LinearLayout prepareSheet() {
+        cancelLaunch();
         if (dialog == null || !dialog.isShowing()) {
             dialog = new Dialog(activity);
             dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -320,13 +324,15 @@ final class ForwardingSheet {
             card.addView(sheetContent, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-            root.addView(card, new FrameLayout.LayoutParams(
+            android.widget.ScrollView scroll = new android.widget.ScrollView(activity);
+            scroll.addView(card);
+            root.addView(scroll, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
             dialog.setContentView(root);
             dialog.setCancelable(true);
             dialog.setCanceledOnTouchOutside(false);
-            dialog.setOnDismissListener(d -> {
-                if (!dismissedByCode && onCancelAction != null) {
+            dialog.setOnCancelListener(d -> {
+                if (d == dialog && onCancelAction != null) {
                     Runnable action = onCancelAction;
                     onCancelAction = null;
                     action.run();
@@ -351,6 +357,7 @@ final class ForwardingSheet {
                     .setInterpolator(new DecelerateInterpolator())
                     .start();
         }
+        dialog.setCancelable(true);
         sheetContent.removeAllViews();
         return sheetContent;
     }

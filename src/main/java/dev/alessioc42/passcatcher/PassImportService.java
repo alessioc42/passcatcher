@@ -209,6 +209,9 @@ public final class PassImportService {
             case PASSKIT_ADAPTIVE:
                 return fetchAndImport(extracted, extracted, PassModel.SourceType.WAAS_PKPASS,
                         Collections.emptyList(), true, nowMillis, handoffMode);
+            case DIRECT_PKPASS:
+                return fetchAndImport(extracted, extracted, PassModel.SourceType.WAAS_PKPASS,
+                        Collections.emptyList(), false, nowMillis, handoffMode);
             case OTHER_HTTPS:
                 return Outcome.needsConfirmation(
                         ConfirmationKind.NON_STANDARD_HOST,
@@ -295,10 +298,7 @@ public final class PassImportService {
                         "Polling returned an unrelated pass identity; kept existing ticket untouched.");
             }
             copyPersistentMetadata(existing, match.pass, res);
-            PassModel saved = store.updateIfRevisionMatches(match.pass, existing.revision);
-            return Outcome.saved(Collections.singletonList(saved));
-        } catch (PassStore.ConflictException ex) {
-            return Outcome.error(PassError.CONFLICT_CONCURRENT, "Pass changed or was deleted concurrently.");
+            return persistUpdate(match.pass, existing.revision);
         } catch (PassExceptions.PassHttpException ex) {
             return Outcome.error(PassError.HTTP_ERROR, String.valueOf(ex.statusCode),
                     "Server returned an HTTP error (" + ex.statusCode + ").");
@@ -339,6 +339,10 @@ public final class PassImportService {
         if (existing == null || existing.sourceUrl == null || existing.sourceUrl.isEmpty()) {
             return Outcome.error(PassError.NO_SOURCE_URL, "Pass has no source URL to re-fetch.");
         }
+        PassModel.PassIdentity expectedId = existing.getIdentity();
+        if (!expectedId.isKnown()) {
+            return Outcome.error(PassError.IDENTITY_MISSING, "Cannot replace a pass without a stable identity.");
+        }
         try {
             String target = confirmed == null ? existing.sourceUrl : confirmed;
             if (WalletUrlParser.classify(target) == WalletUrlParser.UrlKind.WALLETPASSES_BRIDGE) {
@@ -352,43 +356,32 @@ public final class PassImportService {
             if (pause != null) return pause;
             List<PassModel> candidates = interpretFetchResult(existing.sourceUrl, existing.sourceType, res, nowMillis);
             if (candidates == null) {
-                if (res.body != null && res.contentType != null && res.contentType.toLowerCase(Locale.ROOT).contains("html")) {
+                if (allowsHtml(target, res)) {
                     WalletUrlParser.HtmlLinkHints hints = WalletUrlParser.extractLinksFromHtml(
                             new String(res.body, 0, Math.min(res.body.length, 524288), StandardCharsets.UTF_8), res.finalUrl);
-                    String link = hints.pkpassUrl != null ? hints.pkpassUrl : hints.googleWalletUrl;
-                    if (link == null) link = hints.samsungWalletUrl != null ? hints.samsungWalletUrl : hints.huaweiWalletUrl;
+                    String link = hints.pkpassUrl;
                     if (link != null) return Outcome.needsConfirmation(ConfirmationKind.HTML_LANDING_PKPASS,
                             link, existing.sourceUrl, existing.sourceType, res.redirectChain);
+                    String offline = hints.googleWalletUrl != null ? hints.googleWalletUrl
+                            : hints.samsungWalletUrl != null ? hints.samsungWalletUrl : hints.huaweiWalletUrl;
+                    if (offline != null) {
+                        PassFetcher.FetchResult embedded = PassFetcher.classifyRedirect(
+                                302, res.finalUrl, offline, res.redirectChain);
+                        if (embedded != null) {
+                            candidates = interpretFetchResult(existing.sourceUrl, existing.sourceType, embedded, nowMillis);
+                        }
+                    }
                 }
-                return Outcome.error(PassError.NON_PASS_CONTENT, safeContentType(res.contentType),
-                        "Endpoint returned non-pass content.");
+                if (candidates == null) return Outcome.error(PassError.NON_PASS_CONTENT,
+                        safeContentType(res.contentType), "Endpoint returned non-pass content.");
             }
 
-            PassModel.PassIdentity expectedId = existing.getIdentity();
-            PassModel match;
-            if (expectedId.isKnown()) {
-                MatchResult mr = findUniqueMatchingPass(candidates, expectedId, existing.isOrderPass);
-                if (mr.ambiguous) {
-                    return Outcome.error(PassError.AMBIGUOUS_IDENTITY,
-                            "Re-fetch returned multiple matching ticket identities; kept existing ticket untouched.");
-                }
-                if (mr.pass == null) {
-                    return Outcome.error(PassError.IDENTITY_MISMATCH,
-                            "Re-fetched response did not contain a matching ticket identity; kept existing ticket untouched.");
-                }
-                match = mr.pass;
-            } else if (candidates.size() == 1) {
-                match = candidates.get(0);
-            } else {
-                return Outcome.error(PassError.AMBIGUOUS_IDENTITY,
-                        "Re-fetch returned multiple passes without unique issuer IDs; cannot safely overwrite a single ticket.");
-            }
-
+            MatchResult mr = findUniqueMatchingPass(candidates, expectedId, existing.isOrderPass);
+            if (mr.ambiguous) return Outcome.error(PassError.AMBIGUOUS_IDENTITY, "Multiple matching tickets.");
+            if (mr.pass == null) return Outcome.error(PassError.IDENTITY_MISMATCH, "No matching ticket.");
+            PassModel match = mr.pass;
             copyPersistentMetadata(existing, match, res);
-            PassModel saved = store.updateIfRevisionMatches(match, existing.revision);
-            return Outcome.saved(Collections.singletonList(saved));
-        } catch (PassStore.ConflictException ex) {
-            return Outcome.error(PassError.CONFLICT_CONCURRENT, "Pass changed or was deleted concurrently.");
+            return persistUpdate(match, existing.revision);
         } catch (PassExceptions.PassHttpException ex) {
             return Outcome.error(PassError.HTTP_ERROR, String.valueOf(ex.statusCode),
                     "Server returned an HTTP error (" + ex.statusCode + ").");
@@ -416,6 +409,23 @@ public final class PassImportService {
         } catch (RuntimeException ex) {
             return Outcome.error(PassError.JWT_DECODE_FAILED, "Could not decode Google Wallet JWT.");
         }
+    }
+
+    private Outcome persistUpdate(PassModel updated, long revision) {
+        try {
+            return Outcome.saved(Collections.singletonList(store.updateIfRevisionMatches(updated, revision)));
+        } catch (PassStore.ConflictException ex) {
+            return Outcome.error(PassError.CONFLICT_CONCURRENT, "Pass changed or was deleted concurrently.");
+        } catch (IOException ex) {
+            return Outcome.error(PassError.STORAGE_ERROR, "Could not save the updated pass.");
+        }
+    }
+
+    private static boolean allowsHtml(String target, PassFetcher.FetchResult result) {
+        return result.body != null && result.contentType != null
+                && result.contentType.toLowerCase(Locale.ROOT).contains("html")
+                && WalletUrlParser.classify(target) != WalletUrlParser.UrlKind.DIRECT_PKPASS
+                && WalletUrlParser.classify(result.finalUrl) != WalletUrlParser.UrlKind.DIRECT_PKPASS;
     }
 
     private Outcome fetchAndImport(String originalUrl, String targetUrl, PassModel.SourceType srcType,
@@ -449,8 +459,7 @@ public final class PassImportService {
             }
 
             // HTML landing page fallback (resolves relative & protocol-relative <a href> against finalUrl)
-            if (allowHtmlFollow && res.body != null && res.contentType != null
-                    && res.contentType.toLowerCase(Locale.ROOT).contains("html")) {
+            if (allowHtmlFollow && allowsHtml(targetUrl, res)) {
                 int maxHtml = Math.min(res.body.length, 512 * 1024);
                 String html = new String(res.body, 0, maxHtml, StandardCharsets.UTF_8);
                 WalletUrlParser.HtmlLinkHints hints = WalletUrlParser.extractLinksFromHtml(html, res.finalUrl);
@@ -522,6 +531,7 @@ public final class PassImportService {
                 try {
                     pkg = TutuPassPackager.packageBundle(passes, null, null);
                 } catch (IOException ignored) {
+                    eligibility = TutuPassPackager.Eligibility.PACKAGING_FAILED;
                     pkg = null;
                 }
             }

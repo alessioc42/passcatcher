@@ -391,6 +391,34 @@ public final class PassStore {
         }
     }
 
+    /** Read metadata and payloads under the same store lock, then package off-lock. */
+    List<PassModel> exportSnapshot(String[] ids, long[] revisions) throws IOException {
+        synchronized (lock) {
+            ensureInitializedLocked();
+            if (ids.length == 0 || ids.length != revisions.length) throw new IOException("Invalid selection");
+            List<PassModel> models = new ArrayList<>();
+            Set<String> seen = new HashSet<>();
+            for (int i = 0; i < ids.length; i++) {
+                if (!seen.add(ids[i])) throw new IOException("Duplicate bundle member");
+                PassModel model = load(ids[i], false);
+                if (model == null || model.revision != revisions[i]) {
+                    throw new ConflictException("Pass changed or unavailable");
+                }
+                if (ids.length > 1 && (model.bundleId == null || model.bundleSize != ids.length
+                        || (i > 0 && !model.bundleId.equals(models.get(0).bundleId)))) {
+                    throw new ConflictException("Incomplete bundle");
+                }
+                model.payload.originalPkpassBytes = readOriginalPkpass(model.id);
+                if (model.payload.originalPkpassBytes == null) {
+                    if (model.payload.hasStoredOriginal) throw new IOException("Missing original");
+                    model.payload.extractedImages.putAll(readAllImages(model.id));
+                }
+                models.add(model);
+            }
+            return models;
+        }
+    }
+
     public boolean hasOriginalPkpass(String passId) {
         synchronized (lock) {
             ensureInitializedLocked();
@@ -598,6 +626,16 @@ public final class PassStore {
      * Determines shared bundle-source cleanup authoritatively from disk rather than cache state.
      */
     public boolean delete(String passId) {
+        return deleteChecked(passId, false) == DeleteResult.DELETED;
+    }
+
+    public enum DeleteResult { DELETED, RECOVERED, FAILED }
+
+    public DeleteResult deleteIfStillUnreadable(String passId) {
+        return deleteChecked(passId, true);
+    }
+
+    private DeleteResult deleteChecked(String passId, boolean unreadableOnly) {
         synchronized (lock) {
             ensureInitializedLocked();
             String safeId = sanitizeId(passId);
@@ -605,6 +643,7 @@ public final class PassStore {
             String bundleRef = null;
             LoadResult existing = loadInternalDetailed(safeId, false);
             if (existing.status == LoadResult.Status.FOUND && existing.pass != null) {
+                if (unreadableOnly) return DeleteResult.RECOVERED;
                 bundleRef = existing.pass.bundleSourceRef != null
                         ? existing.pass.bundleSourceRef : existing.pass.bundleId;
             }
@@ -616,7 +655,7 @@ public final class PassStore {
             }
             if (!deleted || passDir.exists()) {
                 cacheAuthoritative = false;
-                return false;
+                return DeleteResult.FAILED;
             }
 
             summaryCache.remove(safeId);
@@ -629,7 +668,7 @@ public final class PassStore {
                     deleteRecursiveVerified(bundleDir);
                 }
             }
-            return true;
+            return DeleteResult.DELETED;
         }
     }
 
@@ -815,8 +854,9 @@ public final class PassStore {
 
     private StagedPass stageGeneration(PassModel pass) throws IOException {
         // Enforce aggregate bounds & verify MiniJson round-trip BEFORE writing to disk (BUG-02)
-        String metaJsonStr = MiniJson.stringify(pass.toMetadataMap());
+        String metaJsonStr;
         try {
+            metaJsonStr = MiniJson.stringify(pass.toMetadataMap(), 4 * 1024 * 1024);
             MiniJson.parseObject(metaJsonStr);
         } catch (RuntimeException ex) {
             throw new IOException("Serialized pass metadata exceeded reader limits", ex);
@@ -966,6 +1006,7 @@ public final class PassStore {
             Map<String, Object> map = MiniJson.parseObject(metaJson);
             PassModel pass = PassModel.fromMetadataMap(map);
             pass.id = safeId;
+            pass.payload.hasStoredOriginal = new File(genDir, ARCHIVE_FILE).isFile();
             if (includeRawJson) {
                 File raw = new File(genDir, RAW_FILE);
                 if (raw.exists()) {

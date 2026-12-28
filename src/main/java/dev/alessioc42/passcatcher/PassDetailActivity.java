@@ -47,7 +47,7 @@ public final class PassDetailActivity extends Activity {
     private static final int REQ_EXPORT_JSON = 2001;
     private static final int REQ_SAVE_PKPASS = 2002;
 
-    private enum HandoffAction { OPEN_TUTU, SHARE }
+    private enum HandoffAction { SAVE, OPEN_TUTU, SHARE }
 
     private PassCatcherApp app;
     private PassDetailCoordinator coordinator;
@@ -65,21 +65,20 @@ public final class PassDetailActivity extends Activity {
     private String resolvedFullSourceUrl;
     private long exportRevision = -1;
     private String exportId;
-    private String savePassId;
-    private String saveBundleId;
-    private boolean saveBundleMode;
+    private String[] saveIds;
+    private long[] saveRevisions;
     private boolean restoreFullscreen;
     private boolean hasHero;
     private Runnable redactVisibleUrls;
+    private final List<Runnable> collapseJson = new java.util.ArrayList<>();
     private AlertDialog activeDialog;
 
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putLong("exportRevision", exportRevision);
         state.putString("exportId", exportId);
-        state.putString("savePassId", savePassId);
-        state.putString("saveBundleId", saveBundleId);
-        state.putBoolean("saveBundleMode", saveBundleMode);
+        state.putStringArray("saveIds", saveIds);
+        state.putLongArray("saveRevisions", saveRevisions);
         state.putBoolean("fullscreen", barcodeController != null && barcodeController.isFullscreen());
     }
 
@@ -97,9 +96,8 @@ public final class PassDetailActivity extends Activity {
         if (savedInstanceState != null) {
             exportRevision = savedInstanceState.getLong("exportRevision", -1);
             exportId = savedInstanceState.getString("exportId");
-            savePassId = savedInstanceState.getString("savePassId");
-            saveBundleId = savedInstanceState.getString("saveBundleId");
-            saveBundleMode = savedInstanceState.getBoolean("saveBundleMode");
+            saveIds = savedInstanceState.getStringArray("saveIds");
+            saveRevisions = savedInstanceState.getLongArray("saveRevisions");
             restoreFullscreen = savedInstanceState.getBoolean("fullscreen");
         }
         app = (PassCatcherApp) getApplication();
@@ -138,6 +136,7 @@ public final class PassDetailActivity extends Activity {
     @Override
     protected void onPause() {
         if (redactVisibleUrls != null) redactVisibleUrls.run();
+        for (Runnable collapse : collapseJson) collapse.run();
         revealGen++;
         urlsRevealed = false;
         if (barcodeController != null) {
@@ -189,25 +188,21 @@ public final class PassDetailActivity extends Activity {
                 });
             });
         } else if (requestCode == REQ_SAVE_PKPASS) {
-            final String targetPassId = savePassId;
-            final String targetBundleId = saveBundleId;
-            final boolean isBundle = saveBundleMode;
-            savePassId = null;
-            saveBundleId = null;
-            saveBundleMode = false;
-            if (resultCode != RESULT_OK || targetPassId == null || data == null || data.getData() == null) return;
+            final String[] ids = saveIds;
+            final long[] revisions = saveRevisions;
+            saveIds = null;
+            saveRevisions = null;
+            if (resultCode != RESULT_OK || ids == null || revisions == null || data == null || data.getData() == null) return;
             final Uri outUri = data.getData();
             app.getIoExecutor().execute(() -> {
                 boolean ok = false;
                 try {
                     if (!"content".equals(outUri.getScheme())) throw new IOException("Invalid URI scheme");
-                    List<PassModel.Summary> members = (isBundle && targetBundleId != null && !targetBundleId.isEmpty())
-                            ? app.getStore().listBundleMembers(targetBundleId) : null;
-                    TutuPassPackager.PackageResult pkg = buildPassPackageSync(targetPassId, members);
+                    TutuPassPackager.PackageResult pkg = buildPassPackageSync(ids, revisions, true);
                     if (pkg == null || pkg.bytes == null || pkg.bytes.length == 0) {
                         throw new IOException("Empty package");
                     }
-                    try (OutputStream out = getContentResolver().openOutputStream(outUri, "w")) {
+                    try (OutputStream out = getContentResolver().openOutputStream(outUri, "wt")) {
                         if (out == null) throw new IOException("Cannot open destination URI");
                         out.write(pkg.bytes);
                     }
@@ -257,6 +252,7 @@ public final class PassDetailActivity extends Activity {
                 showRecoveryState(result.status);
                 return;
             }
+            if (activeDialog != null) activeDialog.dismiss();
             pass = result.pass;
             bundleMembers = members;
             resolvedFullSourceUrl = pass.bundleSourceRef == null ? pass.sourceUrl : null;
@@ -273,6 +269,7 @@ public final class PassDetailActivity extends Activity {
             }
             rootHost.removeAllViews();
             redactVisibleUrls = null;
+            collapseJson.clear();
             rootHost.addView(buildUi());
             if (restoreFullscreen && hasBarcode) barcodeController.openFullscreenBarcode();
             restoreFullscreen = false;
@@ -358,7 +355,7 @@ public final class PassDetailActivity extends Activity {
         titleSpacer.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
         appBar.addView(titleSpacer);
 
-        TutuPassPackager.Eligibility elig = TutuPassPackager.checkEligibility(pass, false);
+        TutuPassPackager.Eligibility elig = TutuPassPackager.checkEligibility(pass, pass.payload.hasStoredOriginal);
         TutuCompanion.DetectionResult det = TutuCompanion.detect(this);
         if (elig.isExportable()) {
             if (det.isVerified()) {
@@ -508,7 +505,7 @@ public final class PassDetailActivity extends Activity {
     }
 
     private View buildTutuHandoffBar() {
-        TutuPassPackager.Eligibility elig = TutuPassPackager.checkEligibility(pass, false);
+        TutuPassPackager.Eligibility elig = TutuPassPackager.checkEligibility(pass, pass.payload.hasStoredOriginal);
         TutuCompanion.DetectionResult det = TutuCompanion.detect(this);
         int surface = UiKit.color(this, R.color.pc_surface);
         int surfaceAlt = UiKit.color(this, R.color.pc_surface_alt);
@@ -587,70 +584,70 @@ public final class PassDetailActivity extends Activity {
                 .setTitle(titleRes)
                 .setMessage(R.string.confirm_save_pass)
                 .setPositiveButton(R.string.btn_save, (d, w) -> {
-                    if (selected == pass) launchPassSave(hasBundle);
+                    if (selected == pass) exportAndLaunchHandoff(null, hasBundle, HandoffAction.SAVE);
                 })
                 .setNegativeButton(android.R.string.cancel, null)
                 .create());
     }
 
-    private void launchPassSave(boolean wholeBundle) {
-        if (pass == null) return;
-        boolean hasBundle = wholeBundle && pass.bundleId != null && !pass.bundleId.isEmpty()
-                && bundleMembers != null && bundleMembers.size() > 1;
-        String base = TutuPassPackager.sanitizeFilenameBase(
-                pass.title != null ? pass.title : pass.organization);
-        String ext = hasBundle ? ".pkpasses" : ".pkpass";
-        String mime = hasBundle ? TutuPassPackager.MIME_PKPASSES : TutuPassPackager.MIME_PKPASS;
+    private List<PassModel.Summary> exportSelection(boolean wholeBundle) {
+        return wholeBundle ? new java.util.ArrayList<>(bundleMembers)
+                : java.util.Collections.singletonList(pass.toSummary());
+    }
 
-        savePassId = pass.id;
-        saveBundleId = hasBundle ? pass.bundleId : null;
-        saveBundleMode = hasBundle;
-
+    private void openSavePicker(String[] ids, long[] revisions, TutuPassPackager.PackageResult pkg) {
+        saveIds = ids;
+        saveRevisions = revisions;
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType(mime);
-        intent.putExtra(Intent.EXTRA_TITLE, base + ext);
+        intent.setType(pkg.mimeType);
+        intent.putExtra(Intent.EXTRA_TITLE, pkg.filename);
         try {
             startActivityForResult(intent, REQ_SAVE_PKPASS);
         } catch (RuntimeException ex) {
-            savePassId = null;
-            saveBundleId = null;
-            saveBundleMode = false;
+            saveIds = null;
+            saveRevisions = null;
             Toast.makeText(this, R.string.toast_save_pass_failed, Toast.LENGTH_SHORT).show();
         }
     }
 
-    private TutuPassPackager.PackageResult buildPassPackageSync(String targetId,
-                                                                List<PassModel.Summary> membersSnapshot) throws IOException {
-        if (membersSnapshot != null && membersSnapshot.size() > 1) {
-            List<PassModel> models = new java.util.ArrayList<>(membersSnapshot.size());
-            Map<String, byte[]> origArchives = new LinkedHashMap<>();
-            Map<String, Map<String, byte[]>> imagesByPass = new LinkedHashMap<>();
-            for (PassModel.Summary s : membersSnapshot) {
-                PassModel m = app.getStore().load(s.id, false);
-                if (m == null) continue;
-                models.add(m);
-                byte[] orig = app.getStore().readOriginalPkpass(s.id);
-                if (orig != null) origArchives.put(s.id, orig);
-                else imagesByPass.put(s.id, app.getStore().readAllImages(s.id));
-            }
-            return TutuPassPackager.packageBundle(models, origArchives, imagesByPass);
+    private TutuPassPackager.PackageResult buildPassPackageSync(String[] ids, long[] revisions,
+                                                                 boolean saving) throws IOException {
+        List<PassModel> models = app.getStore().exportSnapshot(ids, revisions);
+        PassModel first = models.get(0);
+        if (saving && models.size() == 1 && first.payload.originalPkpassBytes != null) {
+            return new TutuPassPackager.PackageResult(first.payload.originalPkpassBytes,
+                    TutuPassPackager.MIME_PKPASS, TutuPassPackager.sanitizeFilenameBase(first.title) + ".pkpass", true, 1);
         }
-        PassModel fresh = app.getStore().load(targetId, false);
-        if (fresh == null) return null;
-        byte[] orig = app.getStore().readOriginalPkpass(targetId);
-        Map<String, byte[]> imgs = orig != null ? null : app.getStore().readAllImages(targetId);
-        return TutuPassPackager.packageSingle(fresh, orig, imgs);
+        TutuPassPackager.Eligibility eligibility = TutuPassPackager.checkBatchEligibility(models, null);
+        if (!eligibility.isExportable()) throw new ExportUnavailable(eligibility);
+        return TutuPassPackager.packageBundle(models, null, null);
+    }
+
+    private static final class ExportUnavailable extends IOException {
+        private static final long serialVersionUID = 1L;
+        final TutuPassPackager.Eligibility reason;
+
+        ExportUnavailable(TutuPassPackager.Eligibility reason) {
+            this.reason = reason;
+        }
     }
 
     private void exportAndLaunchHandoff(View triggerBtn, boolean wholeBundle, HandoffAction action) {
         if (pass == null) return;
-        final String targetId = pass.id;
-        final List<PassModel.Summary> membersSnapshot = wholeBundle && bundleMembers != null
-                ? new java.util.ArrayList<>(bundleMembers) : null;
+        final PassModel selected = pass;
+        List<PassModel.Summary> selection = exportSelection(wholeBundle);
+        String[] ids = new String[selection.size()];
+        long[] revisions = new long[selection.size()];
+        for (int i = 0; i < selection.size(); i++) {
+            ids[i] = selection.get(i).id;
+            revisions[i] = selection.get(i).revision;
+        }
         final CharSequence origLabel = (triggerBtn instanceof Button) ? ((Button) triggerBtn).getText() : null;
-        triggerBtn.setEnabled(false);
-        triggerBtn.setAlpha(0.45f);
+        if (triggerBtn != null) {
+            triggerBtn.setEnabled(false);
+            triggerBtn.setAlpha(0.45f);
+        }
         if (triggerBtn instanceof Button) {
             ((Button) triggerBtn).setText(R.string.status_preparing_tutu);
         }
@@ -659,47 +656,31 @@ public final class PassDetailActivity extends Activity {
             TutuPassPackager.PackageResult pkg = null;
             TutuPassPackager.Eligibility blocked = null;
             try {
-                if (membersSnapshot != null && membersSnapshot.size() > 1) {
-                    List<PassModel> models = new java.util.ArrayList<>(membersSnapshot.size());
-                    Map<String, byte[]> origArchives = new LinkedHashMap<>();
-                    Map<String, Map<String, byte[]>> imagesByPass = new LinkedHashMap<>();
-                    for (PassModel.Summary s : membersSnapshot) {
-                        PassModel m = app.getStore().load(s.id, false);
-                        if (m == null) continue;
-                        models.add(m);
-                        byte[] orig = app.getStore().readOriginalPkpass(s.id);
-                        if (orig != null) origArchives.put(s.id, orig);
-                        else imagesByPass.put(s.id, app.getStore().readAllImages(s.id));
-                    }
-                    TutuPassPackager.Eligibility el = TutuPassPackager.checkBatchEligibility(models, origArchives);
-                    if (!el.isExportable()) {
-                        blocked = el;
-                    } else {
-                        pkg = TutuPassPackager.packageBundle(models, origArchives, imagesByPass);
-                    }
-                } else {
-                    pkg = buildPassPackageSync(targetId, null);
-                }
+                pkg = buildPassPackageSync(ids, revisions, action == HandoffAction.SAVE);
+            } catch (ExportUnavailable ex) {
+                blocked = ex.reason;
             } catch (IOException | RuntimeException ignored) {
                 pkg = null;
             }
             final TutuPassPackager.PackageResult finalPkg = pkg;
-            final TutuPassPackager.Eligibility finalBlocked = blocked;
+            final TutuPassPackager.Eligibility reason = blocked;
             app.getMainHandler().post(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                triggerBtn.setEnabled(true);
-                triggerBtn.setAlpha(1f);
+                if (isFinishing() || isDestroyed() || selected != pass) return;
+                if (triggerBtn != null) {
+                    triggerBtn.setEnabled(true);
+                    triggerBtn.setAlpha(1f);
+                }
                 if (triggerBtn instanceof Button && origLabel != null) {
                     ((Button) triggerBtn).setText(origLabel);
                 }
-                if (finalBlocked != null) {
-                    Toast.makeText(this,
-                            LocalizedStrings.tutuIneligibleReason(this, finalBlocked),
-                            Toast.LENGTH_LONG).show();
+                if (finalPkg == null) {
+                    String message = reason == null ? getString(R.string.toast_tutu_package_failed)
+                            : LocalizedStrings.tutuIneligibleReason(this, reason);
+                    Toast.makeText(this, message, Toast.LENGTH_LONG).show();
                     return;
                 }
-                if (finalPkg == null) {
-                    Toast.makeText(this, R.string.toast_tutu_package_failed, Toast.LENGTH_SHORT).show();
+                if (action == HandoffAction.SAVE) {
+                    openSavePicker(ids, revisions, finalPkg);
                     return;
                 }
                 boolean ok = (action == HandoffAction.OPEN_TUTU)
@@ -895,17 +876,22 @@ public final class PassDetailActivity extends Activity {
     }
 
     private String formatDisplayFieldValue(String raw) {
-        if (raw == null || raw.length() < 19 || raw.length() > 35) return raw;
+        if (raw == null) return null;
+        if (raw.length() == 10) {
+            try {
+                return java.time.LocalDate.parse(raw).format(java.time.format.DateTimeFormatter
+                        .ofLocalizedDate(java.time.format.FormatStyle.MEDIUM));
+            } catch (java.time.DateTimeException ignored) {
+                return raw;
+            }
+        }
+        if (raw.length() < 19 || raw.length() > 35) return raw;
         if (!raw.matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})")) {
             return raw;
         }
         try {
             java.time.OffsetDateTime odt = java.time.OffsetDateTime.parse(raw);
             Date date = new Date(odt.toInstant().toEpochMilli());
-            boolean midnightUtc = odt.getHour() == 0 && odt.getMinute() == 0 && odt.getSecond() == 0;
-            if (midnightUtc) {
-                return DateFormat.getDateInstance(DateFormat.MEDIUM).format(date);
-            }
             return DateFormat.getDateInstance(DateFormat.MEDIUM).format(date) + " · "
                     + DateFormat.getTimeInstance(DateFormat.SHORT).format(date);
         } catch (RuntimeException ignored) {
@@ -1034,6 +1020,7 @@ public final class PassDetailActivity extends Activity {
 
         WalletUrlParser.UrlKind srcKind = WalletUrlParser.classify(pass.sourceUrl);
         if (srcKind == WalletUrlParser.UrlKind.AIRSHIP_ADAPTIVE
+                || srcKind == WalletUrlParser.UrlKind.DIRECT_PKPASS
                 || srcKind == WalletUrlParser.UrlKind.PASSKIT_ADAPTIVE
                 || srcKind == WalletUrlParser.UrlKind.WALLETPASSES_BRIDGE
                 || srcKind == WalletUrlParser.UrlKind.OTHER_HTTPS) {
@@ -1203,6 +1190,10 @@ public final class PassDetailActivity extends Activity {
             }
         }));
 
+        collapseJson.add(() -> {
+            code.setVisibility(View.GONE);
+            toggleBtn.setText(R.string.btn_show);
+        });
         toggleBtn.setOnClickListener(v -> {
             if (code.getVisibility() == View.VISIBLE) {
                 code.setVisibility(View.GONE);
@@ -1235,7 +1226,9 @@ public final class PassDetailActivity extends Activity {
         // Capture requested passId & revision so stale callbacks never mutate a reloaded pass (ARCH-02)
         final String reqId = pass.id;
         final long reqRev = pass.revision;
+        final int generation = revealGen;
         coordinator.loadRawJson(reqId, raw -> {
+            if (generation != revealGen) return;
             if (pass == null || !reqId.equals(pass.id) || pass.revision != reqRev) {
                 return;
             }
@@ -1311,6 +1304,10 @@ public final class PassDetailActivity extends Activity {
         code.setVisibility(View.GONE);
         card.addView(code);
 
+        collapseJson.add(() -> {
+            code.setVisibility(View.GONE);
+            toggleBtn.setText(R.string.btn_show);
+        });
         toggleBtn.setOnClickListener(v -> {
             boolean show = code.getVisibility() != View.VISIBLE;
             code.setVisibility(show ? View.VISIBLE : View.GONE);
@@ -1336,6 +1333,8 @@ public final class PassDetailActivity extends Activity {
     }
 
     private void confirmPollApplePass(Button btn) {
+        final PassModel selected = pass;
+        final long revision = selected.revision;
         String targetOrigin = safeOriginFromUrl(pass.webServiceUrl);
         String sourceOrigin = safeOriginFromUrl(pass.sourceUrl);
         boolean mismatch = sourceOrigin != null && targetOrigin != null && !sourceOrigin.equalsIgnoreCase(targetOrigin);
@@ -1347,7 +1346,12 @@ public final class PassDetailActivity extends Activity {
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(R.string.confirm_poll_title)
                 .setMessage(msg)
-                .setPositiveButton(R.string.btn_poll, (d, w) -> doPollApplePass(btn))
+                .setPositiveButton(R.string.btn_poll, (d, w) -> {
+                    if (selected == pass && revision == pass.revision
+                            && java.util.Objects.equals(targetOrigin, safeOriginFromUrl(pass.webServiceUrl))) {
+                        doPollApplePass(btn);
+                    }
+                })
                 .setNegativeButton(android.R.string.cancel, null)
                 .create();
         showDialogSecurely(dialog);

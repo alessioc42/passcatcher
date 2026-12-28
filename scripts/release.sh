@@ -28,15 +28,14 @@ echo "=== [3/4] Dev instrumentation build & device verification ==="
 DEVICE_VERIFIED="false"
 DEVICE_KIND="none"
 DEVICE_API=""
-if [ "$ALLOW_NO_DEVICE" -eq 1 ]; then
-  "$ROOT/test-android.sh"
-else
-  "$ROOT/test-android.sh" --require-device
+DEVICE_REPORT="$(mktemp)"
+trap 'rm -f "$DEVICE_REPORT"' EXIT
+DEVICE_ARGS=()
+if [ "$ALLOW_NO_DEVICE" -eq 0 ]; then DEVICE_ARGS+=(--require-device); fi
+PC_DEVICE_REPORT="$DEVICE_REPORT" "$ROOT/test-android.sh" "${DEVICE_ARGS[@]}"
+if [ -s "$DEVICE_REPORT" ]; then
+  read -r DEVICE_KIND DEVICE_API < "$DEVICE_REPORT"
   DEVICE_VERIFIED="true"
-  ADB="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}/platform-tools/adb"
-  DEVICE_KIND="physical"
-  if [ "$("$ADB" shell getprop ro.kernel.qemu | tr -d '\r')" = 1 ]; then DEVICE_KIND="emulator"; fi
-  DEVICE_API="$("$ADB" shell getprop ro.build.version.sdk | tr -d '\r')"
 fi
 
 echo "=== [4/4] Building & pinning release APK ==="

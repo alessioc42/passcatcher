@@ -91,8 +91,8 @@ public final class PassFetcher {
                 if (PkPassParser.looksLikeZip(direct.body) || direct.kind != FetchResult.Kind.CONTENT) {
                     return direct;
                 }
-            } catch (IOException ignored) {
-                // Fall back to original URL
+            } catch (PassExceptions.PassHttpException ex) {
+                if (ex.statusCode != 404 && ex.statusCode != 405 && ex.statusCode != 410) throw ex;
             }
         }
         String airshipIos = WalletUrlParser.toAirshipIosUrl(startUrl);
@@ -166,13 +166,19 @@ public final class PassFetcher {
 
     static FetchResult classifyRedirect(int status, String from, String to, List<String> chain) throws IOException {
         FetchResult.Kind kind;
-        switch (WalletUrlParser.classify(to)) {
+        WalletUrlParser.UrlKind destination = WalletUrlParser.classify(to);
+        switch (destination) {
             case GOOGLE_WALLET_SAVE: kind = FetchResult.Kind.GOOGLE; break;
             case SAMSUNG_WALLET_LINK: kind = FetchResult.Kind.SAMSUNG; break;
             case HUAWEI_WALLET_LINK: kind = FetchResult.Kind.HUAWEI; break;
             case WALLETPASSES_BRIDGE: kind = FetchResult.Kind.BRIDGE; break;
             default:
-                if (sameOrigin(from, requireHttps(to))) return null;
+                // Direct download consent covers registered paths only, even on the same host.
+                if (sameOrigin(from, requireHttps(to))
+                        && (destination == WalletUrlParser.UrlKind.DIRECT_PKPASS
+                        || WalletUrlParser.classify(from) != WalletUrlParser.UrlKind.DIRECT_PKPASS)) {
+                    return null;
+                }
                 kind = FetchResult.Kind.CONSENT;
         }
         return FetchResult.redirect(kind, status, to, chain);

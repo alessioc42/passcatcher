@@ -199,6 +199,7 @@ public final class PassModel {
 
     // Transient extracted image bytes & original signed .pkpass archive during parse (persisted transactionally by PassStore)
     public static final class Payload {
+        boolean hasStoredOriginal;
         public String sharedBundleSource;
         public String rawJson;
         public byte[] originalPkpassBytes;

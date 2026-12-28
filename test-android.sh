@@ -15,6 +15,7 @@ MANIFEST="$ROOT/src/main/AndroidManifest.xml"
 VERSION_NAME="$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' "$MANIFEST" | head -n 1)"
 VERSION_CODE="$(sed -n 's/.*android:versionCode="\([^"]*\)".*/\1/p' "$MANIFEST" | head -n 1)"
 
+mkdir -p "$ROOT/build"
 WORK="$(mktemp -d "$ROOT/build/pc-inst.XXXXXX")"
 cleanup() { rm -rf "$WORK"; }
 trap cleanup EXIT
@@ -59,7 +60,7 @@ javac --release 11 -Xlint:deprecation \
 echo "[3/4] Converting test classes to DEX..."
 mapfile -d '' TEST_CLASSES < <(find "$WORK/classes" -name '*.class' -print0 | sort -z)
 JAVA_OPTS="-Xmx256m" "$BUILD_TOOLS/d8" \
-  --min-api 26 \
+  --min-api 31 \
   --lib "$PLATFORM_JAR" \
   --classpath "$APP_CLASSES" \
   --output "$WORK/dex" \
@@ -116,6 +117,11 @@ if "$SDK/platform-tools/adb" get-state >/dev/null 2>&1; then
     exit 1
   fi
   printf '%s\n' "$INSTR_OUT" | python3 "$ROOT/scripts/verify_qr.py" --device
+  if [ -n "${PC_DEVICE_REPORT:-}" ]; then
+    kind=physical
+    if [ "$("$SDK/platform-tools/adb" shell getprop ro.kernel.qemu | tr -d '\r')" = 1 ]; then kind=emulator; fi
+    printf '%s %s\n' "$kind" "$DEV_API" > "$PC_DEVICE_REPORT"
+  fi
   echo "Device instrumentation verified PASSED on $DEV_MODEL (API $DEV_API)."
 else
   if [ "$REQUIRE_DEVICE" -eq 1 ]; then

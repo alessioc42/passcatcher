@@ -40,6 +40,8 @@ echo "Fixtures SHA256SUMS + clean-dir generator reproducibility verified OK"
 
 rm -rf "$OUT"
 mkdir -p "$OUT"
+python3 -B "$ROOT/scripts/test_generate_hosts.py"
+python3 "$ROOT/scripts/generate_hosts.py" --out "$OUT" --check-docs
 
 javac --release 11 -Xlint:all -d "$OUT" \
   "$ROOT/src/main/java/dev/alessioc42/passcatcher/AppVersion.java" \
@@ -50,6 +52,7 @@ javac --release 11 -Xlint:all -d "$OUT" \
   "$ROOT/src/main/java/dev/alessioc42/passcatcher/TotpGenerator.java" \
   "$ROOT/src/main/java/dev/alessioc42/passcatcher/RotatingBarcodeSpec.java" \
   "$ROOT/src/main/java/dev/alessioc42/passcatcher/PassModel.java" \
+  "$OUT/gen/dev/alessioc42/passcatcher/GeneratedHosts.java" \
   "$ROOT/src/main/java/dev/alessioc42/passcatcher/WalletUrlParser.java" \
   "$ROOT/src/main/java/dev/alessioc42/passcatcher/JwtPassParser.java" \
   "$ROOT/src/main/java/dev/alessioc42/passcatcher/PkPassParser.java" \

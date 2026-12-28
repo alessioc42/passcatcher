@@ -1,6 +1,5 @@
 package dev.alessioc42.passcatcher;
 
-import android.os.Build;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyInfo;
 import android.security.keystore.KeyProperties;
@@ -57,16 +56,11 @@ public final class AndroidKeystoreCipher implements StoreCipher {
             SecretKey key = getOrCreateKey();
             SecretKeyFactory factory = SecretKeyFactory.getInstance(key.getAlgorithm(), ANDROID_KEYSTORE);
             KeyInfo info = (KeyInfo) factory.getKeySpec(key, KeyInfo.class);
-            if (Build.VERSION.SDK_INT >= 31) {
-                int level = info.getSecurityLevel();
-                if (level == KeyProperties.SECURITY_LEVEL_STRONGBOX) return "StrongBox";
-                if (level == KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT) return "TEE";
-                if (level == KeyProperties.SECURITY_LEVEL_SOFTWARE) return "Software";
-                return "Unknown";
-            }
-            @SuppressWarnings("deprecation")
-            boolean hw = info.isInsideSecureHardware();
-            return hw ? "Hardware" : "Software";
+            int level = info.getSecurityLevel();
+            if (level == KeyProperties.SECURITY_LEVEL_STRONGBOX) return "StrongBox";
+            if (level == KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT) return "TEE";
+            if (level == KeyProperties.SECURITY_LEVEL_SOFTWARE) return "Software";
+            return "Unknown";
         } catch (Exception ignored) {
             return "Unknown";
         }
@@ -92,14 +86,12 @@ public final class AndroidKeystoreCipher implements StoreCipher {
                     .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                     .setKeySize(256)
                     .setRandomizedEncryptionRequired(true);
-            if (Build.VERSION.SDK_INT >= 28) {
-                try {
-                    kg.init(spec.setIsStrongBoxBacked(true).build());
-                    cachedKey = kg.generateKey();
-                    return cachedKey;
-                } catch (android.security.keystore.StrongBoxUnavailableException unavailable) {
-                    spec.setIsStrongBoxBacked(false);
-                }
+            try {
+                kg.init(spec.setIsStrongBoxBacked(true).build());
+                cachedKey = kg.generateKey();
+                return cachedKey;
+            } catch (android.security.keystore.StrongBoxUnavailableException unavailable) {
+                spec.setIsStrongBoxBacked(false);
             }
             kg.init(spec.build());
             cachedKey = kg.generateKey();

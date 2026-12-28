@@ -209,11 +209,12 @@ echo "[1/6] Compiling resources with aapt2..."
 "$BUILD_TOOLS/aapt2" compile --dir "$ROOT/src/main/res" -o "$WORK/res-compiled.zip"
 
 echo "[2/6] Linking resources & generating R.java ($APP_ID v$VERSION_NAME / code $VERSION_CODE)..."
-LINK_MANIFEST="$MANIFEST"
+python3 "$ROOT/scripts/generate_hosts.py" --out "$WORK"
+LINK_MANIFEST="$WORK/AndroidManifest.xml"
 if [ "$APP_ID" != "dev.alessioc42.passcatcher" ]; then
-  LINK_MANIFEST="$WORK/AndroidManifest.xml"
+  LINK_MANIFEST="$WORK/AndroidManifest.dev.xml"
   sed "s/dev[.]alessioc42[.]passcatcher[.]export/${APP_ID}.export/g" \
-    "$MANIFEST" > "$LINK_MANIFEST"
+    "$WORK/AndroidManifest.xml" > "$LINK_MANIFEST"
 fi
 AAPT_LINK_ARGS=(
   -o "$WORK/base.unsigned.apk"
@@ -243,7 +244,7 @@ fi
 echo "[4/6] Converting bytecode to DEX with d8..."
 mapfile -d '' CLASS_FILES < <(find "$WORK/classes" -name '*.class' -print0 | sort -z)
 JAVA_OPTS="-Xmx256m" "$BUILD_TOOLS/d8" \
-  --release --min-api 26 \
+  --release --min-api 31 \
   --lib "$PLATFORM_JAR" \
   --output "$WORK/dex" \
   "${CLASS_FILES[@]}"
@@ -320,7 +321,7 @@ BADGING="$("$BUILD_TOOLS/aapt2" dump badging "$STAGED_APK")"
 echo "$BADGING" | grep -q "name='$APP_ID'"
 echo "$BADGING" | grep -q "versionCode='$VERSION_CODE'"
 echo "$BADGING" | grep -q "versionName='$VERSION_NAME'"
-echo "$BADGING" | grep -q "minSdkVersion:'26'"
+echo "$BADGING" | grep -q "minSdkVersion:'31'"
 echo "$BADGING" | grep -q "targetSdkVersion:'36'"
 
 if [ "$RELEASE_MODE" -eq 1 ]; then

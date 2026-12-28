@@ -3,7 +3,7 @@
     package="dev.alessioc42.passcatcher.dev.test">
 
     <uses-sdk
-        android:minSdkVersion="26"
+        android:minSdkVersion="31"
         android:targetSdkVersion="36" />
 
     <application android:label="PassCatcher Dev Tests" />

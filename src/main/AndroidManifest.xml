@@ -20,7 +20,7 @@
     </queries>
 
     <uses-sdk
-        android:minSdkVersion="26"
+        android:minSdkVersion="31"
         android:targetSdkVersion="36" />
 
     <application
@@ -47,39 +47,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- Google Wallet save links (production & sandbox JWT, decoded offline) -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="pay.google.com" android:pathPrefix="/gp/v/save/" />
-                <data android:scheme="https" android:host="pay.sandbox.google.com" android:pathPrefix="/gp/v/save/" />
-            </intent-filter>
-
-            <!-- Airship adaptive & direct pass download links (EU, US, legacy) -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="wallet-api.asnapieu.com" android:pathPrefix="/v1/pass/adaptive/" />
-                <data android:scheme="https" android:host="wallet-api.asnapieu.com" android:pathPrefix="/v1/download/pass/" />
-                <data android:scheme="https" android:host="wallet-api.urbanairship.com" android:pathPrefix="/v1/pass/adaptive/" />
-                <data android:scheme="https" android:host="wallet-api.urbanairship.com" android:pathPrefix="/v1/download/pass/" />
-                <data android:scheme="https" android:host="reach-api.urbanairship.com" android:pathPrefix="/v1/pass/adaptive/" />
-                <data android:scheme="https" android:host="reach-api.urbanairship.com" android:pathPrefix="/v1/download/pass/" />
-            </intent-filter>
-
-            <!-- PassKit direct pass links & WalletPasses HTTPS bridge -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="pub1.pskt.io" />
-                <data android:scheme="https" android:host="pub2.pskt.io" />
-                <data android:scheme="https" android:host="pskt.io" />
-                <data android:scheme="https" android:host="walletpass.io" />
-                <data android:scheme="https" android:host="www.walletpass.io" />
-            </intent-filter>
+            <!-- GENERATED_HTTPS_ROUTES -->
 
             <!-- WalletPasses custom scheme bridge -->
             <intent-filter>
@@ -89,31 +57,12 @@
                 <data android:scheme="walletpasses" android:host="import" />
             </intent-filter>
 
-            <!-- Samsung Wallet ATW link (read-only encrypted metadata inspector) -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="a.swallet.link" android:pathPrefix="/atw/" />
-            </intent-filter>
-
             <!-- Huawei Wallet custom scheme (read-only JWE header inspector) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="wallet" android:host="com.huawei.wallet" android:pathPrefix="/walletkit/consumer/pass/save" />
-            </intent-filter>
-
-            <!-- Huawei Wallet HTTPS regional links (read-only JWE header inspector) -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="walletpass-dre.cloud.huawei.com" android:pathPrefix="/walletkit/consumer/pass/save" />
-                <data android:scheme="https" android:host="walletpass-drcn.cloud.huawei.com" android:pathPrefix="/walletkit/consumer/pass/save" />
-                <data android:scheme="https" android:host="walletpass-drru.cloud.huawei.com" android:pathPrefix="/walletkit/consumer/pass/save" />
-                <data android:scheme="https" android:host="walletpass-dra.cloud.huawei.com" android:pathPrefix="/walletkit/consumer/pass/save" />
             </intent-filter>
 
             <!-- Local .pkpass, .pkpasses, .order, and .espass files by MIME type -->

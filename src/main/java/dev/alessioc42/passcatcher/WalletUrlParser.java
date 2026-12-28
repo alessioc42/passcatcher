@@ -3,11 +3,8 @@ package dev.alessioc42.passcatcher;
 import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
 import java.util.Base64;
-import java.util.HashSet;
 import java.util.Locale;
-import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -20,6 +17,7 @@ public final class WalletUrlParser {
     public enum UrlKind {
         AIRSHIP_ADAPTIVE,
         PASSKIT_ADAPTIVE,
+        DIRECT_PKPASS,
         WALLETPASSES_BRIDGE,
         GOOGLE_WALLET_SAVE,
         SAMSUNG_WALLET_LINK,
@@ -56,30 +54,7 @@ public final class WalletUrlParser {
         }
     }
 
-    private static final Set<String> AIRSHIP_HOSTS = new HashSet<>(Arrays.asList(
-            "wallet-api.asnapieu.com",
-            "wallet-api.urbanairship.com",
-            "reach-api.urbanairship.com"
-    ));
-
-    private static final Set<String> GOOGLE_WALLET_HOSTS = new HashSet<>(Arrays.asList(
-            "pay.google.com",
-            "pay.sandbox.google.com"
-    ));
-
-    private static final Set<String> PASSKIT_HOSTS = new HashSet<>(Arrays.asList(
-            "pub1.pskt.io",
-            "pub2.pskt.io",
-            "pskt.io"
-    ));
-
-    private static final Set<String> HUAWEI_HOSTS = new HashSet<>(Arrays.asList(
-            "walletpass-dre.cloud.huawei.com",
-            "walletpass-drcn.cloud.huawei.com",
-            "walletpass-drru.cloud.huawei.com",
-            "walletpass-dra.cloud.huawei.com"
-    ));
-
+    private static final Pattern ENCODED_DELIMITER = Pattern.compile("%(?:2f|3f|23|5c)", Pattern.CASE_INSENSITIVE);
     private static final Pattern ANY_WALLET_URL_PATTERN = Pattern.compile(
             "(?:https://|walletpasses://|wallet://)[^\\s<>\"'\\])]+", Pattern.CASE_INSENSITIVE);
     private static final Pattern RAW_JWT_PATTERN = Pattern.compile(
@@ -104,7 +79,8 @@ public final class WalletUrlParser {
         String trimmed = rawText.trim();
         if (trimmed.isEmpty()) return null;
 
-        if (RAW_JWT_PATTERN.matcher(trimmed).matches()) {
+        // Standalone URIs (including ACTION_VIEW) may end in signed punctuation.
+        if (classify(trimmed) != UrlKind.INVALID) {
             return trimmed;
         }
 
@@ -144,7 +120,7 @@ public final class WalletUrlParser {
             return UrlKind.RAW_JWT;
         }
         try {
-            URI uri = URI.create(s).normalize();
+            URI uri = URI.create(s);
             String scheme = uri.getScheme();
             String host = uri.getHost();
             String path = uri.getPath();
@@ -168,31 +144,34 @@ public final class WalletUrlParser {
                 return UrlKind.INVALID;
             }
 
-            if (AIRSHIP_HOSTS.contains(lowerHost)
-                    && path != null
-                    && ((path.startsWith(AIRSHIP_ADAPTIVE_PREFIX) && path.length() > AIRSHIP_ADAPTIVE_PREFIX.length())
-                    || (path.startsWith(AIRSHIP_DOWNLOAD_PREFIX) && path.length() > AIRSHIP_DOWNLOAD_PREFIX.length()))) {
-                return UrlKind.AIRSHIP_ADAPTIVE;
+            if (uri.getRawUserInfo() != null || (uri.getPort() != -1 && uri.getPort() != 443)) {
+                return UrlKind.OTHER_HTTPS;
             }
-            if (GOOGLE_WALLET_HOSTS.contains(lowerHost)
-                    && path != null && path.startsWith(GOOGLE_WALLET_SAVE_PREFIX)
-                    && path.length() > GOOGLE_WALLET_SAVE_PREFIX.length()) {
-                return UrlKind.GOOGLE_WALLET_SAVE;
+            String rawPath = uri.getRawPath();
+            UrlKind route = GeneratedHosts.match(lowerHost, rawPath);
+            if (route == UrlKind.DIRECT_PKPASS && ENCODED_DELIMITER.matcher(rawPath).find()) {
+                return UrlKind.OTHER_HTTPS;
             }
-            if (PASSKIT_HOSTS.contains(lowerHost) && path != null && path.length() > 1) {
-                return UrlKind.PASSKIT_ADAPTIVE;
+            // Android matches paths. Provider payloads may need additional validation.
+            switch (route) {
+                case AIRSHIP_ADAPTIVE:
+                    if (path.equals(AIRSHIP_ADAPTIVE_PREFIX) || path.equals(AIRSHIP_DOWNLOAD_PREFIX)) {
+                        return UrlKind.OTHER_HTTPS;
+                    }
+                    break;
+                case GOOGLE_WALLET_SAVE:
+                    if (path.length() <= GOOGLE_WALLET_SAVE_PREFIX.length()) return UrlKind.OTHER_HTTPS;
+                    break;
+                case PASSKIT_ADAPTIVE:
+                    if (path.length() <= 1) return UrlKind.OTHER_HTTPS;
+                    break;
+                case WALLETPASSES_BRIDGE:
+                    if (findParamInQuery(uri.getRawQuery(), "u") == null) return UrlKind.OTHER_HTTPS;
+                    break;
+                default:
+                    break;
             }
-            if ((lowerHost.equals("walletpass.io") || lowerHost.equals("www.walletpass.io"))
-                    && findParamInQuery(uri.getRawQuery(), "u") != null) {
-                return UrlKind.WALLETPASSES_BRIDGE;
-            }
-            if (lowerHost.equals("a.swallet.link") && path != null && path.startsWith("/atw/")) {
-                return UrlKind.SAMSUNG_WALLET_LINK;
-            }
-            if (HUAWEI_HOSTS.contains(lowerHost) && isHuaweiSavePath(path)) {
-                return UrlKind.HUAWEI_WALLET_LINK;
-            }
-            return UrlKind.OTHER_HTTPS;
+            return route;
         } catch (IllegalArgumentException ex) {
             return UrlKind.INVALID;
         }
@@ -222,7 +201,7 @@ public final class WalletUrlParser {
                     encoded = ssp.substring(idx + "import/".length());
                 }
             } else if (scheme.equalsIgnoreCase("https")
-                    && (host.equalsIgnoreCase("walletpass.io") || host.equalsIgnoreCase("www.walletpass.io"))) {
+                    && classify(bridgeUrl) == UrlKind.WALLETPASSES_BRIDGE) {
                 encoded = findParamInQuery(uri.getRawQuery(), "u");
             }
             if (encoded == null || encoded.isEmpty()) return null;
@@ -332,7 +311,7 @@ public final class WalletUrlParser {
                 String lower = resolved.toLowerCase(Locale.ROOT);
                 if (lower.startsWith("https://")) {
                     String pathPart = URI.create(lower).getRawPath();
-                    if (kind == UrlKind.AIRSHIP_ADAPTIVE || kind == UrlKind.PASSKIT_ADAPTIVE
+                    if (kind == UrlKind.DIRECT_PKPASS || kind == UrlKind.AIRSHIP_ADAPTIVE || kind == UrlKind.PASSKIT_ADAPTIVE
                             || (pathPart != null && (pathPart.endsWith(".pkpass") || pathPart.endsWith(".pkpasses")))) {
                         pk = resolved;
                     }
@@ -430,11 +409,11 @@ public final class WalletUrlParser {
             return s;
         }
         try {
-            URI uri = URI.create(s).normalize();
+            URI uri = URI.create(s);
             String host = uri.getHost();
             String path = uri.getPath();
             if (host != null
-                    && GOOGLE_WALLET_HOSTS.contains(host.toLowerCase(Locale.ROOT))
+                    && classify(s) == UrlKind.GOOGLE_WALLET_SAVE
                     && path != null
                     && path.startsWith(GOOGLE_WALLET_SAVE_PREFIX)) {
                 String token = path.substring(GOOGLE_WALLET_SAVE_PREFIX.length());

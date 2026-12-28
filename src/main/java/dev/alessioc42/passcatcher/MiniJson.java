@@ -51,14 +51,19 @@ public final class MiniJson {
     }
 
     public static String stringify(Object value) {
+        return stringify(value, Integer.MAX_VALUE);
+    }
+
+    static String stringify(Object value, int limit) {
         StringBuilder sb = new StringBuilder();
-        writeValue(sb, value, 0, false);
+        writeValue(sb, value, 0, false, limit);
+        if (sb.length() > limit) throw new IllegalArgumentException("Serialized JSON too large");
         return sb.toString();
     }
 
     public static String prettyPrint(Object value) {
         StringBuilder sb = new StringBuilder();
-        writeValue(sb, value, 0, true);
+        writeValue(sb, value, 0, true, Integer.MAX_VALUE);
         return sb.toString();
     }
 
@@ -306,7 +311,8 @@ public final class MiniJson {
         return new IllegalArgumentException(message + " at position " + pos);
     }
 
-    private static void writeValue(StringBuilder sb, Object value, int indent, boolean pretty) {
+    private static void writeValue(StringBuilder sb, Object value, int indent, boolean pretty, int limit) {
+        if (sb.length() > limit) throw new IllegalArgumentException("Serialized JSON too large");
         if (value == null) {
             sb.append("null");
         } else if (value instanceof Boolean) {
@@ -321,7 +327,7 @@ public final class MiniJson {
                 sb.append(value);
             }
         } else if (value instanceof String) {
-            writeString(sb, (String) value);
+            writeString(sb, (String) value, limit);
         } else if (value instanceof Map) {
             Map<?, ?> map = (Map<?, ?>) value;
             if (map.isEmpty()) {
@@ -337,9 +343,9 @@ public final class MiniJson {
                     sb.append('\n');
                     appendIndent(sb, indent + 1);
                 }
-                writeString(sb, String.valueOf(e.getKey()));
+                writeString(sb, String.valueOf(e.getKey()), limit);
                 sb.append(pretty ? ": " : ":");
-                writeValue(sb, e.getValue(), indent + 1, pretty);
+                writeValue(sb, e.getValue(), indent + 1, pretty, limit);
             }
             if (pretty) {
                 sb.append('\n');
@@ -361,7 +367,7 @@ public final class MiniJson {
                     sb.append('\n');
                     appendIndent(sb, indent + 1);
                 }
-                writeValue(sb, item, indent + 1, pretty);
+                writeValue(sb, item, indent + 1, pretty, limit);
             }
             if (pretty) {
                 sb.append('\n');
@@ -369,13 +375,14 @@ public final class MiniJson {
             }
             sb.append(']');
         } else {
-            writeString(sb, String.valueOf(value));
+            writeString(sb, String.valueOf(value), limit);
         }
     }
 
-    private static void writeString(StringBuilder sb, String s) {
+    private static void writeString(StringBuilder sb, String s, int limit) {
         sb.append('"');
         for (int i = 0; i < s.length(); i++) {
+            if (sb.length() >= limit) throw new IllegalArgumentException("Serialized JSON too large");
             char c = s.charAt(i);
             switch (c) {
                 case '"': sb.append("\\\""); break;

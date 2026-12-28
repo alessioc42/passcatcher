@@ -100,25 +100,14 @@ public final class TutuCompanion {
         if (Build.VERSION.SDK_INT >= 33) {
             return pm.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES));
         }
-        if (Build.VERSION.SDK_INT >= 28) {
-            return pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES);
-        }
-        return pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES);
+        return pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES);
     }
 
-    @SuppressWarnings("deprecation")
     private static boolean signerMatches(PackageInfo info, String expectedSha256) {
-        Signature[] sigs = null;
-        if (Build.VERSION.SDK_INT >= 28) {
-            SigningInfo signingInfo = info.signingInfo;
-            if (signingInfo != null) {
-                sigs = signingInfo.hasMultipleSigners()
-                        ? signingInfo.getApkContentsSigners()
-                        : signingInfo.getSigningCertificateHistory();
-            }
-        } else {
-            sigs = info.signatures;
-        }
+        SigningInfo signingInfo = info.signingInfo;
+        if (signingInfo == null) return false;
+        Signature[] sigs = signingInfo.hasMultipleSigners()
+                ? signingInfo.getApkContentsSigners() : signingInfo.getSigningCertificateHistory();
         if (sigs == null || sigs.length == 0) return false;
         String target = expectedSha256.toLowerCase(Locale.ROOT);
         for (Signature sig : sigs) {

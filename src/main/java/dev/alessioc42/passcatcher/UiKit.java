@@ -120,31 +120,19 @@ final class UiKit {
         return lp;
     }
 
-    @SuppressWarnings("deprecation") // API 26–29 compatibility branch
     static void applySystemBarPadding(View target, int baseStart, int baseTop, int baseEnd, int baseBottom) {
         target.setOnApplyWindowInsetsListener((v, insets) -> {
             int top;
             int bottom;
             int left;
             int right;
-            if (android.os.Build.VERSION.SDK_INT >= 30) {
-                android.graphics.Insets bars = insets.getInsets(
-                        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-                android.graphics.Insets ime = insets.getInsets(WindowInsets.Type.ime());
-                top = bars.top;
-                bottom = Math.max(bars.bottom, ime.bottom);
-                left = bars.left;
-                right = bars.right;
-            } else {
-                //noinspection deprecation
-                top = insets.getSystemWindowInsetTop();
-                //noinspection deprecation
-                bottom = insets.getSystemWindowInsetBottom();
-                //noinspection deprecation
-                left = insets.getSystemWindowInsetLeft();
-                //noinspection deprecation
-                right = insets.getSystemWindowInsetRight();
-            }
+            android.graphics.Insets bars = insets.getInsets(
+                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            android.graphics.Insets ime = insets.getInsets(WindowInsets.Type.ime());
+            top = bars.top;
+            bottom = Math.max(bars.bottom, ime.bottom);
+            left = bars.left;
+            right = bars.right;
             boolean rtl = v.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
             int padLeft = (rtl ? baseEnd : baseStart) + left;
             int padRight = (rtl ? baseStart : baseEnd) + right;

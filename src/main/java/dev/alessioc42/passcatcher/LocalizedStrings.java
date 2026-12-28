@@ -143,6 +143,12 @@ final class LocalizedStrings {
     static String tutuIneligibleReason(Context ctx, TutuPassPackager.Eligibility eligibility) {
         if (eligibility == null) return ctx.getString(R.string.tutu_ineligible_generic);
         switch (eligibility) {
+            case UNSUPPORTED_BARCODE:
+                return ctx.getString(R.string.tutu_barcode_loss);
+            case OVERSIZED_ORIGINAL:
+                return ctx.getString(R.string.tutu_oversize);
+            case PACKAGING_FAILED:
+                return ctx.getString(R.string.toast_tutu_package_failed);
             case UNSUPPORTED_ROTATING:
                 return ctx.getString(R.string.tutu_ineligible_rotating);
             case UNSUPPORTED_ENCRYPTED:

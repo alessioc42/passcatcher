@@ -5,7 +5,8 @@ Development guide for **PassCatcher** (`dev.alessioc42.passcatcher`, dev: `dev.a
 ## Quick Reference
 
 - **Current version:** `1.8.0` (`versionCode="9"`). Both `src/main/AndroidManifest.xml` and `src/main/java/dev/alessioc42/passcatcher/AppVersion.java` must match (`build.sh` enforces this).
-- **SDK / toolchain:** `minSdk 26`, `targetSdk 36`, Java source/target `--release 11`, Android build-tools `36.1.0`, platform `android-36`, no Gradle/Maven (shell scripts using `aapt2`, `javac`, `d8`, `zipalign`, `apksigner`).
+- **SDK / toolchain:** `minSdk 31`, `targetSdk 36`, Java source/target `--release 11`, Android build-tools `36.1.0`, platform `android-36`, no Gradle/Maven (shell scripts using `aapt2`, `javac`, `d8`, `zipalign`, `apksigner`).
+- **HTTPS routes:** Edit `hosts.json` and run `python3 scripts/generate_hosts.py --write-docs`. The build generates the linked manifest and `GeneratedHosts.java` from the registry. Keep the marker in the source manifest.
 - **Runtime dependencies:** **None.** Keep the Android app pure Java + Android SDK. Third-party tools (`numpy`, `opencv-python`, `zxing-cpp==3.2.2`) are **host test verifiers only**.
 - **Permissions:** Only `android.permission.INTERNET`. Do not add storage, camera, NFC, or other permissions.
 
@@ -14,7 +15,7 @@ Development guide for **PassCatcher** (`dev.alessioc42.passcatcher`, dev: `dev.a
 Run from the repository root:
 
 ```bash
-# Host unit tests (689 assertions), fixture SHA-256 + generator reproducibility,
+# Registry and host unit tests, fixture SHA-256 + generator reproducibility,
 # and independent QR (V1-V20 ECC M/L) + Code 128 (Sets B/C) decoding
 ./test.sh
 
@@ -104,7 +105,7 @@ All app code lives in `src/main/java/dev/alessioc42/passcatcher/`:
 - **Tutu eligibility:** Never auto-forward rotating TOTP tickets (Tutu ADR 0006), thin ID-only Google JWTs, Samsung/Huawei encrypted links, or Apple `.order` files — even in Pass-through mode, they must fall back to `SAVED` locally.
 - **Privacy defaults:** `FLAG_SECURE` defaults ON for all activities and dialogs; URLs are redacted by default and re-redacted on `onPause()`; copied secrets/URLs set `EXTRA_IS_SENSITIVE`; `allowBackup="false"` and backup exclusions stay enabled.
 - **Crash-safe storage:** In `PassStore`, always delete and verify the `.pending` batch journal *before* deleting `.committed`. Never write plaintext files to flash for Tutu handoff (`PassExportProvider` streams from memory).
-- **EN/DE string parity:** Keep `src/main/res/values/strings.xml` and `src/main/res/values-de/strings.xml` in exact key and format-specifier parity (currently 204/204):
+- **EN/DE string parity:** Keep `src/main/res/values/strings.xml` and `src/main/res/values-de/strings.xml` in exact key and format-specifier parity:
   ```bash
   python3 -c 'import re,xml.etree.ElementTree as ET; g=lambda s:{(e.tag,e.get("name")):sorted(re.findall(r"%[0-9]+\$[sd]","".join(e.itertext()))) for e in ET.parse("src/main/res/values"+s+"/strings.xml").getroot()}; a,b=g(""),g("-de"); assert a==b, set(a)^set(b); print(len(a), "OK")'
   ```
