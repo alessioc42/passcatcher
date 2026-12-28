@@ -49,10 +49,12 @@ public final class PassCatcherTest {
     }
 
     private static void testReviewRegressions() throws Exception {
-        String signed = "https://cineworldtickets.com/a.pkpass?sig=a)b,.";
+        String signed = "https://mobilepass.cineworld.co.uk/v1/Passes/pass.uk.co.cineworld.event.ticket?serialNumber=a)b,.";
         assertEq(signed, WalletUrlParser.extractInput(signed), "standalone signed URL unchanged");
-        for (String url : new String[]{"https://cineworldtickets.com/a%2epkpass",
-                "https://cineworldtickets.com/a%3fb.pkpass", "https://wallet-api.asnapieu.com/v1%2Fpass/adaptive/id"}) {
+        for (String url : new String[]{
+                "https://mobilepass.cineworld.co.uk/v1/Passes/pass%2euk.co.cineworld.event.ticket",
+                "https://mobilepass.cineworld.co.uk/v1/Passes/pass.uk.co.cineworld.event%3fticket",
+                "https://wallet-api.asnapieu.com/v1%2Fpass/adaptive/id"}) {
             assertEq(WalletUrlParser.UrlKind.OTHER_HTTPS, WalletUrlParser.classify(url), "ambiguous path " + url);
         }
         assertThrows(() -> MiniJson.stringify(java.util.Collections.nCopies(100, "123456789"), 64),
@@ -425,13 +427,19 @@ public final class PassCatcherTest {
                 "no fragment bleed on walletpass.io");
 
         assertEq(WalletUrlParser.UrlKind.DIRECT_PKPASS,
-                WalletUrlParser.classify("https://cineworldtickets.com/show/1.pkpass?token=abc"),
+                WalletUrlParser.classify("https://mobilepass.cineworld.co.uk/v1/Passes/pass.uk.co.cineworld.event.ticket?serialNumber=abc"),
                 "direct route matches the path without query");
         for (String url : new String[] {
-                "https://cineworldtickets.com/login", "https://cineworldtickets.com/?file=t.pkpass",
-                "https://cineworldtickets.com/t.pkpass.html", "https://cineworldtickets.com/gp/v/save/abc",
-                "https://www.cineworldtickets.com/t.pkpass", "https://cineworldtickets.com:8443/t.pkpass",
-                "https://cineworldtickets.com/%2e%2e/t.pkpass", "https://cineworldtickets.com/a/../t.pkpass",
+                "https://mobilepass.cineworld.co.uk/login",
+                "https://mobilepass.cineworld.co.uk/v1/passes/pass.uk.co.cineworld.event.ticket",
+                "https://mobilepass.cineworld.co.uk/v1/Passes/pass.uk.co.cineworld.event.ticket.html",
+                "https://mobilepass.cineworld.co.uk/v1/Passes/pass.uk.co.cineworld.event.ticket/extra",
+                "https://mobilepass.cineworld.co.uk/v1/Passes/other.ticket",
+                "https://www.mobilepass.cineworld.co.uk/v1/Passes/pass.uk.co.cineworld.event.ticket",
+                "https://mobilepass.cineworld.co.uk:8443/v1/Passes/pass.uk.co.cineworld.event.ticket",
+                "https://mobilepass.cineworld.co.uk/v1/Passes/%2e%2e/Passes/pass.uk.co.cineworld.event.ticket",
+                "https://mobilepass.cineworld.co.uk/v1/Passes/../Passes/pass.uk.co.cineworld.event.ticket",
+                "https://cineworldtickets.com/show/1.pkpass?token=abc",
                 "https://pay.google.com/t.pkpass", "https://walletpass-dra.cloud.huawei.com/walletkit/consumer/pass/saveOther"
         }) {
             assertEq(WalletUrlParser.UrlKind.OTHER_HTTPS, WalletUrlParser.classify(url), "unlisted route " + url);
@@ -816,7 +824,7 @@ public final class PassCatcherTest {
                 throw new AssertionError("Stale bundle exported");
             } catch (PassStore.ConflictException expected) { passed++; }
             PassModel unknown = new PassModel();
-            unknown.sourceUrl = "https://cineworldtickets.com/t.pkpass";
+            unknown.sourceUrl = "https://mobilepass.cineworld.co.uk/v1/Passes/pass.uk.co.cineworld.event.ticket?serialNumber=1";
             assertEq(PassImportService.PassError.IDENTITY_MISSING,
                     svc.refetchPass(unknown, 40L).errorCode, "unknown identity cannot be overwritten");
             PassImportService html = new PassImportService(store, new PassImportService.NetworkClient() {
@@ -1406,11 +1414,12 @@ public final class PassCatcherTest {
             assertEq(PassFetcher.FetchResult.Kind.CONSENT, PassFetcher.classifyRedirect(
                     302, issuer, host, java.util.Collections.singletonList(issuer)).kind, "all new origins pause");
         }
-        String direct = "https://cineworldtickets.com/a.pkpass";
+        String direct = "https://mobilepass.cineworld.co.uk/v1/Passes/pass.uk.co.cineworld.event.ticket?serialNumber=1";
         assertEq(PassFetcher.FetchResult.Kind.CONSENT, PassFetcher.classifyRedirect(
-                302, direct, "https://cineworldtickets.com/login", java.util.Collections.emptyList()).kind,
+                302, direct, "https://mobilepass.cineworld.co.uk/login", java.util.Collections.emptyList()).kind,
                 "same host outside direct route needs consent");
-        assertEq(null, PassFetcher.classifyRedirect(302, direct, "https://cineworldtickets.com/b.pkpass",
+        assertEq(null, PassFetcher.classifyRedirect(302, direct,
+                "https://mobilepass.cineworld.co.uk/v1/Passes/pass.uk.co.cineworld.event.ticket?serialNumber=2",
                 java.util.Collections.emptyList()), "same host direct route redirect");
         assertEq(null, PassFetcher.classifyRedirect(302, issuer, "https://issuer.example:443/file",
                 java.util.Collections.emptyList()), "same origin redirect");
@@ -1681,10 +1690,10 @@ public final class PassCatcherTest {
             assertEq(PassImportService.ConfirmationKind.CROSS_ORIGIN_REDIRECT, crossOut.confirmationKind, "CROSS_ORIGIN_REDIRECT kind");
 
             assertEq(PassImportService.ConfirmationKind.CROSS_ORIGIN_REDIRECT,
-                    crossSvc.importFromText("https://cineworldtickets.com/t.pkpass", 10L).confirmationKind,
+                    crossSvc.importFromText("https://mobilepass.cineworld.co.uk/v1/Passes/pass.uk.co.cineworld.event.ticket?serialNumber=1", 10L).confirmationKind,
                     "direct route fetches but still asks before changing origin");
             assertEq(PassImportService.ConfirmationKind.NON_STANDARD_HOST,
-                    crossSvc.importFromText("https://cineworldtickets.com/login", 10L).confirmationKind,
+                    crossSvc.importFromText("https://mobilepass.cineworld.co.uk/login", 10L).confirmationKind,
                     "other paths require consent before the first fetch");
 
             // Typed HTTP error classification without substring matching (ARCH-01)

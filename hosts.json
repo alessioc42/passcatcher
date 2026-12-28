@@ -1,6 +1,6 @@
 [
   {"host": "a.swallet.link", "pathPrefix": "/atw/", "handler": "samsung"},
-  {"host": "cineworldtickets.com", "pathSuffix": ".pkpass", "handler": "direct"},
+  {"host": "mobilepass.cineworld.co.uk", "path": "/v1/Passes/pass.uk.co.cineworld.event.ticket", "handler": "direct"},
   {"host": "pay.google.com", "pathPrefix": "/gp/v/save/", "handler": "google"},
   {"host": "pay.sandbox.google.com", "pathPrefix": "/gp/v/save/", "handler": "google"},
   {"host": "pskt.io", "anyPath": true, "handler": "passkit"},

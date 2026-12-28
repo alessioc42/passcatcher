@@ -7,7 +7,7 @@ The app also checks provider-specific requirements before importing.
 | Domain | Path rule | Handler |
 |---|---|---|
 | `a.swallet.link` | pathPrefix `/atw/` | samsung |
-| `cineworldtickets.com` | pathSuffix `.pkpass` | direct |
+| `mobilepass.cineworld.co.uk` | path `/v1/Passes/pass.uk.co.cineworld.event.ticket` | direct |
 | `pay.google.com` | pathPrefix `/gp/v/save/` | google |
 | `pay.sandbox.google.com` | pathPrefix `/gp/v/save/` | google |
 | `pskt.io` | Any path | passkit |

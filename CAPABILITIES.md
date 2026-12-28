@@ -6,7 +6,7 @@ PassCatcher is a zero-dependency, offline-first Android pass viewer designed for
 
 Requires Android 12 (API 31) or newer. [hosts.json](hosts.json) generates the
 [HTTPS route list](docs/hosts.md), Android intent filters and runtime matcher.
-Direct downloads such as `cineworldtickets.com/*.pkpass` skip the initial prompt.
+Direct downloads such as `mobilepass.cineworld.co.uk/v1/Passes/pass.uk.co.cineworld.event.ticket` skip the initial prompt.
 They do not follow HTML links. A redirect to a different origin or an unregistered
 path on the same host needs approval.
 
