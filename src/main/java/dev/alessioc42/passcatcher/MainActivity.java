@@ -57,10 +57,12 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
 
     private AlertDialog auxiliaryDialog;
     private ForwardingSheet forwardingSheet;
+    private SetupSheet setupSheet;
 
     @Override protected void onDestroy() {
         if (auxiliaryDialog != null) auxiliaryDialog.dismiss();
         if (forwardingSheet != null) forwardingSheet.dismiss();
+        if (setupSheet != null) setupSheet.dismiss();
         super.onDestroy();
     }
 
@@ -101,6 +103,27 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
         if (app.consumeListDirty()) {
             reloadSummariesAsync(false);
         }
+        maybeShowSetupSheet();
+    }
+
+    private void maybeShowSetupSheet() {
+        if (isFinishing() || isDestroyed()) return;
+        if (setupSheet != null && setupSheet.isShowing()) {
+            SetupSheet.Status st = SetupSheet.inspect(this);
+            setupSheet.show(st, app.isScreenPrivacyEnabled(), this::openLinkSettings, () -> app.setSetupSheetShown(true));
+            return;
+        }
+        if (app.isSetupSheetShown()) return;
+        if (Intent.ACTION_VIEW.equals(getIntent().getAction()) || Intent.ACTION_SEND.equals(getIntent().getAction())) {
+            return;
+        }
+        SetupSheet.Status st = SetupSheet.inspect(this);
+        if (!st.needsAttention()) {
+            app.setSetupSheetShown(true);
+            return;
+        }
+        if (setupSheet == null) setupSheet = new SetupSheet(this);
+        setupSheet.show(st, app.isScreenPrivacyEnabled(), this::openLinkSettings, () -> app.setSetupSheetShown(true));
     }
 
     @Override

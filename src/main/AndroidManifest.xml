@@ -9,6 +9,13 @@
     <queries>
         <package android:name="is.tutu.app" />
         <package android:name="is.walt.app" />
+        <package android:name="com.google.android.gms" />
+        <package android:name="com.google.android.apps.walletnfcrel" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" android:host="pay.google.com" android:pathPrefix="/gp/v/save/" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="content" android:mimeType="application/vnd.apple.pkpass" />

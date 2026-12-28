@@ -1,47 +1,47 @@
-# PassCatcher
+<p align="center">
+  <img src="docs/app-icon.png" width="88" height="88" alt="PassCatcher icon">
+</p>
 
-Offline-first Android wallet pass interceptor, viewer, and optional **[Tutu Wallet](https://tutu.is) companion** for GrapheneOS and Android—no Apple Wallet or Google Wallet required.
+<h1 align="center">PassCatcher</h1>
+
+<p align="center">
+  Offline-first Android wallet pass interceptor, viewer, and optional <strong><a href="https://tutu.is">Tutu Wallet</a> companion</strong> for GrapheneOS and Android—no Apple Wallet or Google Wallet required.
+</p>
 
 - **Minimal:** Pure Java + Android SDK, zero runtime dependencies, Android 12 or later (`minSdk 31`, `targetSdk 36`).
 - **Private:** `INTERNET`-only permission (revocable for offline use), AES-256-GCM storage, `FLAG_SECURE` on by default, no backups, no cleartext HTTP, redacted URLs, EN/DE UI.
 - **Tutu companion:** Forwards `.pkpass`, `.pkpasses`, `.espass`, and static Google Wallet JWTs directly into verified Tutu (`is.tutu.app`) with **zero clicks in PassCatcher**.
 
-<table>
-  <tr>
-    <th width="25%" align="center">Browser → Tutu</th>
-    <th width="25%" align="center">Ticket &amp; QR</th>
-    <th width="25%" align="center">TOTP &amp; Code 128</th>
-    <th width="25%" align="center">Tutu &amp; Inspector</th>
-  </tr>
-  <tr>
-    <td width="25%" align="center"><img src="docs/screenshots/settings-browser-demo.gif" width="100%" alt="Browser intercept to Tutu"></td>
-    <td width="25%" align="center"><img src="docs/screenshots/flow-ticket-qr.gif" width="100%" alt="Event ticket and fullscreen QR"></td>
-    <td width="25%" align="center"><img src="docs/screenshots/flow-barcodes.gif" width="100%" alt="Rotating TOTP and Code 128 transit pass"></td>
-    <td width="25%" align="center"><img src="docs/screenshots/flow-tutu-inspector.gif" width="100%" alt="Tutu companion and interception inspector"></td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/screenshots/settings-browser-demo.gif" width="280" alt="First launch setup, enabling links, Tutu no-local-copy mode, and tapping Add to Google Wallet in the browser">
+</p>
 
-## Supported links
+## Supported links &amp; route registry
 
-See the [generated domain and path table](docs/hosts.md). Android enables links per domain.
-PassCatcher only requests matching paths. Sharing or pasting other HTTPS links still works
-with confirmation before fetching.
+All supported HTTPS domains and path rules live in a single source of truth: **[hosts.json](hosts.json)**. At build time, [scripts/generate_hosts.py](scripts/generate_hosts.py) validates the registry and generates:
 
-To add a direct pass download, add a row to [hosts.json](hosts.json) like this one.
+1. Isolated `<intent-filter>` entries in `AndroidManifest.xml` (so Android only intercepts matching paths and other pages stay in your browser).
+2. `GeneratedHosts.java` for compile-time-checked runtime routing and fetch allowlisting.
+3. The human-readable [supported domains table](docs/hosts.md).
 
-```json
-{"host": "tickets.example.com", "pathSuffix": ".pkpass", "handler": "direct"}
-```
+Android enables links **per domain**, while PassCatcher enforces the configured **path rules** both at tap time and at runtime. Sharing or pasting any other HTTPS link still works after an explicit confirmation prompt.
 
-Use a lowercase, exact DNS host and one case-sensitive rule (`path`, `pathPrefix` or
-`pathSuffix`). A direct route allows a fetch without the initial prompt. Restrict it
-to pass endpoints. It does not follow HTML links, and redirects outside the registered direct routes or to another origin need
-confirmation. Only dedicated PassKit and WalletPasses bridge hosts may use `"anyPath": true`.
-The other handlers implement provider-specific protocols.
+### Adding a new domain (PR checklist)
 
-Run `python3 scripts/generate_hosts.py --write-docs` and `./test.sh`. Commit the JSON
-and updated table together. Builds generate the manifest filters and Java matcher in
-the build directory. New domains require an app update and user selection in Android.
+1. Add an entry to [hosts.json](hosts.json) (keep it narrow — use a dedicated pass subdomain or tight path rule):
+
+   ```json
+   {"host": "tickets.example.com", "pathSuffix": ".pkpass", "handler": "direct"}
+   ```
+
+   - Use a lowercase exact DNS `host` and one case-sensitive rule (`path`, `pathPrefix`, or `pathSuffix`).
+   - `direct` routes fetch without the initial prompt, do not follow HTML links, and require confirmation for redirects outside registered direct routes or to another origin.
+   - Only dedicated PassKit and WalletPasses bridge hosts may use `"anyPath": true`. Complex provider protocols (`airship`, `passkit`, `google`, `bridge`, `samsung`, `huawei`) stay handwritten in Java.
+2. Regenerate the docs table: `python3 scripts/generate_hosts.py --write-docs`
+3. Verify everything passes: `./test.sh` (includes registry validation and manifest/doc parity checks)
+4. Commit **`hosts.json`** and **`docs/hosts.md`** together — generated manifest filters and `GeneratedHosts.java` live only in `build/` and should not be committed.
+
+New domains take effect after an app update; users see the updated count right away on the **`Links (N/M)`** badge and can enable the new domain in Android's *Open by default* settings.
 
 ## Support Matrix
 

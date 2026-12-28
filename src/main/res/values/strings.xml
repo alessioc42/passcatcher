@@ -247,6 +247,17 @@
     <string name="fwd_success_kept">Copy kept in PassCatcher</string>
     <string name="fwd_open_pass">Open pass</string>
     <string name="fwd_close">Close</string>
+    <string name="setup_title">Setup required</string>
+    <string name="setup_subtitle">Allow wallet links to open automatically in PassCatcher.</string>
+    <string name="setup_links_title">Supported links (%1$d/%2$d enabled)</string>
+    <string name="setup_links_desc">Enable supported domains under Open by default so wallet links open here instead of your browser.</string>
+    <string name="setup_open_links">Open Links settings</string>
+    <string name="setup_play_services_name">Google Play services</string>
+    <string name="setup_google_wallet_name">Google Wallet</string>
+    <string name="setup_play_title">%1$s currently handles pay.google.com</string>
+    <string name="setup_play_desc">To intercept one-tap Google Wallet links, turn off \"Open supported links\" for %1$s. You can also skip this and use Share → PassCatcher.</string>
+    <string name="setup_open_app_settings">Open app settings</string>
+    <string name="setup_done">Got it</string>
     <string name="more_options">More options</string>
     <string name="link_count">Links (%1$d/%2$d)</string>
     <string name="link_count_a11y">Links, %1$d of %2$d domains enabled</string>
