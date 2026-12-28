@@ -91,9 +91,22 @@ final class SetupSheet {
     private static String detectPlayInterceptor(Context ctx) {
         Intent probe = new Intent(Intent.ACTION_VIEW, Uri.parse("https://pay.google.com/gp/v/save/probe"));
         probe.addCategory(Intent.CATEGORY_BROWSABLE);
-        ResolveInfo ri = ctx.getPackageManager().resolveActivity(probe, PackageManager.MATCH_DEFAULT_ONLY);
+        PackageManager pm = ctx.getPackageManager();
+        ResolveInfo ri = pm.resolveActivity(probe, PackageManager.MATCH_DEFAULT_ONLY);
         if (ri != null && ri.activityInfo != null) {
             String pkg = ri.activityInfo.packageName;
+            if (GMS_PACKAGE.equals(pkg) || WALLET_PACKAGE.equals(pkg)) {
+                return pkg;
+            }
+            if (ctx.getPackageName().equals(pkg)) {
+                return null;
+            }
+        }
+        // On Android 12+, resolveActivity can return ResolverActivity when another candidate
+        // (such as PassCatcher or a browser) also matches. Check the candidate list directly.
+        for (ResolveInfo candidate : pm.queryIntentActivities(probe, PackageManager.MATCH_DEFAULT_ONLY)) {
+            if (candidate == null || candidate.activityInfo == null) continue;
+            String pkg = candidate.activityInfo.packageName;
             if (GMS_PACKAGE.equals(pkg) || WALLET_PACKAGE.equals(pkg)) {
                 return pkg;
             }
