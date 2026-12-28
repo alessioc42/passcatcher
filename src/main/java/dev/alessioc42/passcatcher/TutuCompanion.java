@@ -59,11 +59,11 @@ public final class TutuCompanion {
     public static DetectionResult detect(Context context) {
         if (context == null) return new DetectionResult(TargetState.NOT_INSTALLED, null);
         PackageManager pm = context.getPackageManager();
-        DetectionResult tutu = checkCandidate(pm, TUTU_PACKAGE, TUTU_CERT_SHA256, TargetState.VERIFIED_TUTU);
+        DetectionResult tutu = checkCandidate(context, pm, TUTU_PACKAGE, TUTU_CERT_SHA256, TargetState.VERIFIED_TUTU);
         if (tutu.state != TargetState.NOT_INSTALLED) {
             return tutu;
         }
-        return checkCandidate(pm, WALT_PACKAGE, WALT_CERT_SHA256, TargetState.VERIFIED_WALT);
+        return checkCandidate(context, pm, WALT_PACKAGE, WALT_CERT_SHA256, TargetState.VERIFIED_WALT);
     }
 
     public static android.graphics.drawable.Drawable loadAppIcon(Context context, String packageName) {
@@ -75,20 +75,18 @@ public final class TutuCompanion {
         }
     }
 
-    private static DetectionResult checkCandidate(PackageManager pm, String pkg,
+    private static DetectionResult checkCandidate(Context context, PackageManager pm, String pkg,
                                                   String expectedSha256, TargetState verifiedState) {
-        PackageInfo info;
         try {
-            info = getPackageInfoWithSigners(pm, pkg);
+            getPackageInfoWithSigners(pm, pkg);
         } catch (PackageManager.NameNotFoundException ignored) {
             return new DetectionResult(TargetState.NOT_INSTALLED, null);
         }
-        if (info == null) return new DetectionResult(TargetState.NOT_INSTALLED, null);
 
-        if (!signerMatches(info, expectedSha256)) {
+        if (!pm.hasSigningCertificate(pkg, hexToBytes(expectedSha256), PackageManager.CERT_INPUT_SHA256)) {
             return new DetectionResult(TargetState.UNVERIFIED_SIGNATURE, pkg);
         }
-        if (!canHandlePkpassView(pm, pkg)) {
+        if (!canHandlePkpassView(context, pm, pkg)) {
             return new DetectionResult(TargetState.NOT_INSTALLED, null);
         }
         return new DetectionResult(verifiedState, pkg);
@@ -103,24 +101,19 @@ public final class TutuCompanion {
         return pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES);
     }
 
-    private static boolean signerMatches(PackageInfo info, String expectedSha256) {
-        SigningInfo signingInfo = info.signingInfo;
-        if (signingInfo == null) return false;
-        Signature[] sigs = signingInfo.hasMultipleSigners()
-                ? signingInfo.getApkContentsSigners() : signingInfo.getSigningCertificateHistory();
-        if (sigs == null || sigs.length == 0) return false;
-        String target = expectedSha256.toLowerCase(Locale.ROOT);
-        for (Signature sig : sigs) {
-            if (sig != null && target.equals(sha256Hex(sig.toByteArray()))) {
-                return true;
-            }
+    private static byte[] hexToBytes(String hex) {
+        int len = hex.length();
+        byte[] out = new byte[len / 2];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = (byte) ((Character.digit(hex.charAt(i * 2), 16) << 4)
+                    | Character.digit(hex.charAt(i * 2 + 1), 16));
         }
-        return false;
+        return out;
     }
 
-    private static boolean canHandlePkpassView(PackageManager pm, String pkg) {
+    private static boolean canHandlePkpassView(Context context, PackageManager pm, String pkg) {
         Intent probe = new Intent(Intent.ACTION_VIEW);
-        probe.setDataAndType(Uri.parse("content://dev.alessioc42.passcatcher.export/handoff/probe/pass.pkpass"),
+        probe.setDataAndType(Uri.parse("content://" + PassExportProvider.authority(context) + "/handoff/probe/pass.pkpass"),
                 TutuPassPackager.MIME_PKPASS);
         probe.setPackage(pkg);
         return probe.resolveActivity(pm) != null;
@@ -138,7 +131,6 @@ public final class TutuCompanion {
         Uri uri = PassExportProvider.stagePackage(activity, pkg);
         Intent intent = buildDirectViewIntent(activity, uri, pkg.mimeType, pkg.filename, det.packageName);
         try {
-            activity.grantUriPermission(det.packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
             activity.startActivity(intent);
             return true;
         } catch (RuntimeException ignored) {

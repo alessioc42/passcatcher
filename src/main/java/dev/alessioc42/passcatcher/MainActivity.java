@@ -1011,7 +1011,9 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
         if (showingHandoff != saved || isFinishing() || isDestroyed()) return;
         if (TutuCompanion.launchInVerifiedTutu(this, saved.handoffPackage)) {
             showingHandoff = null;
-            app.detachImportListener(this);
+            if (!isInMultiWindowMode()) {
+                app.detachImportListener(this);
+            }
             boolean more = app.acknowledgeHandoff(saved);
             if (!more && saved.passThrough && saved.externalIntent) finish();
             return;

@@ -53,7 +53,7 @@ public final class AndroidKeystoreCipher implements StoreCipher {
      */
     public String queryKeySecurityLevel() {
         try {
-            SecretKey key = getOrCreateKey();
+            SecretKey key = getExistingKey();
             SecretKeyFactory factory = SecretKeyFactory.getInstance(key.getAlgorithm(), ANDROID_KEYSTORE);
             KeyInfo info = (KeyInfo) factory.getKeySpec(key, KeyInfo.class);
             int level = info.getSecurityLevel();
@@ -63,6 +63,26 @@ public final class AndroidKeystoreCipher implements StoreCipher {
             return "Unknown";
         } catch (Exception ignored) {
             return "Unknown";
+        }
+    }
+
+    private synchronized SecretKey getExistingKey() throws IOException {
+        if (cachedKey != null) return cachedKey;
+        try {
+            KeyStore ks = KeyStore.getInstance(ANDROID_KEYSTORE);
+            ks.load(null);
+            if (!ks.containsAlias(keyAlias)) {
+                throw new IOException("Android Keystore key does not exist");
+            }
+            KeyStore.Entry entry = ks.getEntry(keyAlias, null);
+            if (entry instanceof KeyStore.SecretKeyEntry) {
+                cachedKey = ((KeyStore.SecretKeyEntry) entry).getSecretKey();
+                return cachedKey;
+            }
+            throw new IOException("Android Keystore key entry unavailable");
+        } catch (GeneralSecurityException | java.security.ProviderException ex) {
+            cachedKey = null;
+            throw new IOException("Android Keystore key unavailable: " + ex.getMessage(), ex);
         }
     }
 
@@ -77,6 +97,7 @@ public final class AndroidKeystoreCipher implements StoreCipher {
                     cachedKey = ((KeyStore.SecretKeyEntry) entry).getSecretKey();
                     return cachedKey;
                 }
+                throw new IOException("Android Keystore key exists but could not be loaded");
             }
             KeyGenerator kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE);
             KeyGenParameterSpec.Builder spec = new KeyGenParameterSpec.Builder(
@@ -106,7 +127,7 @@ public final class AndroidKeystoreCipher implements StoreCipher {
     public byte[] encrypt(byte[] plaintext) throws IOException {
         if (plaintext == null) return new byte[0];
         try {
-            SecretKey key = getOrCreateKey();
+            SecretKey key = getExistingKey();
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE, key);
             byte[] iv = cipher.getIV();
@@ -135,7 +156,7 @@ public final class AndroidKeystoreCipher implements StoreCipher {
             throw new StoreCipher.DecryptionException("Corrupted encrypted pass record");
         }
         try {
-            SecretKey key = getOrCreateKey();
+            SecretKey key = getExistingKey();
             byte[] iv = new byte[IV_LEN];
             System.arraycopy(stored, MAGIC.length, iv, 0, IV_LEN);
             int ctOffset = MAGIC.length + IV_LEN;

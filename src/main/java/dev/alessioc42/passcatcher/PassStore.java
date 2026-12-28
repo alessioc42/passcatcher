@@ -399,12 +399,13 @@ public final class PassStore {
             List<PassModel> models = new ArrayList<>();
             Set<String> seen = new HashSet<>();
             for (int i = 0; i < ids.length; i++) {
-                if (!seen.add(ids[i])) throw new IOException("Duplicate bundle member");
-                PassModel model = load(ids[i], false);
+                String safeId = sanitizeId(ids[i]);
+                if (!seen.add(safeId)) throw new IOException("Duplicate bundle member");
+                PassModel model = load(safeId, false);
                 if (model == null || model.revision != revisions[i]) {
                     throw new ConflictException("Pass changed or unavailable");
                 }
-                if (ids.length > 1 && (model.bundleId == null || model.bundleSize != ids.length
+                if (ids.length > 1 && (model.bundleId == null
                         || (i > 0 && !model.bundleId.equals(models.get(0).bundleId)))) {
                     throw new ConflictException("Incomplete bundle");
                 }
@@ -414,6 +415,12 @@ public final class PassStore {
                     model.payload.extractedImages.putAll(readAllImages(model.id));
                 }
                 models.add(model);
+            }
+            if (ids.length > 1) {
+                List<PassModel.Summary> liveMembers = listBundleMembers(models.get(0).bundleId);
+                if (liveMembers.size() != models.size()) {
+                    throw new ConflictException("Incomplete bundle");
+                }
             }
             return models;
         }

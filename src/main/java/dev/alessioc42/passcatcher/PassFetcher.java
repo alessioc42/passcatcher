@@ -320,7 +320,7 @@ public final class PassFetcher {
             try {
                 conn.connect();
                 return conn;
-            } catch (java.net.ConnectException | java.net.NoRouteToHostException | java.net.SocketTimeoutException e) {
+            } catch (java.net.SocketException | java.net.SocketTimeoutException e) {
                 conn.disconnect();
                 last = e;
             } catch (IOException e) {

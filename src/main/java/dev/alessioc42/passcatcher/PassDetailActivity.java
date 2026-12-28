@@ -1447,9 +1447,12 @@ public final class PassDetailActivity extends Activity {
         if (url == null || url.isEmpty()) return null;
         try {
             URI u = URI.create(url.trim());
-            if (u.getHost() == null) return null;
-            int port = u.getPort() > 0 ? u.getPort() : ("http".equalsIgnoreCase(u.getScheme()) ? 80 : 443);
-            return u.getScheme() + "://" + u.getHost() + ":" + port;
+            String scheme = u.getScheme();
+            if (u.getHost() == null || (!"https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme))) {
+                return null;
+            }
+            int port = u.getPort() > 0 ? u.getPort() : ("http".equalsIgnoreCase(scheme) ? 80 : 443);
+            return scheme + "://" + u.getHost() + ":" + port;
         } catch (IllegalArgumentException ignored) {
             return null;
         }
