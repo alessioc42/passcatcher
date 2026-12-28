@@ -1,4 +1,4 @@
-# PassCatcher Capability Matrix (v1.8.0)
+# PassCatcher Capability Matrix (v1.9.0)
 
 PassCatcher is a zero-dependency, offline-first Android pass viewer designed for privacy-hardened devices (including GrapheneOS without Google Wallet or Apple Wallet).
 
