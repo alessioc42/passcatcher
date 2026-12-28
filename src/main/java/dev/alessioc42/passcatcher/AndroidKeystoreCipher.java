@@ -53,7 +53,7 @@ public final class AndroidKeystoreCipher implements StoreCipher {
      */
     public String queryKeySecurityLevel() {
         try {
-            SecretKey key = getExistingKey();
+            SecretKey key = getOrCreateKey();
             SecretKeyFactory factory = SecretKeyFactory.getInstance(key.getAlgorithm(), ANDROID_KEYSTORE);
             KeyInfo info = (KeyInfo) factory.getKeySpec(key, KeyInfo.class);
             int level = info.getSecurityLevel();
@@ -127,7 +127,7 @@ public final class AndroidKeystoreCipher implements StoreCipher {
     public byte[] encrypt(byte[] plaintext) throws IOException {
         if (plaintext == null) return new byte[0];
         try {
-            SecretKey key = getExistingKey();
+            SecretKey key = getOrCreateKey();
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE, key);
             byte[] iv = cipher.getIV();
