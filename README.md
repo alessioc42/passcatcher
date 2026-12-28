@@ -13,7 +13,7 @@
 - **Tutu companion:** Forwards `.pkpass`, `.pkpasses`, `.espass`, and static Google Wallet JWTs directly into verified Tutu (`is.tutu.app`) with **zero clicks in PassCatcher**.
 
 <p align="center">
-  <img src="docs/screenshots/settings-browser-demo.gif" width="280" alt="First launch setup, enabling links, Tutu no-local-copy mode, and tapping Add to Google Wallet in the browser">
+  <img src="docs/screenshots/settings-browser-demo.gif" width="280" alt="Enabling Google Wallet links, choosing No local copy in PassCatcher, and adding a demo ticket from the browser to Tutu Wallet">
 </p>
 
 ## Supported links &amp; route registry
@@ -116,4 +116,4 @@ Requires JDK 11+, Android SDK (`android-36`, build-tools `36.1.0`), and Python 3
 
 Release builds require `PASSCATCHER_KEYSTORE`, `PASSCATCHER_PASS_FILE` (or `PASSCATCHER_KEY_PASS`), and `PASSCATCHER_EXPECTED_CERT_SHA256` pointing outside the repo.
 
-**Current status (`v1.9.2` / code `12`):** All 800 host assertions passed. Two clean release builds produced identical APKs, and all 9 instrumentation tests passed on an Android 16 (API 36) emulator. Physical GrapheneOS device instrumentation has not been run yet (`liveDeviceInstrumentation: false`).
+**Current status (`v1.9.3` / code `13`):** All 800 host assertions passed. Two clean release builds produced identical APKs, and all 9 instrumentation tests passed on an Android 16 (API 36) emulator. Physical GrapheneOS device instrumentation has not been run yet (`liveDeviceInstrumentation: false`).

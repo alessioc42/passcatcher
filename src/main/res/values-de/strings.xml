@@ -217,12 +217,15 @@
     <string name="tutu_status_verified_walt">Verifiziertes Walt Wallet erkannt (%1$s)</string>
     <string name="tutu_status_unverified">Weiterleitung blockiert: %1$s entspricht nicht dem offiziellen Tutu-Signaturzertifikat.</string>
     <string name="tutu_status_not_installed">Tutu Wallet (is.tutu.app) ist nicht installiert. Installiere es von tutu.is/downloads für automatische Übergabe.</string>
+    <string name="tutu_local_only">Nur PassCatcher</string>
+    <string name="tutu_both">Beide Apps</string>
+    <string name="tutu_wallet_only">Nur %1$s</string>
     <string name="tutu_mode_off">Aus</string>
     <string name="tutu_mode_auto_forward">Weiterleiten</string>
     <string name="tutu_mode_no_local_copy">Ohne Kopie</string>
     <string name="tutu_mode_off_desc">Pässe bleiben nur in PassCatcher.</string>
-    <string name="tutu_mode_auto_forward_desc">Statische Pässe an Tutu senden und Kopie behalten.</string>
-    <string name="tutu_mode_no_local_copy_desc">Statische Pässe ohne lokale Kopie an Tutu senden.</string>
+    <string name="tutu_mode_auto_forward_desc">Statische Pässe an %1$s senden und Kopie behalten.</string>
+    <string name="tutu_mode_no_local_copy_desc">Statische Pässe ohne lokale Kopie an %1$s senden.</string>
     <string name="toast_tutu_auto_enabled">Tutu-Weiterleitung aktiviert</string>
     <string name="toast_tutu_passthrough_enabled">Tutu ohne lokale Kopie aktiviert</string>
     <string name="toast_tutu_auto_disabled">Tutu-Weiterleitung deaktiviert</string>

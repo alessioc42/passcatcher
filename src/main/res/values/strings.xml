@@ -217,12 +217,15 @@
     <string name="tutu_status_verified_walt">Detected verified Walt Wallet (%1$s)</string>
     <string name="tutu_status_unverified">Refusing auto-forward: %1$s does not match the official Tutu signing certificate.</string>
     <string name="tutu_status_not_installed">Tutu Wallet (is.tutu.app) is not installed on this device. Install from tutu.is/downloads to enable automatic handoff.</string>
+    <string name="tutu_local_only">PassCatcher only</string>
+    <string name="tutu_both">Both apps</string>
+    <string name="tutu_wallet_only">%1$s only</string>
     <string name="tutu_mode_off">Off</string>
     <string name="tutu_mode_auto_forward">Auto-forward</string>
     <string name="tutu_mode_no_local_copy">No local copy</string>
     <string name="tutu_mode_off_desc">Passes stay in PassCatcher only.</string>
-    <string name="tutu_mode_auto_forward_desc">Forward static passes to Tutu and keep a copy.</string>
-    <string name="tutu_mode_no_local_copy_desc">Forward static passes to Tutu without saving locally.</string>
+    <string name="tutu_mode_auto_forward_desc">Forward static passes to %1$s and keep a copy.</string>
+    <string name="tutu_mode_no_local_copy_desc">Forward static passes to %1$s without saving locally.</string>
     <string name="toast_tutu_auto_enabled">Tutu auto-forward enabled</string>
     <string name="toast_tutu_passthrough_enabled">Tutu no local copy enabled</string>
     <string name="toast_tutu_auto_disabled">Tutu auto-forward disabled</string>

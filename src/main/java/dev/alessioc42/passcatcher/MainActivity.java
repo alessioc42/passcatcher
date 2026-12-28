@@ -565,8 +565,11 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
         int pad = UiKit.dp(this, 24);
         int text = UiKit.color(this, R.color.pc_text);
         int muted = UiKit.color(this, R.color.pc_text_muted);
-        int accent = UiKit.color(this, R.color.pc_accent);
-        int border = UiKit.color(this, R.color.pc_border);
+        int surface = UiKit.color(this, R.color.pc_bg);
+        int inset = UiKit.dp(this, 4);
+        android.graphics.drawable.Drawable walletIcon = det.isVerified()
+                ? TutuCompanion.loadAppIcon(this, det.packageName) : null;
+        if (walletIcon == null) walletIcon = getDrawable(R.drawable.ic_tutu);
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -588,173 +591,89 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
 
         int initialMode = !app.isTutuAutoForwardEnabled() ? 0
                 : (app.isTutuPassThroughEnabled() ? 2 : 1);
-        int sliderColor = det.isVerified() ? accent : muted;
-        int trackH = UiKit.dp(this, 8);
-        int trackR = UiKit.dp(this, 4);
-        int dotSize = UiKit.dp(this, 4);
-        int dotInset = UiKit.dp(this, 14);
-        int sliderH = UiKit.dp(this, 48);
+        android.widget.RadioGroup modes = new android.widget.RadioGroup(this);
+        modes.setOrientation(LinearLayout.HORIZONTAL);
+        modes.setPadding(inset, inset, inset, inset);
+        modes.setBackground(UiKit.roundRect(surface, UiKit.dp(this, 14), 0, 0));
+        box.addView(modes, UiKit.lpMatchWrap(UiKit.dp(this, 12)));
 
-        android.widget.FrameLayout sliderWrap = new android.widget.FrameLayout(this);
-        sliderWrap.setClipChildren(false);
-        sliderWrap.setClipToPadding(false);
-        sliderWrap.setLayoutParams(UiKit.lpMatchWrap(UiKit.dp(this, 4)));
+        // Measure all three previews so the dialog stays still when the text wraps.
+        android.widget.ViewAnimator preview = new android.widget.ViewAnimator(this);
+        preview.setMeasureAllChildren(true);
+        preview.setBackground(UiKit.roundRect(surface, UiKit.dp(this, 16), 0, 0));
+        preview.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        box.addView(preview, UiKit.lpMatchWrap(0));
+        int[] labels = {R.string.tutu_mode_off, R.string.tutu_mode_auto_forward, R.string.tutu_mode_no_local_copy};
+        int[] titles = {R.string.tutu_local_only, R.string.tutu_both, R.string.tutu_wallet_only};
+        int[] descriptions = {R.string.tutu_mode_off_desc, R.string.tutu_mode_auto_forward_desc,
+                R.string.tutu_mode_no_local_copy_desc};
+        String wallet = det.state == TutuCompanion.TargetState.VERIFIED_WALT ? "Walt" : "Tutu";
+        for (int i = 0; i < labels.length; i++) {
+            android.widget.RadioButton tab = new android.widget.RadioButton(this);
+            tab.setId(View.generateViewId());
+            tab.setButtonDrawable((android.graphics.drawable.Drawable) null);
+            tab.setText(labels[i]);
+            tab.setTextSize(13);
+            tab.setGravity(Gravity.CENTER);
+            tab.setMinHeight(UiKit.dp(this, 48));
+            tab.setEnabled(det.isVerified());
+            tab.setPadding(inset, inset, inset, inset);
+            modes.addView(tab, new android.widget.RadioGroup.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
 
-        View bgTrackView = new View(this);
-        bgTrackView.setBackground(UiKit.roundRect(border, trackR, 0, 0));
-        android.widget.FrameLayout.LayoutParams bgLp = new android.widget.FrameLayout.LayoutParams(
-                android.widget.FrameLayout.LayoutParams.MATCH_PARENT, trackH, Gravity.CENTER_VERTICAL);
-        sliderWrap.addView(bgTrackView, bgLp);
-
-        View fgTrackView = new View(this);
-        fgTrackView.setBackground(UiKit.roundRect(sliderColor, trackR, 0, 0));
-        android.widget.FrameLayout.LayoutParams fgLp = new android.widget.FrameLayout.LayoutParams(
-                0, trackH, Gravity.START | Gravity.CENTER_VERTICAL);
-        sliderWrap.addView(fgTrackView, fgLp);
-
-        int dotColor = UiKit.color(this, R.color.pc_surface);
-        int[] dotGravities = new int[]{
-                Gravity.START | Gravity.CENTER_VERTICAL,
-                Gravity.CENTER,
-                Gravity.END | Gravity.CENTER_VERTICAL
-        };
-        for (int i = 0; i < 3; i++) {
-            View dot = new View(this);
-            android.graphics.drawable.GradientDrawable dotBg = new android.graphics.drawable.GradientDrawable();
-            dotBg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-            dotBg.setColor(dotColor);
-            dot.setBackground(dotBg);
-            dot.setAlpha(0.85f);
-            android.widget.FrameLayout.LayoutParams dLp = new android.widget.FrameLayout.LayoutParams(
-                    dotSize, dotSize, dotGravities[i]);
-            if (i == 0) dLp.setMarginStart(dotInset - dotSize / 2);
-            if (i == 2) dLp.setMarginEnd(dotInset - dotSize / 2);
-            sliderWrap.addView(dot, dLp);
+            LinearLayout panel = new LinearLayout(this);
+            panel.setOrientation(LinearLayout.VERTICAL);
+            panel.setGravity(Gravity.CENTER);
+            int spacing = UiKit.dp(this, 14);
+            panel.setPadding(spacing, spacing, spacing, spacing);
+            LinearLayout icons = new LinearLayout(this);
+            icons.setGravity(Gravity.CENTER);
+            int size = UiKit.dp(this, 42);
+            if (i != 2) {
+                android.widget.ImageView local = new android.widget.ImageView(this);
+                local.setImageDrawable(getApplicationInfo().loadIcon(getPackageManager()));
+                icons.addView(local, size, size);
+            }
+            if (i == 1) {
+                TextView plus = UiKit.text(this, "+", 16, muted, false);
+                plus.setPadding(spacing, 0, spacing, 0);
+                icons.addView(plus);
+            }
+            if (i != 0) {
+                android.widget.ImageView remote = new android.widget.ImageView(this);
+                remote.setImageDrawable(walletIcon.getConstantState() == null ? walletIcon
+                        : walletIcon.getConstantState().newDrawable(getResources()));
+                icons.addView(remote, size, size);
+            }
+            panel.addView(icons, UiKit.lpMatchWrap(UiKit.dp(this, 10)));
+            String title = i == 2 ? getString(titles[i], wallet) : getString(titles[i]);
+            TextView subtitle = UiKit.text(this, title, 16, text, true);
+            subtitle.setGravity(Gravity.CENTER);
+            panel.addView(subtitle, UiKit.lpMatchWrap(0));
+            TextView detail = UiKit.text(this, getString(descriptions[i], wallet), 14, muted, false);
+            detail.setPadding(0, inset, 0, 0);
+            detail.setGravity(Gravity.CENTER);
+            panel.addView(detail);
+            preview.addView(panel, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         }
-
-        android.widget.SeekBar slider = new android.widget.SeekBar(this);
-        slider.setContentDescription(getString(R.string.tutu_dialog_title));
-        slider.setMax(2);
-        slider.setProgress(initialMode);
-        slider.setEnabled(det.isVerified());
-        slider.setAlpha(det.isVerified() ? 1f : 0.45f);
-        slider.setMinimumHeight(sliderH);
-        slider.setProgressDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
-        slider.setTickMark(null);
-        slider.setSplitTrack(false);
-
-        int thumbSize = UiKit.dp(this, 22);
-        android.graphics.drawable.GradientDrawable thumb = new android.graphics.drawable.GradientDrawable();
-        thumb.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-        thumb.setSize(thumbSize, thumbSize);
-        thumb.setColor(sliderColor);
-        thumb.setStroke(UiKit.dp(this, 2), UiKit.color(this, R.color.pc_surface));
-        slider.setThumb(thumb);
-        slider.setThumbOffset(thumbSize / 2);
-        slider.setPaddingRelative(dotInset, 0, dotInset, 0);
-
-        sliderWrap.addView(slider, new android.widget.FrameLayout.LayoutParams(
-                android.widget.FrameLayout.LayoutParams.MATCH_PARENT, sliderH, Gravity.CENTER_VERTICAL));
-        box.addView(sliderWrap);
-
-        Runnable updateFill = () -> {
-            int w = sliderWrap.getWidth();
-            if (w <= 0) return;
-            int mode = slider.getProgress();
-            int fillW;
-            if (mode == 0) {
-                fillW = 0;
-            } else if (mode == 1) {
-                fillW = w / 2;
-            } else {
-                fillW = w;
+        modes.setOnCheckedChangeListener((group, checkedId) -> {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                TextView tab = (TextView) group.getChildAt(i);
+                boolean selected = tab.getId() == checkedId;
+                tab.setBackground(UiKit.buttonBg(this, selected ? UiKit.color(this, R.color.pc_accent_soft) : surface));
+                tab.setTextColor(selected ? UiKit.color(this, R.color.pc_accent_text) : text);
+                if (selected) preview.setDisplayedChild(i);
             }
-            android.widget.FrameLayout.LayoutParams lp =
-                    (android.widget.FrameLayout.LayoutParams) fgTrackView.getLayoutParams();
-            if (lp.width != fillW) {
-                lp.width = fillW;
-                fgTrackView.setLayoutParams(lp);
-            }
-            fgTrackView.setVisibility(fillW > 0 ? View.VISIBLE : View.INVISIBLE);
-        };
-        sliderWrap.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> updateFill.run());
-
-        LinearLayout labels = new LinearLayout(this);
-        labels.setOrientation(LinearLayout.HORIZONTAL);
-        labels.setLayoutParams(UiKit.lpMatchWrap(UiKit.dp(this, 14)));
-
-        TextView lblOff = UiKit.text(this, getString(R.string.tutu_mode_off), 12f, muted, false);
-        lblOff.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        TextView lblAuto = UiKit.text(this, getString(R.string.tutu_mode_auto_forward), 12f, muted, false);
-        lblAuto.setGravity(Gravity.CENTER);
-        TextView lblNoCopy = UiKit.text(this, getString(R.string.tutu_mode_no_local_copy), 12f, muted, false);
-        lblNoCopy.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-
-        LinearLayout.LayoutParams lblLp = new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        int lblPadV = UiKit.dp(this, 6);
-        lblOff.setPaddingRelative(0, lblPadV, UiKit.dp(this, 4), lblPadV);
-        lblAuto.setPaddingRelative(UiKit.dp(this, 4), lblPadV, UiKit.dp(this, 4), lblPadV);
-        lblNoCopy.setPaddingRelative(UiKit.dp(this, 4), lblPadV, 0, lblPadV);
-        labels.addView(lblOff, lblLp);
-        labels.addView(lblAuto, new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        labels.addView(lblNoCopy, new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        box.addView(labels);
-
-        TextView desc = UiKit.text(this, "", 13f, text, false);
-        desc.setLayoutParams(UiKit.lpMatchWrap(UiKit.dp(this, 4)));
-        box.addView(desc);
-
-        TextView[] modeLabels = new TextView[]{lblOff, lblAuto, lblNoCopy};
-        int[] modeDescs = new int[]{
-                R.string.tutu_mode_off_desc,
-                R.string.tutu_mode_auto_forward_desc,
-                R.string.tutu_mode_no_local_copy_desc
-        };
-        Runnable syncMode = () -> {
-            int mode = slider.getProgress();
-            slider.setStateDescription(modeLabels[mode].getText());
-            for (int i = 0; i < modeLabels.length; i++) {
-                boolean active = (i == mode);
-                modeLabels[i].setTextColor(active ? (det.isVerified() ? accent : text) : muted);
-                modeLabels[i].setTypeface(active ? android.graphics.Typeface.DEFAULT_BOLD : android.graphics.Typeface.DEFAULT);
-            }
-            desc.setText(modeDescs[mode]);
-            updateFill.run();
-        };
-        syncMode.run();
-
-        slider.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(android.widget.SeekBar seekBar, int progress, boolean fromUser) {
-                syncMode.run();
-            }
-
-            @Override
-            public void onStartTrackingTouch(android.widget.SeekBar seekBar) {}
-
-            @Override
-            public void onStopTrackingTouch(android.widget.SeekBar seekBar) {}
         });
-
-        for (int i = 0; i < modeLabels.length; i++) {
-            final int target = i;
-            modeLabels[i].setMinHeight(UiKit.dp(this, 48));
-            modeLabels[i].setOnClickListener(v -> {
-                if (det.isVerified()) {
-                    slider.setProgress(target);
-                }
-            });
-        }
-
+        modes.check(modes.getChildAt(initialMode).getId());
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(box);
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(R.string.tutu_dialog_title)
-                .setView(box)
+                .setIcon(walletIcon)
+                .setView(scroll)
                 .setPositiveButton(android.R.string.ok, (d, w) -> {
                     if (det.isVerified()) {
-                        int mode = slider.getProgress();
+                        int mode = preview.getDisplayedChild();
                         boolean nextAuto = mode >= 1;
                         boolean nextPt = mode == 2;
                         app.setTutuAutoForwardEnabled(nextAuto);
