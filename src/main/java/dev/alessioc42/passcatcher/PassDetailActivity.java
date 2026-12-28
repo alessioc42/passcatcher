@@ -62,7 +62,7 @@ public final class PassDetailActivity extends Activity {
     private boolean urlsRevealed = false;
     private int revealGen = 0;
     private boolean rawJsonLoaded = false;
-    private String resolvedFullSourceUrl;
+    private WalletUrlParser.UrlKind sourceKind;
     private long exportRevision = -1;
     private String exportId;
     private String[] saveIds;
@@ -238,7 +238,7 @@ public final class PassDetailActivity extends Activity {
 
     private void loadPassAsync() {
         final String requested = passId;
-        coordinator.loadPass(requested, (result, members, hero) -> {
+        coordinator.loadPass(requested, (result, members, hero, kind) -> {
             if (!requested.equals(passId)) return;
             hasHero = hero;
             if (isFinishing() || isDestroyed()) return;
@@ -255,7 +255,7 @@ public final class PassDetailActivity extends Activity {
             if (activeDialog != null) activeDialog.dismiss();
             pass = result.pass;
             bundleMembers = members;
-            resolvedFullSourceUrl = pass.bundleSourceRef == null ? pass.sourceUrl : null;
+            sourceKind = kind;
             imageLoader.resetBudget();
             rawJsonLoaded = false;
             urlsRevealed = false;
@@ -516,7 +516,8 @@ public final class PassDetailActivity extends Activity {
         int muted = UiKit.color(this, R.color.pc_text_muted);
 
         if (!elig.isExportable()) {
-            if (!det.isVerified() && !app.isTutuAutoForwardEnabled()) return null;
+            if (!det.isVerified() && !app.isTutuAutoForwardEnabled()
+                    && elig != TutuPassPackager.Eligibility.UNSUPPORTED_LIFECYCLE) return null;
             LinearLayout noteCard = UiKit.card(this, surface, border);
             noteCard.setLayoutParams(UiKit.lpMatchWrap(UiKit.dp(this, 14)));
             noteCard.addView(UiKit.text(this, LocalizedStrings.tutuIneligibleReason(this, elig), 12f, muted, false));
@@ -975,7 +976,12 @@ public final class PassDetailActivity extends Activity {
         }
 
         List<Button> actionButtons = new java.util.ArrayList<>();
-        if (urlValueView != null || chainValueView != null) {
+        boolean shared = pass.bundleSourceRef != null;
+        if (shared) {
+            body.addView(UiKit.text(this, sourceKind == null ? getString(R.string.group_source_unavailable)
+                    : getString(R.string.group_source_notice, pass.bundleSize), 13f, text, true));
+        }
+        if ((!shared || sourceKind != null) && (urlValueView != null || chainValueView != null)) {
             Button revealBtn = UiKit.button(this, getString(R.string.btn_reveal_urls), surfaceAlt, text);
             redactVisibleUrls = () -> {
                 if (urlValueView != null) urlValueView.setText(PassModel.redactUrl(pass.sourceUrl));
@@ -1018,12 +1024,11 @@ public final class PassDetailActivity extends Activity {
             actionButtons.add(pollBtn);
         }
 
-        WalletUrlParser.UrlKind srcKind = WalletUrlParser.classify(pass.sourceUrl);
-        if (srcKind == WalletUrlParser.UrlKind.AIRSHIP_ADAPTIVE
-                || srcKind == WalletUrlParser.UrlKind.DIRECT_PKPASS
-                || srcKind == WalletUrlParser.UrlKind.PASSKIT_ADAPTIVE
-                || srcKind == WalletUrlParser.UrlKind.WALLETPASSES_BRIDGE
-                || srcKind == WalletUrlParser.UrlKind.OTHER_HTTPS) {
+        if (sourceKind == WalletUrlParser.UrlKind.AIRSHIP_ADAPTIVE
+                || sourceKind == WalletUrlParser.UrlKind.DIRECT_PKPASS
+                || sourceKind == WalletUrlParser.UrlKind.PASSKIT_ADAPTIVE
+                || sourceKind == WalletUrlParser.UrlKind.WALLETPASSES_BRIDGE
+                || sourceKind == WalletUrlParser.UrlKind.OTHER_HTTPS) {
             Button refetch = UiKit.button(this, getString(R.string.btn_refetch_url), accentSoft, accentText);
             refetch.setOnClickListener(v -> refetchPass(refetch));
             actionButtons.add(refetch);
@@ -1036,10 +1041,13 @@ public final class PassDetailActivity extends Activity {
                     getString(R.string.label_redacted_url), PassModel.redactUrl(pass.sourceUrl), true));
             actionButtons.add(copyRedacted);
 
-            Button copyFull = UiKit.button(this, getString(R.string.btn_copy_full), surfaceAlt, text);
-            copyFull.setOnClickListener(v -> ensureFullSourceLoaded(full ->
-                    confirmAndCopySecret(getString(R.string.label_wallet_url), full != null ? full : pass.sourceUrl)));
-            actionButtons.add(copyFull);
+            if (sourceKind != null) {
+                Button copyFull = UiKit.button(this, getString(shared ? R.string.copy_group_source
+                        : R.string.btn_copy_full), surfaceAlt, text);
+                copyFull.setOnClickListener(v -> ensureFullSourceLoaded(full ->
+                        confirmAndCopySecret(getString(R.string.label_wallet_url), full)));
+                actionButtons.add(copyFull);
+            }
         }
 
         LinearLayout actions = new LinearLayout(this);
@@ -1075,16 +1083,20 @@ public final class PassDetailActivity extends Activity {
     }
 
     private void ensureFullSourceLoaded(PassDetailCoordinator.StringCallback cb) {
-        if (resolvedFullSourceUrl != null || pass.bundleSourceRef == null) {
-            cb.onResult(resolvedFullSourceUrl != null ? resolvedFullSourceUrl : pass.sourceUrl);
+        if (pass.bundleSourceRef == null) {
+            cb.onResult(pass.sourceUrl);
             return;
         }
         final PassModel selected = pass;
         final int requestGeneration = revealGen;
         coordinator.loadBundleSource(pass.bundleSourceRef, src -> {
             if (selected != pass || requestGeneration != revealGen || isFinishing() || isDestroyed()) return;
-            resolvedFullSourceUrl = (src != null && !src.isEmpty()) ? src : pass.sourceUrl;
-            cb.onResult(resolvedFullSourceUrl);
+            if (src == null || src.isEmpty()) {
+                Toast.makeText(this, R.string.group_source_unavailable, Toast.LENGTH_LONG).show();
+                loadPassAsync();
+                return;
+            }
+            cb.onResult(src);
         });
     }
 
@@ -1392,7 +1404,8 @@ public final class PassDetailActivity extends Activity {
     private void confirmDelete(String idToDelete) {
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(R.string.confirm_delete_title)
-                .setMessage(R.string.confirm_delete_msg)
+                .setMessage(pass != null && pass.bundleSourceRef != null && sourceKind != null
+                        ? R.string.confirm_delete_group_member : R.string.confirm_delete_msg)
                 .setPositiveButton(R.string.btn_delete, (d, w) ->
                         coordinator.deletePassVerified(idToDelete, deleted -> {
                             if (isFinishing() || isDestroyed()) return;

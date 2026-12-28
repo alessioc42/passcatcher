@@ -11,6 +11,7 @@ import android.view.View;
 import android.view.Window;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -40,11 +41,11 @@ final class BarcodePresentationController {
         final TextView codeLabel;
         final TextView countdownView;
         final TextView metaHintView;
-        final boolean fullscreen;
+        final Button showValue;
 
         TargetSlot(QrCodeView qrView, Code128View code128View, ProgressBar spinner,
                    TextView errorView, TextView codeLabel, TextView countdownView,
-                   TextView metaHintView, boolean fullscreen) {
+                   TextView metaHintView, Button showValue) {
             this.qrView = qrView;
             this.code128View = code128View;
             this.spinner = spinner;
@@ -52,7 +53,7 @@ final class BarcodePresentationController {
             this.codeLabel = codeLabel;
             this.countdownView = countdownView;
             this.metaHintView = metaHintView;
-            this.fullscreen = fullscreen;
+            this.showValue = showValue;
         }
     }
 
@@ -89,6 +90,7 @@ final class BarcodePresentationController {
     }
 
     void onPause() {
+        if (labelDialog != null) labelDialog.dismiss();
         resumed = false;
         stopTicker();
         if (pass != null && pass.rotatingSpec != null) {
@@ -189,6 +191,7 @@ final class BarcodePresentationController {
         codeLabel.setLayoutParams(ctLp);
         codeLabel.setVisibility(View.GONE);
         box.addView(codeLabel);
+        Button showValue = addValueButton(box);
 
         TextView countdownView = UiKit.text(activity, "", 11f, 0xFF1D4ED8, true);
         countdownView.setGravity(Gravity.CENTER);
@@ -212,7 +215,7 @@ final class BarcodePresentationController {
         box.setFocusable(true);
         box.setOnClickListener(v -> openFullscreenBarcode());
 
-        embeddedSlot = new TargetSlot(qrView, c128View, spinner, errorView, codeLabel, countdownView, metaHint, false);
+        embeddedSlot = new TargetSlot(qrView, c128View, spinner, errorView, codeLabel, countdownView, metaHint, showValue);
 
         // Kick off initial async render (never runs encoding on UI thread!)
         refreshOrReuseAsync(true);
@@ -291,8 +294,9 @@ final class BarcodePresentationController {
         LinearLayout.LayoutParams cLp = UiKit.lpMatchWrap(0);
         cLp.topMargin = UiKit.dp(activity, 10);
         codeLabel.setLayoutParams(cLp);
-        codeLabel.setOnClickListener(v -> showFullLabelDialog());
+        codeLabel.setOnClickListener(v -> showFullLabelDialog(currentFullLabelText));
         wrap.addView(codeLabel);
+        Button showValue = addValueButton(wrap);
 
         // Dedicated TOTP countdown line (NEVER overwrites closeHint!)
         TextView countdownView = UiKit.text(activity, "", 12f, 0xFF1D4ED8, true);
@@ -315,7 +319,7 @@ final class BarcodePresentationController {
         closeHint.setLayoutParams(chLp);
         wrap.addView(closeHint);
 
-        fullscreenSlot = new TargetSlot(fsQr, fsC128, spinner, fsError, codeLabel, countdownView, null, true);
+        fullscreenSlot = new TargetSlot(fsQr, fsC128, spinner, fsError, codeLabel, countdownView, null, showValue);
         fullscreenDialog = dialog;
 
         barcodeSlot.setOnClickListener(v -> dialog.dismiss());
@@ -350,10 +354,18 @@ final class BarcodePresentationController {
         refreshOrReuseAsync(true);
     }
 
-    private void showFullLabelDialog() {
-        if (currentFullLabelText == null || currentFullLabelText.isEmpty()) return;
+    private Button addValueButton(LinearLayout parent) {
+        Button button = UiKit.button(activity, activity.getString(R.string.show_barcode_value),
+                UiKit.color(activity, R.color.pc_accent_soft), UiKit.color(activity, R.color.pc_accent_text));
+        button.setVisibility(View.GONE);
+        parent.addView(button);
+        return button;
+    }
+
+    private void showFullLabelDialog(String value) {
+        if (value == null || value.isEmpty()) return;
         ScrollView sv = new ScrollView(activity);
-        TextView tv = UiKit.text(activity, currentFullLabelText, 15f, UiKit.color(activity, R.color.pc_text), false);
+        TextView tv = UiKit.text(activity, value, 15f, UiKit.color(activity, R.color.pc_text), false);
         tv.setTypeface(Typeface.MONOSPACE);
         tv.setTextIsSelectable(false);
         int pad = UiKit.dp(activity, 20);
@@ -521,6 +533,7 @@ final class BarcodePresentationController {
         slot.spinner.setVisibility(View.GONE);
         slot.errorView.setVisibility(View.GONE);
 
+        slot.showValue.setVisibility(View.GONE);
         if (outcome.matrixData != null && outcome.qrMatrix != null) {
             slot.code128View.setBars(null);
             slot.code128View.setVisibility(View.GONE);
@@ -581,6 +594,14 @@ final class BarcodePresentationController {
             msg = activity.getString(R.string.label_barcode_cannot_render, outcome.symbology.displayName);
         } else {
             msg = activity.getString(R.string.label_barcode_cannot_render, "Barcode");
+        }
+        // Preserve the alternate label and reveal the actual static payload on request.
+        if (!isRotating && outcome != null && !TextUtils.isEmpty(outcome.renderedValue)
+                && !outcome.renderedValue.equals(outcome.selectDisplayLabel())) {
+            slot.showValue.setOnClickListener(v -> showFullLabelDialog(outcome.renderedValue));
+            slot.showValue.setVisibility(View.VISIBLE);
+        } else {
+            slot.showValue.setVisibility(View.GONE);
         }
         slot.errorView.setText(msg);
         slot.errorView.setVisibility(View.VISIBLE);

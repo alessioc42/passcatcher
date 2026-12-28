@@ -21,6 +21,8 @@ import java.util.regex.Pattern;
  */
 public final class PassModel {
     public static final int SCHEMA_VERSION = 4;
+    // Keep multi-object imports, generated bundles, and archive reads compatible.
+    public static final int MAX_BUNDLE_PASSES = 50;
     public static final int MAX_PERSISTED_FIELDS = 1024;
     public static final int MAX_PERSISTED_ARCHIVE_ENTRIES = 512;
     public static final int MAX_PERSISTED_BARCODE_CANDIDATES = 32;
@@ -87,6 +89,11 @@ public final class PassModel {
             this.bundleIndex = bundleIndex;
             this.bundleSize = bundleSize;
             this.revision = revision;
+        }
+
+        Summary withBundlePosition(int index, int size) {
+            return new Summary(id, interceptedAtMillis, sourceType, title, subtitle, organization,
+                    backgroundColor, hasBarcode, barcodeDisplayName, bundleId, index, size, revision);
         }
     }
 
@@ -209,6 +216,11 @@ public final class PassModel {
     private static final Pattern RGB_PATTERN = Pattern.compile(
             "rgb\\s*\\(\\s*(\\d{1,3})\\s*,\\s*(\\d{1,3})\\s*,\\s*(\\d{1,3})\\s*\\)",
             Pattern.CASE_INSENSITIVE);
+
+    String ensureId() {
+        if (id == null || id.isEmpty()) id = java.util.UUID.randomUUID().toString();
+        return id;
+    }
 
     public PassIdentity getIdentity() {
         if (isOrderPass && passTypeIdentifier != null && serialNumber != null) {

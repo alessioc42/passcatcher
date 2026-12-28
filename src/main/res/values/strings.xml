@@ -247,7 +247,7 @@
     <string name="fwd_success_kept">Copy kept in PassCatcher</string>
     <string name="fwd_open_pass">Open pass</string>
     <string name="fwd_close">Close</string>
-    <string name="setup_title">Setup required</string>
+    <string name="setup_title">Set up automatic links</string>
     <string name="setup_subtitle">Allow wallet links to open automatically in PassCatcher.</string>
     <string name="setup_links_title">Supported links (%1$d/%2$d enabled)</string>
     <string name="setup_links_desc">Enable supported domains under Open by default so wallet links open here instead of your browser.</string>
@@ -267,4 +267,10 @@
     <string name="discard_handoff">Discard pass</string>
     <string name="tutu_barcode_loss">Tutu cannot preserve this barcode. The pass stays in PassCatcher.</string>
     <string name="tutu_oversize">The original exceeds the 10 MiB forwarding limit. Save it from pass details.</string>
+    <string name="tutu_lifecycle_loss">This pass stays in PassCatcher because conversion would lose its expired or inactive status.</string>
+    <string name="confirm_delete_group_member">This deletes this ticket, its cached images, and the original group link. The other tickets stay saved, but you can no longer copy or refresh the group link.</string>
+    <string name="group_source_notice">The original link gives access to all %1$d tickets in this group.</string>
+    <string name="group_source_unavailable">The original group link is unavailable.</string>
+    <string name="copy_group_source">Copy group link</string>
+    <string name="show_barcode_value">Show barcode value</string>
 </resources>

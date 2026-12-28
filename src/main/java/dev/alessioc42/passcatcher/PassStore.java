@@ -213,10 +213,7 @@ public final class PassStore {
             String sharedBundleId = null;
             String sharedBundleSource = null;
             for (PassModel p : passes) {
-                if (p.id == null || p.id.isEmpty()) {
-                    p.id = UUID.randomUUID().toString();
-                }
-                p.id = sanitizeId(p.id);
+                p.id = sanitizeId(p.ensureId());
                 p.revision = Math.max(1L, p.revision);
                 if (plannedIds.contains(p.id) || new File(rootDir, p.id).exists()) {
                     throw new IOException("Duplicate or existing pass ID");
@@ -268,7 +265,7 @@ public final class PassStore {
                     cleanLegacyRootFiles(sp.passDir);
                     sp.pass.payload.sharedBundleSource = null;
                     sp.pass.payload.originalPkpassBytes = null;
-                    summaryCache.put(sp.pass.id, new CachedRecord(sp.pass.toSummary(), null));
+                    summaryCache.put(sp.pass.id, new CachedRecord(sp.pass.toSummary(), null, sp.pass.bundleSourceRef));
                 }
                 rebuildBundleIndex();
                 return new ArrayList<>(passes);
@@ -354,7 +351,7 @@ public final class PassStore {
             }
             cleanLegacyRootFiles(staged.passDir);
             updated.payload.originalPkpassBytes = null;
-            summaryCache.put(updated.id, new CachedRecord(updated.toSummary(), null));
+            summaryCache.put(updated.id, new CachedRecord(updated.toSummary(), null, updated.bundleSourceRef));
             rebuildBundleIndex();
             return updated;
         }
@@ -510,6 +507,11 @@ public final class PassStore {
         return new File(new File(genDir, IMAGES_DIR), safeName);
     }
 
+    String sourceFor(PassModel pass) {
+        if (pass == null) return null;
+        return pass.bundleSourceRef == null ? pass.sourceUrl : loadBundleSource(pass.bundleSourceRef);
+    }
+
     public String loadBundleSource(String bundleId) {
         if (bundleId == null || bundleId.isEmpty()) return null;
         synchronized (lock) {
@@ -520,6 +522,21 @@ public final class PassStore {
             } catch (IllegalArgumentException ignored) {
                 return null;
             }
+            // Older versions retained group links after a member was deleted.
+            // Never disclose a token that also contains missing or unreadable tickets.
+            if (!cacheAuthoritative) rebuildCacheFromDiskLocked();
+            if (!cacheAuthoritative) return null;
+            int expected = 0;
+            int readable = 0;
+            for (CachedRecord record : summaryCache.values()) {
+                if (!safeBundle.equals(record.bundleSourceRef)) continue;
+                // Legacy single records may have a source reference without a bundle size.
+                int size = Math.max(1, record.summary.bundleSize);
+                if (expected != 0 && expected != size) return null;
+                expected = size;
+                readable++;
+            }
+            if (readable == 0 || readable != expected) return null;
             File f = new File(new File(new File(rootDir, BUNDLES_DIR), safeBundle), BUNDLE_SOURCE_FILE);
             if (!f.isFile()) return null;
             try {
@@ -544,7 +561,12 @@ public final class PassStore {
             List<UnreadableRecord> unreadable = new ArrayList<>();
             for (CachedRecord rec : summaryCache.values()) {
                 if (rec.summary != null) {
-                    summaries.add(rec.summary);
+                    PassModel.Summary summary = rec.summary;
+                    List<PassModel.Summary> members = bundleIndex.get(summary.bundleId);
+                    if (members != null && members.size() != summary.bundleSize) {
+                        summary = summary.withBundlePosition(members.indexOf(summary), members.size());
+                    }
+                    summaries.add(summary);
                 } else if (rec.unreadable != null) {
                     unreadable.add(rec.unreadable);
                 }
@@ -646,13 +668,16 @@ public final class PassStore {
         synchronized (lock) {
             ensureInitializedLocked();
             String safeId = sanitizeId(passId);
-            // Authoritatively read bundleSourceRef from disk before deleting
-            String bundleRef = null;
             LoadResult existing = loadInternalDetailed(safeId, false);
             if (existing.status == LoadResult.Status.FOUND && existing.pass != null) {
                 if (unreadableOnly) return DeleteResult.RECOVERED;
-                bundleRef = existing.pass.bundleSourceRef != null
-                        ? existing.pass.bundleSourceRef : existing.pass.bundleId;
+                // A shared Google token contains all tickets. Remove it first so a
+                // crash cannot leave a deleted ticket accessible from its siblings.
+                String ref = existing.pass.bundleSourceRef;
+                if (ref != null && !ref.isEmpty()) {
+                    File source = new File(new File(rootDir, BUNDLES_DIR), sanitizeId(ref));
+                    if (!deleteRecursiveVerified(source)) return DeleteResult.FAILED;
+                }
             }
 
             File passDir = new File(rootDir, safeId);
@@ -668,13 +693,6 @@ public final class PassStore {
             summaryCache.remove(safeId);
             rebuildBundleIndex();
 
-            // Authoritative disk check before removing shared bundle source
-            if (bundleRef != null && !bundleRef.isEmpty() && !hasAnyDiskReferenceToBundleLocked(bundleRef)) {
-                File bundleDir = new File(new File(rootDir, BUNDLES_DIR), sanitizeId(bundleRef));
-                if (bundleDir.exists()) {
-                    deleteRecursiveVerified(bundleDir);
-                }
-            }
             return DeleteResult.DELETED;
         }
     }
@@ -722,24 +740,6 @@ public final class PassStore {
         for (List<PassModel.Summary> members : bundleIndex.values()) {
             members.sort(Comparator.comparingInt(s -> s.bundleIndex));
         }
-    }
-
-    private boolean hasAnyDiskReferenceToBundleLocked(String bundleRef) {
-        File[] dirs = rootDir.listFiles();
-        if (dirs == null) return true;
-        for (File d : dirs) {
-            if (!d.isDirectory() || d.getName().startsWith(".")) continue;
-            LoadResult lr = loadInternalDetailed(d.getName(), false);
-            if (lr.status == LoadResult.Status.FOUND && lr.pass != null) {
-                if (bundleRef.equals(lr.pass.bundleSourceRef) || bundleRef.equals(lr.pass.bundleId)) {
-                    return true;
-                }
-            } else if (lr.status != LoadResult.Status.MISSING) {
-                // Conservative: do not delete shared source while unreadable records exist
-                return true;
-            }
-        }
-        return false;
     }
 
     private void reconcileOrphanedBundlesLocked() {

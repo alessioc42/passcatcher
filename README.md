@@ -47,7 +47,7 @@ New domains take effect after an app update; users see the updated count right a
 
 | Format / Platform | Support | Offline | Barcodes | Notes |
 |---|---|---|---|---|
-| **Apple `.pkpass` / `.pkpasses`** | Full | Local/Share | QR, Code 128 | Bundles up to 20; manual `webServiceURL` poll. Signatures not verified. |
+| **Apple `.pkpass` / `.pkpasses`** | Full | Local/Share | QR, Code 128 | Bundles of up to 50 tickets. Manual `webServiceURL` poll. Signatures not verified. |
 | **Apple `.order`** | Metadata | Yes | — | Manual order polling; not forwarded to Tutu. |
 | **PassAndroid `.espass`** | Full | Yes | QR, Code 128 | Unsupported barcode types show raw text. |
 | **Google Wallet Save JWT** (inline) | Full | Yes | QR, Code 128, rotating TOTP | All 7 object types (max 50/JWT). Thin ID-only JWTs & `initialRotatingBarcodeValues` unsupported. |
@@ -56,11 +56,13 @@ New domains take effect after an app update; users see the updated count right a
 | **Samsung / Huawei links** | Read-only | Yes | None | Vendor-encrypted payloads; outer metadata/JWE header only. |
 | **In-app SDKs / NFC / payments / car keys** | None | — | — | No `PayClient`, Smart Tap, Apple VAS, EMV, or HCE. |
 
-**Built-in barcodes:** QR Code (V1–20, ECC M/L, whitelisted ECI) and Code 128 (Sets B & C). Aztec, PDF417, Data Matrix, and EAN/UPC are not rendered locally—if a pass has a QR/Code 128 fallback it uses that, otherwise it shows raw text. *(Tutu renders Aztec & PDF417 natively when forwarded.)*
+**Built-in barcodes:** QR Code (V1–20, ECC M/L, whitelisted ECI) and Code 128 (Sets B & C). Aztec, PDF417, Data Matrix, and EAN/UPC are not rendered locally—if a pass has a QR/Code 128 fallback it uses that, otherwise it shows the static value or offers **Show barcode value** below the alternate label. *(Tutu renders Aztec & PDF417 natively when forwarded.)*
 
 **Limits:** No issuer signature verification (PKCS#7/JWS), no explicit system HTTP proxy support, and JSON exports are unencrypted plaintext. See [CAPABILITIES.md](CAPABILITIES.md) for full technical bounds.
 
-**Links (N/M)** shows how many supported web domains are enabled. Tap it to change your selection. Privacy, Tutu Wallet and Help are in the **⋮** menu.
+**Google group tickets** share one original link. Revealing or copying it can give someone access to every ticket in the group. Deleting any ticket removes that link and disables provider refresh for the remaining tickets. You can still open them offline.
+
+**Links (N/M)** shows how many supported web domains are enabled. Tap it to change your selection. Privacy, Tutu Wallet and Help are in the **⋮** menu. You can share a pass without setting up automatic links. Drafts survive rotation in memory and disappear when Android ends the process.
 
 ## Tutu Companion Mode
 
@@ -73,8 +75,8 @@ Tutu accepts `.pkpass`/`.pkpasses` files but does not handle wallet URLs, Google
 | Multi-pass `.pkpasses` / multi-object JWT | Packed as `.pkpasses` bundle | **1** (`Add passes` in Tutu) |
 | Rotating TOTP / thin JWT / Samsung / Huawei / `.order` | Kept in PassCatcher | — |
 
-PassCatcher keeps a local copy if a barcode cannot be converted losslessly or an original
-archive exceeds the forwarding limit. You can save the original from the pass details.
+PassCatcher keeps tickets local if conversion would lose a barcode or an expired or inactive status.
+Original archives over the forwarding limit also stay local. You can save the original from the pass details.
 Pending pass-through handoffs stay in memory across rotation and backgrounding. A failed
 launch offers Retry or Discard. Android can reclaim that memory if it kills the process.
 Opening Tutu does not confirm that Tutu finished importing the pass.
@@ -114,4 +116,4 @@ Requires JDK 11+, Android SDK (`android-36`, build-tools `36.1.0`), and Python 3
 
 Release builds require `PASSCATCHER_KEYSTORE`, `PASSCATCHER_PASS_FILE` (or `PASSCATCHER_KEY_PASS`), and `PASSCATCHER_EXPECTED_CERT_SHA256` pointing outside the repo.
 
-**Current status (`v1.9.0` / code `10`):** Host tests, reproducible release builds, API 35 emulator instrumentation, and live end-to-end Tutu handoff tests pass. Physical GrapheneOS device instrumentation has not been run yet (`liveDeviceInstrumentation: false`).
+**Current status (`v1.9.1` / code `11`):** All 789 host assertions passed. Two clean release builds produced identical APKs, and all 9 instrumentation tests passed on an Android 16 (API 36) emulator. Physical GrapheneOS device instrumentation has not been run yet (`liveDeviceInstrumentation: false`).

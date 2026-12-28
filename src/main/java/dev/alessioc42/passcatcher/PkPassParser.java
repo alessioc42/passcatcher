@@ -22,7 +22,7 @@ import java.util.zip.ZipInputStream;
  */
 public final class PkPassParser {
     private static final int MAX_ENTRIES = 128;
-    private static final int MAX_BUNDLE_PASSES = 20;
+    private static final int MAX_BUNDLE_PASSES = PassModel.MAX_BUNDLE_PASSES;
     private static final int MAX_ENTRY_BYTES = 4 * 1024 * 1024;   // 4 MB per file
     private static final int MAX_TOTAL_BYTES = 20 * 1024 * 1024;  // 20 MB total
 

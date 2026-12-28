@@ -40,7 +40,7 @@ public final class TutuPassPackager {
     static final int MAX_ARCHIVE_BYTES = 10 * 1024 * 1024;
     static final int MAX_ENTRY_BYTES = 4 * 1024 * 1024;
     static final int MAX_INFLATED_BYTES = 32 * 1024 * 1024;
-    static final int MAX_BUNDLE_ENTRIES = 200;
+    static final int MAX_BUNDLE_ENTRIES = PassModel.MAX_BUNDLE_PASSES;
     static final int MAX_NAME_CHARS = 256;
     static final int MAX_VALUE_CHARS = 8192;
     static final int MAX_EXPORT_FIELDS = 256;
@@ -61,6 +61,7 @@ public final class TutuPassPackager {
         UNSUPPORTED_ORDER,
         UNSUPPORTED_THIN_JWT,
         UNSUPPORTED_BARCODE,
+        UNSUPPORTED_LIFECYCLE,
         OVERSIZED_ORIGINAL,
         PACKAGING_FAILED,
         UNSUPPORTED_EMPTY;
@@ -109,6 +110,17 @@ public final class TutuPassPackager {
         }
         if (pass.sourceType == PassModel.SourceType.GOOGLE_WALLET_JWT && isThinGoogleJwt(pass)) {
             return Eligibility.UNSUPPORTED_THIN_JWT;
+        }
+        // An Apple archive can carry a real expiry date or a voided flag. Never
+        // invent either when the issuer supplies only an inactive/expired state.
+        if (!pass.voided && !isVoidedLifecycle(pass.lifecycleState)) {
+            long now = System.currentTimeMillis();
+            PassModel.LifecycleStatus status = pass.computeLifecycleStatus(now);
+            Long end = PassModel.parseIsoTimestampMillis(pass.expirationDate);
+            if (status == PassModel.LifecycleStatus.INACTIVE
+                    || (status == PassModel.LifecycleStatus.EXPIRED && (end == null || end > now))) {
+                return Eligibility.UNSUPPORTED_LIFECYCLE;
+            }
         }
         List<BarcodeSymbology.Candidate> candidates = pass.getEffectiveBarcodeCandidates();
         for (BarcodeSymbology.Candidate c : candidates) {
@@ -281,7 +293,8 @@ public final class TutuPassPackager {
         Map<String, Object> root = new LinkedHashMap<>();
         root.put("formatVersion", 1);
 
-        String serial = firstNonEmpty(pass.serialNumber, pass.googleObjectId, pass.id, "pass-1");
+        String serial = firstNonEmpty(pass.serialNumber, pass.googleObjectId);
+        if (serial == null) serial = pass.ensureId();
         String description = firstNonEmpty(pass.title, pass.passType, "Wallet Pass");
         String organization = firstNonEmpty(pass.organization, pass.subtitle, "PassCatcher");
 

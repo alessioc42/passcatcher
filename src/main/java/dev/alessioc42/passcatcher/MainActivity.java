@@ -58,6 +58,23 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
     private AlertDialog auxiliaryDialog;
     private ForwardingSheet forwardingSheet;
     private SetupSheet setupSheet;
+    private boolean externalLaunch;
+
+    // Keep private drafts across rotation without putting their contents into saved state.
+    @Override public Object onRetainNonConfigurationInstance() {
+        return inputField.getText().toString();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putBoolean("externalLaunch", externalLaunch);
+    }
+
+    private void recordLaunch(Intent intent) {
+        String action = intent.getAction();
+        externalLaunch = Intent.ACTION_VIEW.equals(action) || Intent.ACTION_SEND.equals(action);
+        if (externalLaunch && setupSheet != null) setupSheet.dismiss();
+    }
 
     @Override protected void onDestroy() {
         if (auxiliaryDialog != null) auxiliaryDialog.dismiss();
@@ -77,7 +94,16 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
         app = (PassCatcherApp) getApplication();
         UiKit.applyScreenPrivacy(getWindow(), app.isScreenPrivacyEnabled());
 
+        recordLaunch(getIntent());
+        if (savedInstanceState != null) {
+            externalLaunch = savedInstanceState.getBoolean("externalLaunch", externalLaunch);
+        }
         setContentView(buildUi());
+        Object draft = getLastNonConfigurationInstance();
+        if (draft instanceof String) {
+            inputField.setText((String) draft);
+            inputField.setSelection(inputField.length());
+        }
         reloadSummariesAsync(true);
         if (savedInstanceState == null && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) {
             handleIncomingIntent(getIntent());
@@ -87,6 +113,7 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        recordLaunch(intent);
         setIntent(intent);
         handleIncomingIntent(intent);
     }
@@ -113,10 +140,7 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
             setupSheet.show(st, app.isScreenPrivacyEnabled(), this::openLinkSettings, () -> app.setSetupSheetShown(true));
             return;
         }
-        if (app.isSetupSheetShown()) return;
-        if (Intent.ACTION_VIEW.equals(getIntent().getAction()) || Intent.ACTION_SEND.equals(getIntent().getAction())) {
-            return;
-        }
+        if (app.isSetupSheetShown() || externalLaunch) return;
         SetupSheet.Status st = SetupSheet.inspect(this);
         if (!st.needsAttention()) {
             app.setSetupSheetShown(true);
@@ -223,6 +247,7 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
         inputCard.addView(UiKit.text(this, getString(R.string.label_paste_input), 18f, text, true));
 
         inputField = new EditText(this);
+        inputField.setSaveEnabled(false);
         inputField.setHint(getString(R.string.hint_paste_input));
         inputField.setHintTextColor(muted);
         inputField.setTextColor(text);

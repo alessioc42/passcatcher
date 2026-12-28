@@ -336,7 +336,8 @@ public final class PassImportService {
     }
 
     Outcome refetchPass(PassModel existing, long nowMillis, String confirmed) {
-        if (existing == null || existing.sourceUrl == null || existing.sourceUrl.isEmpty()) {
+        String original = store.sourceFor(existing);
+        if (original == null || original.isEmpty()) {
             return Outcome.error(PassError.NO_SOURCE_URL, "Pass has no source URL to re-fetch.");
         }
         PassModel.PassIdentity expectedId = existing.getIdentity();
@@ -344,7 +345,7 @@ public final class PassImportService {
             return Outcome.error(PassError.IDENTITY_MISSING, "Cannot replace a pass without a stable identity.");
         }
         try {
-            String target = confirmed == null ? existing.sourceUrl : confirmed;
+            String target = confirmed == null ? original : confirmed;
             if (WalletUrlParser.classify(target) == WalletUrlParser.UrlKind.WALLETPASSES_BRIDGE) {
                 String inner = WalletUrlParser.unwrapWalletPassesBridge(target);
                 if (inner == null) return Outcome.error(PassError.BRIDGE_UNWRAP_FAILED, "Invalid bridge");
@@ -401,9 +402,7 @@ public final class PassImportService {
                 return Outcome.error(PassError.JWT_DECODE_FAILED, "Could not find JWT in Google Wallet URL.");
             }
             List<PassModel> passes = JwtPassParser.parseJwtAll(jwt, input, nowMillis);
-            // For multi-object JWTs, avoid duplicating the huge raw JWT in every ticket's redirectChain
-            String chainEntry = passes.size() > 1 ? PassModel.redactUrl(input) : input;
-            return finalizeBatch(passes, 0, null, null, null, null, Collections.singletonList(chainEntry), handoffMode);
+            return finalizeBatch(passes, 0, null, null, null, null, Collections.singletonList(input), handoffMode);
         } catch (PassExceptions.PassValidationException ex) {
             return Outcome.error(ex.errorCode, ex.safeDetail, "Google Wallet JWT validation failed.");
         } catch (RuntimeException ex) {
@@ -453,9 +452,8 @@ public final class PassImportService {
 
             List<PassModel> parsed = interpretFetchResult(originalUrl, srcType, res, nowMillis);
             if (parsed != null) {
-                List<String> chainForSave = parsed.size() > 1 ? redactChainForMulti(mergedChain) : mergedChain;
                 return finalizeBatch(parsed, res.httpStatus, res.contentType, res.filename,
-                        res.lastModified, res.finalUrl, chainForSave, handoffMode);
+                        res.lastModified, res.finalUrl, mergedChain, handoffMode);
             }
 
             // HTML landing page fallback (resolves relative & protocol-relative <a href> against finalUrl)
@@ -475,7 +473,7 @@ public final class PassImportService {
                     if (jwt != null) {
                         List<PassModel> gwPasses = JwtPassParser.parseJwtAll(jwt, originalUrl, nowMillis);
                         List<String> gwChain = new ArrayList<>(mergedChain);
-                        gwChain.add(gwPasses.size() > 1 ? PassModel.redactUrl(hints.googleWalletUrl) : hints.googleWalletUrl);
+                        gwChain.add(hints.googleWalletUrl);
                         return finalizeBatch(gwPasses, res.httpStatus, null, null, null, null, gwChain, handoffMode);
                     }
                 }
@@ -543,11 +541,13 @@ public final class PassImportService {
                 return Outcome.stagedHandoff(passes, pkg, eligibility);
             }
         }
+        // Keep full group tokens out of per-ticket metadata, including HTML landing pages.
+        if (passes.size() > 1 && redirectChain != null) redirectChain = redactChainForMulti(redirectChain);
         for (PassModel p : passes) {
             if (httpStatus > 0) p.httpStatus = httpStatus;
             if (contentType != null) p.fetchContentType = contentType;
             if (filename != null) p.fetchFilename = filename;
-            if (lastModified != null && lastModifiedUrl != null) {
+            if (p.bundleSourceRef == null && lastModified != null && lastModifiedUrl != null) {
                 p.lastModifiedHeader = lastModified;
                 p.lastModifiedUrl = lastModifiedUrl;
             }
@@ -614,17 +614,20 @@ public final class PassImportService {
     }
 
     private static void copyPersistentMetadata(PassModel existing, PassModel updated, PassFetcher.FetchResult res) {
+        boolean sharedSource = existing.bundleSourceRef != null || updated.bundleSourceRef != null;
         updated.id = existing.id;
         updated.bundleId = existing.bundleId;
         updated.bundleIndex = existing.bundleIndex;
         updated.bundleSize = existing.bundleSize;
         updated.bundleSourceRef = existing.bundleSourceRef;
+        updated.sourceUrl = existing.sourceUrl;
+        updated.payload.sharedBundleSource = null;
         updated.httpStatus = res.httpStatus;
         updated.fetchContentType = res.contentType != null ? res.contentType : existing.fetchContentType;
         updated.fetchFilename = res.filename != null ? res.filename : existing.fetchFilename;
         // RFC 9110 §13.1.3: strictly bind validator to replacement response's resource;
         // clear validator if the replacement representation omitted Last-Modified!
-        if (res.lastModified != null && !res.lastModified.isEmpty() && res.finalUrl != null) {
+        if (!sharedSource && res.lastModified != null && !res.lastModified.isEmpty() && res.finalUrl != null) {
             updated.lastModifiedHeader = res.lastModified;
             updated.lastModifiedUrl = res.finalUrl;
         } else {
@@ -632,7 +635,8 @@ public final class PassImportService {
             updated.lastModifiedUrl = null;
         }
         if (res.redirectChain != null && !res.redirectChain.isEmpty()) {
-            updated.redirectChain = new ArrayList<>(res.redirectChain);
+            updated.redirectChain = sharedSource
+                    ? redactChainForMulti(res.redirectChain) : new ArrayList<>(res.redirectChain);
         }
     }
 

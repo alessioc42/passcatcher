@@ -23,6 +23,8 @@ public final class PassCatcherTest {
 
         testMiniJson();
         testReviewRegressions();
+        testConversionAndBundles();
+        testGroupSourcePrivacyAndRefresh();
         testPassModelColorsAndRoundTrip();
         testWalletUrlParser();
         testJwtPassParser();
@@ -46,6 +48,144 @@ public final class PassCatcherTest {
         testQrEncoderBasics();
 
         System.out.println("ALL TESTS PASSED (" + passed + " assertions)");
+    }
+
+    private static String googleTickets(int count, String state) {
+        java.util.StringJoiner tickets = new java.util.StringJoiner(",");
+        for (int i = 1; i <= count; i++) {
+            tickets.add("{\"id\":\"1.seat" + i + "\",\"state\":\"" + state
+                    + "\",\"barcode\":{\"type\":\"QR_CODE\",\"value\":\"seat-" + i + "\"}}");
+        }
+        String body = "{\"payload\":{\"eventTicketObjects\":[" + tickets + "]}}";
+        return "https://pay.google.com/gp/v/save/eyJhbGciOiJSUzI1NiJ9."
+                + Base64.getUrlEncoder().withoutPadding().encodeToString(body.getBytes(StandardCharsets.UTF_8))
+                + ".sig";
+    }
+
+    private static void testConversionAndBundles() throws Exception {
+        java.io.File root = java.nio.file.Files.createTempDirectory("pc-conversion").toFile();
+        try {
+            PassStore store = PassStore.createUnencryptedForTest(root);
+            PassImportService service = new PassImportService(store);
+            PassImportService.HandoffMode mode = PassImportService.HandoffMode.PASS_THROUGH;
+            for (String state : new String[]{"EXPIRED", "INACTIVE", "COMPLETED"}) {
+                PassImportService.Outcome out = service.importFromText(googleTickets(1, state), 1L, mode);
+                assertEq(PassImportService.Outcome.Kind.SAVED, out.kind, state + " kept locally");
+                assertEq(null, out.handoffPackage, state + " never forwarded without an end date");
+                assertEq(TutuPassPackager.Eligibility.UNSUPPORTED_LIFECYCLE, out.handoffEligibility, state);
+                PassModel p = store.load(out.savedPasses.get(0).id);
+                p.expirationDate = "2999-01-01T00:00:00Z";
+                assertEq(TutuPassPackager.Eligibility.UNSUPPORTED_LIFECYCLE,
+                        TutuPassPackager.checkEligibility(p, false), state + " overrides future date");
+                p.expirationDate = "2001-01-01T00:00:00Z";
+                if (state.equals("INACTIVE")) {
+                    assertEq(TutuPassPackager.Eligibility.UNSUPPORTED_LIFECYCLE,
+                            TutuPassPackager.checkEligibility(p, false), "inactive is not expired");
+                } else {
+                    byte[] bytes = TutuPassPackager.packageSingle(p, null, null).bytes;
+                    PassModel parsed = PkPassParser.parse(bytes, PassModel.SourceType.LOCAL_PKPASS, null, 1L);
+                    assertEq(p.expirationDate, parsed.expirationDate, state + " preserves real expiry");
+                }
+            }
+            PassImportService.Outcome cancelled = service.importFromText(googleTickets(1, "CANCELLED"), 1L, mode);
+            assertTrue(PkPassParser.parse(cancelled.handoffPackage.bytes, PassModel.SourceType.LOCAL_PKPASS,
+                    null, 1L).voided, "cancelled passes still carry the voided flag");
+            for (int count : new int[]{20, 21, 50}) {
+                PassImportService.Outcome out = service.importFromText(googleTickets(count, "ACTIVE"), 1L, mode);
+                assertEq(PassImportService.Outcome.Kind.STAGED_HANDOFF, out.kind, "package " + count);
+                PassImportService.Outcome restored = service.importLocalArchive(out.handoffPackage.bytes,
+                        "test.pkpasses", null, 2L);
+                assertEq(count, restored.savedPasses.size(), "reopen " + count);
+                assertEq("seat-" + count, restored.savedPasses.get(count - 1).barcodeValue, "last code " + count);
+            }
+            ByteArrayOutputStream tooMany = new ByteArrayOutputStream();
+            try (ZipOutputStream zip = new ZipOutputStream(tooMany)) {
+                byte[] item = buildZip(new String[][]{{"pass.json", "{}"}});
+                for (int i = 0; i < 51; i++) {
+                    zip.putNextEntry(new ZipEntry(i + ".pkpass"));
+                    zip.write(item);
+                    zip.closeEntry();
+                }
+            }
+            assertEq(PassImportService.PassError.ARCHIVE_READ_FAILED,
+                    service.importLocalArchive(tooMany.toByteArray(), "large.pkpasses", null, 1L).errorCode,
+                    "archive count remains bounded");
+            String previous = null;
+            for (int i = 1; i <= 2; i++) {
+                byte[] train = buildZip(new String[][]{{"main.json", "{\"description\":\"Train " + i + "\"}"}});
+                PassImportService.Outcome auto = service.importLocalArchive(train, "train.espass", null, 1L,
+                        PassImportService.HandoffMode.SAVE_AND_PACKAGE);
+                PassModel saved = store.load(auto.savedPasses.get(0).id);
+                String serial = PkPassParser.parse(auto.handoffPackage.bytes,
+                        PassModel.SourceType.LOCAL_PKPASS, null, 1L).serialNumber;
+                assertTrue(serial != null && !serial.equals(previous), "distinct fallback serial");
+                assertEq(serial, PkPassParser.parse(TutuPassPackager.packageSingle(saved, null, null).bytes,
+                        PassModel.SourceType.LOCAL_PKPASS, null, 1L).serialNumber, "stable across re-export");
+                previous = serial;
+            }
+        } finally {
+            deleteDirRecursive(root);
+        }
+    }
+
+    private static void testGroupSourcePrivacyAndRefresh() throws Exception {
+        java.io.File root = java.nio.file.Files.createTempDirectory("pc-group").toFile();
+        try {
+            PassStore store = PassStore.createUnencryptedForTest(root);
+            String link = googleTickets(2, "ACTIVE");
+            String provider = "https://pskt.io/review";
+            int[] requests = {0};
+            PassImportService service = new PassImportService(store, new PassImportService.NetworkClient() {
+                @Override public PassFetcher.FetchResult fetchPass(String url) {
+                    assertEq(provider, url, "request uses original provider link");
+                    requests[0]++;
+                    return PassFetcher.FetchResult.redirect(PassFetcher.FetchResult.Kind.GOOGLE, 302, link,
+                            java.util.Arrays.asList(url, link));
+                }
+                @Override public PassFetcher.FetchResult pollAppleWebService(PassModel p) {
+                    throw new AssertionError("Unexpected poll");
+                }
+            });
+            for (String source : new String[]{link, provider}) {
+                java.util.List<PassModel> tickets = service.importFromText(source, 1L).savedPasses;
+                PassModel first = tickets.get(0);
+                PassModel second = store.load(tickets.get(1).id);
+                assertEq(source, store.sourceFor(second), "resolve full source from sibling");
+                if (source.equals(provider)) {
+                    assertEq(PassImportService.Outcome.Kind.SAVED, service.refetchPass(second, 2L).kind,
+                            "refresh provider redirect");
+                    second = store.load(second.id);
+                    assertEq(2L, second.revision, "provider refresh committed");
+                    assertEq("seat-2", second.barcodeValue, "refresh selects intended member");
+                    assertTrue(!second.redirectChain.contains(link), "no full group token in refreshed metadata");
+                    assertEq(provider, store.sourceFor(second), "refresh preserves source reference");
+                }
+                assertEq(PassStore.DeleteResult.RECOVERED, store.deleteIfStillUnreadable(first.id),
+                        "recovery skips readable sibling");
+                assertEq(source, store.sourceFor(second), "skipped deletion preserves shared link");
+                store.deleteOrThrow(first.id);
+                assertTrue(!new java.io.File(root, ".bundles/" + first.bundleSourceRef).exists(),
+                        "group source removed on first deletion");
+                store.invalidateCache();
+                assertEq(null, store.sourceFor(second), "no group link after deletion");
+                assertEq(PassImportService.PassError.NO_SOURCE_URL, service.refetchPass(second, 3L).errorCode,
+                        "no refresh of redacted string");
+                assertEq("seat-2", store.load(second.id).barcodeValue, "sibling still readable");
+                assertEq(1, store.listSummaries().get(0).bundleSize, "no stale count on home screen");
+                store.deleteOrThrow(second.id);
+            }
+            // Simulate an older installation where only the ticket directory was deleted.
+            java.util.List<PassModel> legacy = service.importFromText(link, 4L).savedPasses;
+            deleteDirRecursive(new java.io.File(root, legacy.get(0).id));
+            store.invalidateCache();
+            assertEq(null, store.sourceFor(legacy.get(1)), "incomplete legacy group cannot reveal old link");
+            deleteDirRecursive(new java.io.File(root, legacy.get(1).id));
+            store.invalidateCache();
+            assertEq(null, store.sourceFor(legacy.get(1)), "stale reference cannot reveal an orphaned token");
+            assertEq(2, requests[0], "only provider import and refresh used network");
+        } finally {
+            deleteDirRecursive(root);
+        }
     }
 
     private static void testReviewRegressions() throws Exception {

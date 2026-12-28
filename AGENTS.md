@@ -4,7 +4,7 @@ Development guide for **PassCatcher** (`dev.alessioc42.passcatcher`, dev: `dev.a
 
 ## Quick Reference
 
-- **Current version:** `1.9.0` (`versionCode="10"`). Both `src/main/AndroidManifest.xml` and `src/main/java/dev/alessioc42/passcatcher/AppVersion.java` must match (`build.sh` enforces this).
+- **Current version:** `1.9.1` (`versionCode="11"`). Both `src/main/AndroidManifest.xml` and `src/main/java/dev/alessioc42/passcatcher/AppVersion.java` must match (`build.sh` enforces this).
 - **SDK / toolchain:** `minSdk 31`, `targetSdk 36`, Java source/target `--release 11`, Android build-tools `36.1.0`, platform `android-36`, no Gradle/Maven (shell scripts using `aapt2`, `javac`, `d8`, `zipalign`, `apksigner`).
 - **HTTPS routes:** Edit `hosts.json` and run `python3 scripts/generate_hosts.py --write-docs`. The build generates the linked manifest and `GeneratedHosts.java` from the registry. Keep the marker in the source manifest.
 - **Runtime dependencies:** **None.** Keep the Android app pure Java + Android SDK. Third-party tools (`numpy`, `opencv-python`, `zxing-cpp==3.2.2`) are **host test verifiers only**.
@@ -74,7 +74,7 @@ All app code lives in `src/main/java/dev/alessioc42/passcatcher/`:
 - **Parsers & Model:**
   - `WalletUrlParser.java`: URL classification (Google Wallet, Airship, PassKit, WalletPasses, Samsung, Huawei, generic HTTPS), bridge unwrapping, HTML `<a href>` extraction, strict JWT base64url decoding.
   - `JwtPassParser.java`: Google Wallet Save JWT (7 object types, class merging, max 50 objects/JWT) and read-only Samsung/Huawei outer metadata parsers.
-  - `PkPassParser.java`: Zip-Slip-safe parser for `.pkpass`, `.pkpasses` (max 20), `.order`, and `.espass`; preserves original Apple `.pkpass` bytes in `pass.payload.originalPkpassBytes` for Tutu signature verification.
+  - `PkPassParser.java`: Zip-Slip-safe parser for `.pkpass`, `.pkpasses` (max 50), `.order`, and `.espass`; preserves original Apple `.pkpass` bytes in `pass.payload.originalPkpassBytes` for Tutu signature verification.
   - `PassModel.java`: schema v4 model, `PassIdentity`, URL redaction, lifecycle computation, WCAG contrast utilities, persisted collection caps.
   - `MiniJson.java`: pure-Java JSON parser/serializer (lossless integer/decimal precision, depth/size limits).
   - `PassExceptions.java`: typed validation, archive, and HTTP exceptions.

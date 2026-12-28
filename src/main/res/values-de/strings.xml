@@ -247,7 +247,7 @@
     <string name="fwd_success_kept">Kopie in PassCatcher behalten</string>
     <string name="fwd_open_pass">Pass öffnen</string>
     <string name="fwd_close">Schließen</string>
-    <string name="setup_title">Einrichtung erforderlich</string>
+    <string name="setup_title">Automatische Links einrichten</string>
     <string name="setup_subtitle">Erlaube Wallet-Links, damit sie automatisch in PassCatcher öffnen.</string>
     <string name="setup_links_title">Unterstützte Links (%1$d/%2$d aktiv)</string>
     <string name="setup_links_desc">Aktiviere die Domains unter „Standardmäßig öffnen“, damit Wallet-Links hier statt im Browser landen.</string>
@@ -267,4 +267,10 @@
     <string name="discard_handoff">Pass verwerfen</string>
     <string name="tutu_barcode_loss">Der Barcode kann nicht unverändert übertragen werden. Der Pass bleibt in PassCatcher.</string>
     <string name="tutu_oversize">Das Original überschreitet das Weiterleitungslimit von 10 MiB. Speichere es über die Passdetails.</string>
+    <string name="tutu_lifecycle_loss">Dieser Pass bleibt in PassCatcher, weil bei der Umwandlung der Status „Abgelaufen“ oder „Inaktiv“ verloren ginge.</string>
+    <string name="confirm_delete_group_member">Dieses Ticket, seine gespeicherten Bilder und der ursprüngliche Gruppenlink werden gelöscht. Die anderen Tickets bleiben gespeichert. Du kannst den Gruppenlink anschließend nicht mehr kopieren oder neu laden.</string>
+    <string name="group_source_notice">Der ursprüngliche Link ermöglicht Zugriff auf alle %1$d Tickets dieser Gruppe.</string>
+    <string name="group_source_unavailable">Der ursprüngliche Gruppenlink ist nicht verfügbar.</string>
+    <string name="copy_group_source">Gruppenlink kopieren</string>
+    <string name="show_barcode_value">Barcode-Wert anzeigen</string>
 </resources>

@@ -14,7 +14,7 @@ import java.util.UUID;
  * from Samsung Wallet / Huawei Wallet encrypted links.
  */
 public final class JwtPassParser {
-    public static final int MAX_GOOGLE_OBJECTS = 50;
+    public static final int MAX_GOOGLE_OBJECTS = PassModel.MAX_BUNDLE_PASSES;
 
     private static final String[] OBJECT_KEYS = {
             "eventTicketObjects",

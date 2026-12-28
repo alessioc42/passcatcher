@@ -9,7 +9,8 @@ import java.util.List;
  */
 final class PassDetailCoordinator {
     interface LoadCallback {
-        void onLoaded(PassStore.LoadResult result, List<PassModel.Summary> bundleMembers, boolean hasHero);
+        void onLoaded(PassStore.LoadResult result, List<PassModel.Summary> bundleMembers,
+                      boolean hasHero, WalletUrlParser.UrlKind sourceKind);
     }
 
     interface StringCallback {
@@ -46,9 +47,11 @@ final class PassDetailCoordinator {
                 members = app.getStore().listBundleMembers(res.pass.bundleId);
             }
             boolean hasHero = res.pass != null && app.getStore().hasImage(passId, "hero.png");
+            String source = app.getStore().sourceFor(res.pass);
+            WalletUrlParser.UrlKind sourceKind = source == null ? null : WalletUrlParser.classify(source);
             final List<PassModel.Summary> finalMembers = members;
             app.getMainHandler().post(() -> {
-                if (!destroyed) callback.onLoaded(res, finalMembers, hasHero);
+                if (!destroyed) callback.onLoaded(res, finalMembers, hasHero, sourceKind);
             });
         });
     }
