@@ -1,0 +1,108 @@
+.wallet-flow {
+  display: grid;
+  grid-template-columns: 58% 42%;
+  margin: 1.25rem 0;
+  container-type: inline-size;
+  aspect-ratio: 900 / 344;
+  font-weight: 600;
+  line-height: 1.2;
+}
+/* Scale the desktop layout and its labels together at every width. */
+.wallet-flow .matrix, .wallet-flow .destinations {
+  font-size: calc(100cqw * 16 / 900);
+  white-space: nowrap;
+}
+.wallet-flow .matrix {
+  display: grid;
+  grid-template-columns: 38% 7% 55%;
+  padding: .8em 0;
+  position: relative;
+  isolation: isolate;
+}
+.wallet-flow .matrix::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 45%;
+  background: var(--wash);
+  border: 1px solid var(--line);
+  border-radius: 1.25em;
+  z-index: -1;
+}
+.wallet-flow .settings, .wallet-flow .headings {
+  grid-column: 3;
+  text-align: center;
+}
+.wallet-flow .settings {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .45em;
+  padding: 0 .4em .8em;
+}
+.wallet-flow .gear {
+  width: 1.5em;
+  flex: none;
+  color: var(--accent);
+}
+.wallet-flow .headings, .wallet-flow .checks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  text-align: center;
+}
+.wallet-flow .headings { padding-bottom: .65em; font-size: .94em; }
+.wallet-flow .source { display: contents; }
+.wallet-flow .checks {
+  border-top: 1px solid var(--line);
+  color: var(--accent);
+  font-size: 1.45em;
+}
+.wallet-flow .unavailable { color: inherit; opacity: .55; font-weight: 400; }
+.wallet-flow .badge {
+  display: flex;
+  align-items: center;
+  gap: .45em;
+  padding: 0 .55em;
+  height: 3.35em;
+  margin: .3em 0;
+  background: #171719;
+  color: white;
+  box-shadow: 0 0 0 1px #ffffff50;
+  border-radius: 2em;
+}
+.wallet-flow .apple { border-radius: .65em; background: black; }
+.wallet-flow .badge img { width: 2.1em; border-radius: 24%; }
+.wallet-flow .more { margin: auto; font-size: 1.6em; padding-bottom: .35em; }
+.wallet-flow .destinations {
+  display: grid;
+  grid-template-columns: 15% 34% 17% 34%;
+  grid-template-rows: 1fr 1fr;
+  align-items: center;
+}
+.wallet-flow .app {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: .7em;
+  font-size: .95em;
+}
+.wallet-flow .app img { width: 3.5em; border-radius: 24%; }
+.wallet-flow .arrow {
+  position: relative;
+  align-self: center;
+  color: var(--accent);
+  border-top: .125em solid;
+}
+.wallet-flow .destinations .arrow { margin-bottom: 1.8em; }
+.wallet-flow .dotted { border-top: .1875em dotted; }
+.wallet-flow .arrow::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: .5em;
+  height: .5em;
+  border: solid currentColor;
+  border-width: .125em .125em 0 0;
+  transform: translateY(calc(-50% - .0625em)) rotate(45deg);
+}

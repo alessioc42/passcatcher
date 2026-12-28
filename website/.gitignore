@@ -1,0 +1,6 @@
+node_modules/
+.astro/
+dist/
+
+# Local design explorations
+/designs/

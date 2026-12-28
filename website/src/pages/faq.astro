@@ -1,0 +1,65 @@
+---
+import '../style.css';
+import icon from '../../../docs/app-icon.png';
+import { repo } from '../release.mjs';
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PassCatcher FAQ</title>
+  <meta name="description" content="Set up wallet links on Android and GrapheneOS, check pass compatibility and configure Tutu Wallet." />
+  <link rel="canonical" href={new URL('/faq/', Astro.site)} />
+  <link rel="icon" href={icon.src} />
+</head>
+<body>
+  <main>
+    <a href="/">← PassCatcher</a>
+    <h1>Frequently asked questions</h1>
+    <details>
+      <summary>Can I use PassCatcher on GrapheneOS without Google Play services?</summary>
+      <p>Yes. Open a .pkpass or .pkpasses file directly, or share a supported wallet link with PassCatcher. You can also paste the link into the app.</p>
+    </details>
+    <details>
+      <summary>How do I make Google Wallet links open in PassCatcher?</summary>
+      <p>In Android’s app settings, open <strong>Google Play services → Open by default</strong> and turn off <strong>Open supported links</strong>. Repeat for Google Wallet if it’s installed. In PassCatcher, tap <strong>Links → Add link</strong> and select <code>pay.google.com</code>.</p>
+      <p>This also changes how Android opens other links handled by Play services. To keep your current defaults, use <strong>Share → PassCatcher</strong> for individual links.</p>
+    </details>
+    <details>
+      <summary>Why is my ticket missing a barcode?</summary>
+      <p>PassCatcher displays QR and Code 128. Some Google Wallet links contain only a ticket ID. Samsung and Huawei links expose limited details while the barcode stays encrypted. If you can’t see a scannable code, check the issuer’s original ticket before you travel.</p>
+    </details>
+    <details>
+      <summary>How do I forward passes to Tutu Wallet?</summary>
+      <p>Install <a href="https://tutu.is/downloads">Tutu Wallet</a>, then tap <strong>Configure Tutu Wallet</strong> in PassCatcher. Choose <strong>Auto-forward</strong> to keep a local copy or <strong>No local copy</strong> to skip it for eligible passes. Tickets with rotating codes stay in PassCatcher.</p>
+    </details>
+    <details>
+      <summary>When does PassCatcher need internet access?</summary>
+      <p>Opening local files and viewing saved passes works offline. Downloading a pass, loading a remote image or checking for pass updates contacts the provider.</p>
+    </details>
+    <details>
+      <summary>What does “Signature not verified” mean?</summary>
+      <p>PassCatcher doesn’t verify Apple or Google pass signatures. The message alone doesn’t tell you whether the ticket is valid. Only import passes from sources you trust.</p>
+    </details>
+  </main>
+  <footer>
+    <a href="/#download">Download</a>
+    <a href={repo + '/blob/main/docs/hosts.md'}>Supported links</a>
+    <a href={repo + '/issues'}>Report an issue</a>
+  </footer>
+</body>
+</html>
+<style>
+  main { margin: 3rem auto; }
+  h1 { margin: 1rem 0 2rem; }
+  details {
+    margin-top: .75rem;
+    padding: 1rem;
+    border: 1px solid var(--line);
+    border-radius: .8rem;
+    background: var(--wash);
+    font-size: 1rem;
+  }
+  details[open] { background: var(--paper); }
+</style>

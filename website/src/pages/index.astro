@@ -1,0 +1,154 @@
+---
+import { Image } from 'astro:assets';
+import icon from '../../../docs/app-icon.png';
+import home from '../../../docs/screenshots/home-light.png';
+import event from '../../../docs/screenshots/detail-event-qr.png';
+import barcode from '../../../docs/screenshots/detail-code128.png';
+import tutu from '../../../docs/screenshots/tutu-companion.png';
+import WalletFlow from "../WalletFlow.astro";
+import '../style.css';
+
+import { latestDownload, repo } from '../release.mjs';
+
+const { version, apk, url, sha256, sizeKB } = await latestDownload();
+const signer = '84650292b927c785e0bdb2f164400d0cc5a0bf379898ec3fa364c80dfa17408c';
+const verification = [
+  ['Signing certificate · SHA-256', signer],
+  ['AppVerifier / keytool', signer.toUpperCase().match(/../g)!.join(':')],
+  ['Android SDK Build Tools', `apksigner verify --print-certs ${apk}`],
+  [`APK file · SHA-256 for ${version} only`, sha256],
+];
+const screens = [
+  { src: home, alt: 'Saved passes and import options' },
+  { src: event, alt: 'Jazz by the River ticket with a QR code' },
+  { src: barcode, alt: 'Botanical Gardens ticket with a Code 128 barcode' },
+  { src: tutu, alt: 'Automatic forwarding to Tutu Wallet in dark mode' },
+];
+const intro = 'Open Apple Wallet files and supported Google Wallet links on Android or GrapheneOS. Keep tickets offline or send them to';
+const description = intro + ' Tutu Wallet.';
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PassCatcher – Offline wallet passes for Android</title>
+  <meta name="description" content={description} />
+  <meta property="og:title" content="PassCatcher" />
+  <meta property="og:description" content={description} />
+  <meta property="og:image" content={new URL(icon.src, Astro.site).href} />
+  <link rel="canonical" href={Astro.site} />
+  <link rel="icon" href={icon.src} />
+  <link rel="stylesheet" href="/assets/tobi.css" />
+</head>
+<body>
+  <svg class="shape" viewBox="0 0 1480 650" aria-hidden="true">
+    <path d="M731.207 649.802C935.484 642.14 1480 337.325 1480 180.888c0-156.438-309.744-36.055-720-36.055S0-174.483 0 135.144c0 309.627 526.93 522.32 731.207 514.658z"/>
+  </svg>
+  <main>
+    <header>
+      <Image src={icon} alt="" loading="eager" />
+      <h1>PassCatcher</h1>
+      <p>{intro} <a href="https://tutu.is/">Tutu Wallet</a>.</p>
+    </header>
+    <section id="download">
+      <div class="row">
+        <div>
+          <h2>Download for Android</h2>
+          <p>Android 12 or later · v{version} · {sizeKB} KB</p>
+        </div>
+        <div class="actions">
+          <a class="download" href={url}>
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M12 3v13m-6-6 6 6 6-6M4 16v5h16v-5"/>
+            </svg>
+            Download APK
+          </a>
+          <a class="download obtainium" href={`obtainium://add/${repo}`}>
+            Add to Obtainium
+          </a>
+        </div>
+      </div>
+      <details>
+        <summary>Verify the APK and set up updates</summary>
+        <p>Before installing, check that the package is <code>dev.alessioc42.passcatcher</code>.
+          Compare the signing certificate in AppVerifier or the “certificate SHA-256 digest” from apksigner with the fingerprint below. If either the package or fingerprint differs, do not install the APK.</p>
+        {verification.map(([label, value]) => (
+          <div class="value">
+            <strong>{label}</strong>
+            <code>{value}</code>
+            <button hidden aria-label={`Copy ${label}`}>Copy</button>
+          </div>
+        ))}
+        <p>For automatic update checks, add <a href={repo}>{repo}</a> as a source in <a href="https://github.com/ImranR98/Obtainium">Obtainium</a>.
+          You can also <a href={repo + '/releases'}>check releases manually</a>.</p>
+      </details>
+    </section>
+    <section>
+      <div class="gallery">
+        {screens.map(({src, alt}) => <a class="lightbox" href={src.src}><Image src={src} alt={alt} width={460} /></a>)}
+      </div>
+    </section>
+    <section>
+      <h2>How it works</h2>
+      <WalletFlow />
+      <p>In Android’s <strong>Open by default</strong> settings, switch supported Google Wallet links from Google Play services to PassCatcher. PassCatcher can save passes offline or forward compatible ones to Tutu Wallet.</p>
+    </section>
+    <section>
+      <h2>Why PassCatcher?</h2>
+      <div class="benefits">
+        <div>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 5h18v5a2 2 0 0 0 0 4v5H3v-5a2 2 0 0 0 0-4zM15 5v2m0 4v2m0 4v2"/>
+          </svg>
+          <h3>Wallet Compatibility</h3>
+          <p>Open wallet links, individual pass files and ticket bundles from a range of providers.</p>
+        </div>
+        <div>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M13 5H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h8M9 12h12m-5-5 5 5-5 5"/>
+          </svg>
+          <h3>Made for Tutu</h3>
+          <p>Automatically send compatible passes to <a href="https://tutu.is/">Tutu Wallet</a> and choose whether to keep a copy in PassCatcher.</p>
+        </div>
+        <div>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M8 6l-6 6 6 6m8-12 6 6-6 6M14 3l-4 18"/>
+          </svg>
+          <h3>Zero Dependencies</h3>
+          <p>Built with Java and the Android SDK. No third-party libraries or Google Play services required.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <a href="/faq/">FAQ</a>
+    <a href={repo}>Source on GitHub</a>
+    <a href={repo + '/issues'}>Report an issue</a>
+    <a href="#download">Download</a>
+  </footer>
+    <script is:inline src="/assets/tobi.min.js"></script>
+    <script is:inline>
+      window.addEventListener('load', () => {
+        // @ts-ignore
+        if (typeof Tobi !== 'undefined' && document.querySelector('.lightbox')) new Tobi();
+      });
+    </script>
+  <script>
+    if (navigator.clipboard) {
+      document.querySelectorAll<HTMLButtonElement>('.value button').forEach(button => {
+        button.hidden = false;
+        button.onclick = async () => {
+          try {
+            await navigator.clipboard.writeText(button.previousElementSibling!.textContent!);
+            button.textContent = 'Copied';
+          } catch {
+            button.textContent = 'Copy manually';
+          }
+          setTimeout(() => button.textContent = 'Copy', 2000);
+        };
+      });
+    }
+  </script>
+</body>
+</html>

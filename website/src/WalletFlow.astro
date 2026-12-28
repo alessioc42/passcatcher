@@ -1,0 +1,49 @@
+---
+import './wallet-flow.css';
+import icon from '../../docs/app-icon.png';
+const sources = [
+  { brand: 'Google', image: 'wallet.png', play: true },
+  { brand: 'Apple', image: 'apple.jpg', play: false },
+  { brand: 'Samsung', image: 'samsung.png', play: false },
+  { brand: '', image: '', play: false },
+];
+---
+<figure class="wallet-flow" role="img" aria-label="Android’s Open by default settings. Only Google Wallet links can go through Play services to Google Wallet. PassCatcher can open Google, Apple, Samsung and other supported wallet links and files. Only eligible passes can continue to Tutu Wallet.">
+  <div class="matrix">
+    <div class="settings">
+    <svg class="gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">
+      <path d="M10 2h4l.5 2.4 1.2.5 2.1-1.3 2.6 2.6-1.3 2.1.5 1.2L22 10v4l-2.4.5-.5 1.2 1.3 2.1-2.6 2.6-2.1-1.3-1.2.5L14 22h-4l-.5-2.4-1.2-.5-2.1 1.3-2.6-2.6 1.3-2.1-.5-1.2L2 14v-4l2.4-.5.5-1.2-1.3-2.1 2.6-2.6 2.1 1.3 1.2-.5Z"/>
+      <circle cx="12" cy="12" r="3.8"/>
+    </svg>
+      Open by default settings
+    </div>
+    <div class="headings"><span>Play services</span><span>PassCatcher</span></div>
+    {sources.map(({ brand, image, play }) => (
+      <div class="source">
+        <div class:list={['badge', { apple: brand === 'Apple' }]}>
+          {brand ? (
+            <>
+              <img src={`/assets/flow/${image}`} alt="" />
+              <span>Add to<br/>{brand} Wallet</span>
+            </>
+          ) : <span class="more" title="Other supported links and files">…</span>}
+        </div>
+        <div class="arrow"></div>
+        <div class="checks">
+          <span class:list={{ unavailable: !play }}>{play ? '✓' : '–'}</span>
+          <span>✓</span>
+        </div>
+      </div>
+    ))}
+  </div>
+  <div class="destinations">
+    <div class="arrow dotted"></div>
+    <div class="app"><img src="/assets/flow/services.png" alt="" />Play services</div>
+    <div class="arrow"></div>
+    <div class="app"><img src="/assets/flow/wallet.png" alt="" />Google Wallet</div>
+    <div class="arrow"></div>
+    <div class="app"><img src={icon.src} alt="" />PassCatcher</div>
+    <div class="arrow"></div>
+    <div class="app"><img src="/assets/flow/tutu.png" alt="" />Tutu Wallet</div>
+  </div>
+</figure>
