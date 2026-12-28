@@ -36,11 +36,12 @@ def write_text(name, content):
 
 
 def build_zip_bytes(entries):
+    # Store entries verbatim so zlib and zlib-ng produce identical fixture bytes.
     buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as zf:
         for name, data in entries:
             zi = zipfile.ZipInfo(filename=name, date_time=FIXED_ZIP_TIME)
-            zi.compress_type = zipfile.ZIP_DEFLATED
+            zi.compress_type = zipfile.ZIP_STORED
             zi.create_system = 3  # Unix
             zi.external_attr = 0o644 << 16
             payload = data if isinstance(data, bytes) else data.encode("utf-8")
