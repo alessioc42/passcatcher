@@ -188,13 +188,6 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
         maybeShowSetupSheet();
     }
 
-    /** In split screen both windows are resumed. Questions and results belong where the user is. */
-    @Override
-    public void onTopResumedActivityChanged(boolean isTopResumedActivity) {
-        super.onTopResumedActivityChanged(isTopResumedActivity);
-        if (isTopResumedActivity && !app.isImportListener(this)) app.attachImportListener(this);
-    }
-
     private void maybeShowSetupSheet() {
         if (isFinishing() || isDestroyed()) return;
         if (setupSheet != null && setupSheet.isShowing()) {
@@ -357,6 +350,7 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
                 pasteFromClipboard();
                 return;
             }
+            app.showImportsIn(this);
             submitImportRequest(PassCatcherApp.ImportRequest.fromManualText(raw));
         });
         actions.addView(interceptBtn, weightedButtonLp(0));
@@ -1015,10 +1009,10 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
                         LocalizedStrings.confirmationTitle(this, outcome.confirmationKind),
                         LocalizedStrings.confirmationMessage(this, outcome.confirmationKind, outcome.confirmDisplayUrl),
                         () -> {
-                            app.confirmPendingConfirmation();
+                            app.confirmPendingConfirmation(outcome);
                             sheet.showProcessing(state.queuedCount);
                         },
-                        () -> app.cancelPendingConfirmation());
+                        () -> app.cancelPendingConfirmation(outcome));
             } else {
                 ensureConfirmationDialogShown(state.pendingConfirmation);
             }
@@ -1155,18 +1149,18 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
                 .setPositiveButton(R.string.btn_fetch, (d, w) -> {
                     activeConfirmationDialog = null;
                     shownConfirmationOutcome = null;
-                    app.confirmPendingConfirmation();
+                    app.confirmPendingConfirmation(outcome);
                 })
                 .setNegativeButton(android.R.string.cancel, (d, w) -> {
                     activeConfirmationDialog = null;
                     shownConfirmationOutcome = null;
-                    app.cancelPendingConfirmation();
+                    app.cancelPendingConfirmation(outcome);
                 })
                 .setOnCancelListener(d -> {
                     if (!dismissingDialogForStop) {
                         activeConfirmationDialog = null;
                         shownConfirmationOutcome = null;
-                        app.cancelPendingConfirmation();
+                        app.cancelPendingConfirmation(outcome);
                     }
                 })
                 .create();

@@ -422,7 +422,11 @@ public final class PassCatcherTestRunner extends Instrumentation {
         if ((Boolean) call(app, "enqueueIfIdle", new Class<?>[]{request}, next)) {
             throw new AssertionError("Started next to an undecided import");
         }
-        app.cancelPendingConfirmation();
+        Class<?>[] outcome = {PassImportService.Outcome.class};
+        Object question = field(app, "pendingConfirmation");
+        call(app, "confirmPendingConfirmation", outcome, new Object[]{null});
+        if (field(app, "pendingConfirmation") != question) throw new AssertionError("Confirmed another question");
+        call(app, "cancelPendingConfirmation", outcome, question);
         if (!(Boolean) call(app, "enqueueIfIdle", new Class<?>[]{request}, next)) {
             throw new AssertionError("Refused although idle");
         }

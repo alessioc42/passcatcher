@@ -1,6 +1,5 @@
 package dev.alessioc42.passcatcher;
 
-import android.app.Activity;
 import android.app.Dialog;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -27,7 +26,7 @@ final class CompanionSheet {
     /** A pass can appear just as the user taps something else. Ignore that tap. */
     private static final long TAP_GUARD_MILLIS = 700L;
 
-    private final Activity activity;
+    private final MainActivity activity;
     private final PassCatcherApp app;
     private final CompanionReceiver receiver;
     private final Runnable listener = this::render;
@@ -37,7 +36,7 @@ final class CompanionSheet {
     private boolean confirming;
     private long confirmSince;
 
-    CompanionSheet(Activity activity, PassCatcherApp app) {
+    CompanionSheet(MainActivity activity, PassCatcherApp app) {
         this.activity = activity;
         this.app = app;
         this.receiver = app.getCompanion();
@@ -245,6 +244,7 @@ final class CompanionSheet {
         if (preview != null) {
             Button accept = button(R.string.companion_import, true, () -> {
                 if (SystemClock.uptimeMillis() - confirmSince < TAP_GUARD_MILLIS) return;
+                app.showImportsIn(activity);
                 boolean started = receiver.accept(preview, pass -> app.enqueueIfIdle(PassCatcherApp.ImportRequest.fromCompanion(pass)));
                 if (started) detach(); // Before the import shows its own dialogs.
                 else if (receiver.state().phase == CompanionReceiver.Phase.PASS) Toast.makeText(activity, R.string.companion_import_busy, Toast.LENGTH_LONG).show();

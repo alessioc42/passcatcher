@@ -159,7 +159,7 @@ final class CompanionReceiver implements CompanionProtocol.Host {
 
     /** Whether no other window has shown the sheet since. Also true while it is hidden. */
     synchronized boolean wasLastShownBy(long window) {
-        return lastWindow == window;
+        return window != 0 && lastWindow == window;
     }
 
     synchronized boolean isListener(Runnable candidate) {

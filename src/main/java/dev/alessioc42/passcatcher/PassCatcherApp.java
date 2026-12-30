@@ -336,10 +336,15 @@ public final class PassCatcherApp extends Application {
         listener.onImportStateChanged(snapshot);
     }
 
-    boolean isImportListener(ImportListener candidate) {
+    /**
+     * In split screen two windows are resumed. Questions and results belong where the user starts an
+     * import, unless another window is still showing something about an earlier one.
+     */
+    void showImportsIn(ImportListener window) {
         synchronized (importLock) {
-            return activeListener == candidate;
+            if (activeListener == window || !isImportIdle()) return;
         }
+        attachImportListener(window);
     }
 
     public void detachImportListener(ImportListener listener) {
@@ -434,8 +439,10 @@ public final class PassCatcherApp extends Application {
         }
     }
 
-    public void confirmPendingConfirmation() {
+    /** Confirms only the question that was on screen. Another window may have settled it already. */
+    void confirmPendingConfirmation(PassImportService.Outcome shown) {
         synchronized (importLock) {
+            if (pendingConfirmation != shown) return;
             PassImportService.Outcome conf = pendingConfirmation;
             String orig = pendingConfirmationOriginText;
             boolean ext = pendingConfirmationExternalIntent;
@@ -447,8 +454,9 @@ public final class PassCatcherApp extends Application {
         }
     }
 
-    public void cancelPendingConfirmation() {
+    void cancelPendingConfirmation(PassImportService.Outcome shown) {
         synchronized (importLock) {
+            if (pendingConfirmation != shown) return;
             pendingConfirmation = null;
             pendingConfirmationOriginText = null;
             pendingConfirmationExternalIntent = false;
