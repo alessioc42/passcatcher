@@ -342,9 +342,9 @@ public final class PassCatcherApp extends Application {
      */
     void showImportsIn(ImportListener window) {
         synchronized (importLock) {
-            if (activeListener == window || !isImportIdle()) return;
+            // Idle means there is nothing to tell the window. The import that follows does that.
+            if (activeListener != window && isImportIdle()) activeListener = window;
         }
-        attachImportListener(window);
     }
 
     public void detachImportListener(ImportListener listener) {
@@ -384,12 +384,10 @@ public final class PassCatcherApp extends Application {
         }
     }
 
-    /** Starts the request only if nothing else is running, waiting or undecided. */
+    /** Starts the request only if {@link #isImportIdle()}. */
     boolean enqueueIfIdle(ImportRequest request) {
         synchronized (importLock) {
-            if (importBusy || pendingConfirmation != null || pendingHandoff != null || !pendingQueue.isEmpty()) {
-                return false;
-            }
+            if (!isImportIdle()) return false;
             startRequestLocked(request);
             return true;
         }
@@ -440,17 +438,18 @@ public final class PassCatcherApp extends Application {
     }
 
     /** Confirms only the question that was on screen. Another window may have settled it already. */
-    void confirmPendingConfirmation(PassImportService.Outcome shown) {
+    boolean confirmPendingConfirmation(PassImportService.Outcome shown) {
         synchronized (importLock) {
-            if (pendingConfirmation != shown) return;
+            if (pendingConfirmation != shown) return false;
             PassImportService.Outcome conf = pendingConfirmation;
             String orig = pendingConfirmationOriginText;
             boolean ext = pendingConfirmationExternalIntent;
-            if (conf == null) return;
+            if (conf == null) return false;
             pendingConfirmation = null;
             pendingConfirmationOriginText = null;
             pendingConfirmationExternalIntent = false;
             startRequestLocked(ImportRequest.fromConfirmed(conf, orig, ext));
+            return true;
         }
     }
 

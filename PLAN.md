@@ -411,7 +411,7 @@ Also reviewed by Gemini 4 Neon (`high`), round after round until nothing substan
 | 2 | Timers that stand still while the phone sleeps, a waiting pass lost or shown at the wrong time after a rotation |
 | 3 | Two windows of the app: one could stop the receiver of the other or import a pass other than the one on screen |
 | 4 | Two windows again: one that closed took the waiting pass with it, and in split screen one could stop listening under the other's sheet. Testing this showed that the sheet and questions could also appear in the wrong window |
-| 5 | The first fix for questions in the wrong window was too broad and has been replaced |
+| 5, 6 | The first fix for questions in the wrong window was too broad and has been replaced |
 
 Not adopted: a separate parser that reads only the title and issuer (a second parser is a second risk), and a token for the launcher shortcut (it only opens the sheet).
 

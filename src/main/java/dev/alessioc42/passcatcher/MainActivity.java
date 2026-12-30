@@ -1009,8 +1009,8 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
                         LocalizedStrings.confirmationTitle(this, outcome.confirmationKind),
                         LocalizedStrings.confirmationMessage(this, outcome.confirmationKind, outcome.confirmDisplayUrl),
                         () -> {
-                            app.confirmPendingConfirmation(outcome);
-                            sheet.showProcessing(state.queuedCount);
+                            if (app.confirmPendingConfirmation(outcome)) sheet.showProcessing(state.queuedCount);
+                            else sheet.dismiss();
                         },
                         () -> app.cancelPendingConfirmation(outcome));
             } else {
