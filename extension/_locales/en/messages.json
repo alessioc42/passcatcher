@@ -11,12 +11,6 @@
   "menuSendLink": {
     "message": "Send link to PassCatcher"
   },
-  "sendPageTitle": {
-    "message": "Send to PassCatcher"
-  },
-  "sendHeading": {
-    "message": "Send to PassCatcher"
-  },
   "fileLabel": {
     "message": "Pass file"
   },
@@ -60,17 +54,11 @@
   "cancel": {
     "message": "Cancel"
   },
-  "pairPhone": {
-    "message": "Pair a phone"
-  },
   "managePhones": {
-    "message": "Pair or manage phones"
-  },
-  "statusNoPhone": {
-    "message": "No phone paired yet. Pair one to send."
+    "message": "Phones"
   },
   "statusChoose": {
-    "message": "Choose a pass file or paste a link."
+    "message": "Paste a link or choose a pass file. Passes you download show up here by themselves."
   },
   "statusReady": {
     "message": "Ready to send."
@@ -90,10 +78,10 @@
     }
   },
   "statusWaiting": {
-    "message": "Waiting for phone. Open Receive from browser in PassCatcher."
+    "message": "Waiting for phone. Open Receive from browser in PassCatcher. You can close this window."
   },
   "statusWaitingBusy": {
-    "message": "The phone is still busy with something else."
+    "message": "Waiting. The phone is still busy with something else."
   },
   "statusSent": {
     "message": "Sent. Confirm on your phone."
@@ -146,12 +134,6 @@
   "errorStorage": {
     "message": "The list of paired phones is not available. Private windows can block it."
   },
-  "pairPageTitle": {
-    "message": "Pair a phone – PassCatcher"
-  },
-  "pairHeading": {
-    "message": "Pair a phone"
-  },
   "pairWhere": {
     "message": "On your phone: PassCatcher > menu > Receive from browser > Pair a browser."
   },
@@ -182,7 +164,7 @@
     "message": "Pairing …"
   },
   "pairDone": {
-    "message": "Paired with $phone$. You can close this tab.",
+    "message": "Paired with $phone$.",
     "placeholders": {
       "phone": {
         "content": "$1"
@@ -213,36 +195,73 @@
   "pairProtocol": {
     "message": "Unexpected answer. Check the address, get a new code and update the app and the extension."
   },
-  "pairedHeading": {
-    "message": "Paired phones"
-  },
-  "pairedNone": {
-    "message": "No phone paired yet."
-  },
   "phoneNameLabel": {
     "message": "Name"
-  },
-  "phoneDetails": {
-    "message": "$address$ · paired on $date$",
-    "placeholders": {
-      "address": {
-        "content": "$1"
-      },
-      "date": {
-        "content": "$2"
-      }
-    }
-  },
-  "phoneRenamed": {
-    "message": "Name saved."
-  },
-  "phoneRemoved": {
-    "message": "Phone removed. Remove this browser on the phone too."
   },
   "remove": {
     "message": "Remove"
   },
   "removeConfirm": {
     "message": "Click again to remove"
+  },
+  "heading": {
+    "message": "Send to PassCatcher"
+  },
+  "back": {
+    "message": "Back"
+  },
+  "itemsLegend": {
+    "message": "Passes"
+  },
+  "discard": {
+    "message": "Discard"
+  },
+  "chooseFile": {
+    "message": "Choose a file …"
+  },
+  "sendOther": {
+    "message": "Send something else"
+  },
+  "sendsTo": {
+    "message": "Goes to $phone$.",
+    "placeholders": {
+      "phone": {
+        "content": "$1"
+      }
+    }
+  },
+  "shortSent": {
+    "message": "Sent"
+  },
+  "shortWaiting": {
+    "message": "Waiting for phone"
+  },
+  "shortProblem": {
+    "message": "Needs your attention"
+  },
+  "statusAsking": {
+    "message": "The pass is on $site$. Choose Allow when your browser asks for access, or choose the downloaded file.",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "statusLost": {
+    "message": "The browser cleared the pass. Send it again."
+  },
+  "phoneSince": {
+    "message": "Paired on $date$",
+    "placeholders": {
+      "date": {
+        "content": "$1"
+      }
+    }
+  },
+  "pairHeading": {
+    "message": "Pair a phone"
+  },
+  "pairAnother": {
+    "message": "Pair another phone"
   }
 }

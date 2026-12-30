@@ -1,40 +1,46 @@
 import assert from 'node:assert/strict';
-import { beforeEach, test } from 'node:test';
+import { afterEach, beforeEach, test } from 'node:test';
 
 const stored = {};
-const tabs = [];
 const menus = [];
 const downloads = new Map();
 const events = {};
 const event = (name) => ({ addListener: (listener) => { events[name] = listener; } });
+const badge = { text: '' };
+let popups = 0;
+let popupBroken = false;
 
 globalThis.chrome = {
   runtime: {
     id: 'self',
-    getURL: (path) => `chrome-extension://self/${path}`,
+    onConnect: event('connect'),
     onInstalled: event('installed'),
     onStartup: event('startup'),
+    getPlatformInfo: async () => ({}),
   },
   storage: {
     session: {
-      get: async (key) => (key === null ? structuredClone(stored)
-        : key in stored ? { [key]: structuredClone(stored[key]) } : {}),
-      remove: async (keys) => { for (const key of [keys].flat()) delete stored[key]; },
+      get: async (key) => (key in stored ? { [key]: structuredClone(stored[key]) } : {}),
+      remove: async (key) => { delete stored[key]; },
       set: async (values) => { Object.assign(stored, structuredClone(values)); },
     },
   },
-  tabs: {
-    create: async ({ url }) => {
-      if (tabs.broken) throw new Error('no window');
-      tabs.push(url);
-    },
-  },
+  permissions: { contains: async () => false, onAdded: event('granted') },
   contextMenus: {
     removeAll: async () => { menus.length = 0; },
     create: (menu) => menus.push(menu),
     onClicked: event('menu'),
   },
-  action: { onClicked: event('action') },
+  action: {
+    openPopup: () => {
+      popups += 1;
+      if (popupBroken) throw new Error('not allowed');
+      return Promise.reject(new Error('no window'));
+    },
+    setBadgeText: ({ text }) => { badge.text = text; },
+    setBadgeTextColor() {},
+    setBadgeBackgroundColor() {},
+  },
   downloads: {
     onCreated: event('created'),
     onChanged: event('changed'),
@@ -42,6 +48,26 @@ globalThis.chrome = {
   },
   i18n: { getMessage: (key) => key },
 };
+// Just enough of a database to list the phones, of which there are none at first.
+const phones = [];
+const later = (request, name) => queueMicrotask(() => request[name]());
+globalThis.indexedDB = {
+  open: () => {
+    const request = {
+      result: {
+        close() {},
+        transaction: () => {
+          const transaction = { objectStore: () => ({ get: () => ({}), getAll: () => ({ result: structuredClone(phones) }) }) };
+          setTimeout(() => transaction.oncomplete());
+          return transaction;
+        },
+      },
+    };
+    later(request, 'onsuccess');
+    return request;
+  },
+};
+stored.keeping = true; // As if the browser had stopped the script while it kept a pass.
 
 await import('../background.js');
 
@@ -49,50 +75,84 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
 const item = (id, more = {}) => ({
   id, url: 'https://example.com/get', filename: '', mime: '', state: 'in_progress', startTime: new Date().toISOString(), ...more,
 });
-const opened = () => tabs.map((url) => {
-  const [page, key] = url.split('#');
-  assert.equal(page, 'chrome-extension://self/send.html');
-  assert.match(key, /^[0-9a-f]{32}$/);
-  const { at, ...handoff } = stored[`handoff:${key}`];
-  assert.ok(Date.now() - at < 5000);
-  return handoff;
+
+/** A window that is connected to the background. */
+function connect(name = 'popup') {
+  const port = {
+    name,
+    postMessage: (state) => { port.state = structuredClone(state); },
+    onMessage: { addListener: (listener) => { port.tell = listener; } },
+    onDisconnect: { addListener: (listener) => { port.close = listener; } },
+  };
+  events.connect(port);
+  return port;
+}
+
+/** What is waiting to be sent. Afterwards there is nothing. */
+function received() {
+  const port = connect();
+  const { items } = port.state;
+  for (const { id } of items) port.tell({ do: 'remove', id });
+  port.close();
+  return items.map(({ kind, host, filename, downloaded, state }) => ({ kind, host, filename, downloaded, state }));
+}
+
+await settle();
+const firstPort = connect();
+firstPort.close();
+const keptMarker = 'keeping' in stored;
+
+test('says so once if the browser has stopped the script while a pass was waiting', () => {
+  assert.equal(firstPort.state.notice, 'lost');
+  assert.equal(keptMarker, false);
+  const port = connect();
+  assert.equal(port.state.notice, null);
+  port.close();
 });
+
+afterEach(() => { received(); }); // Also stops the timers.
 
 beforeEach(async () => {
   await settle();
   for (const key of Object.keys(stored)) delete stored[key];
-  tabs.length = 0;
+  received();
+  popups = 0;
   downloads.clear();
 });
 
-test('a pass download opens one send page, however often it is reported', async () => {
+test('a pass download opens the popup once, however often it is reported', async () => {
   const download = item(1, { mime: 'application/vnd.apple.pkpass', filename: '/home/u/Downloads/a.pkpass' });
   downloads.set(1, download);
   await events.created(download);
   await events.created(download);
   await events.changed({ id: 1, filename: { current: download.filename } });
   await events.changed({ id: 1, state: { current: 'complete' } });
-  assert.deepEqual(opened(), [{ kind: 'file', url: 'https://example.com/get', filename: 'a.pkpass', downloaded: true }]);
-  // Nothing about the pass is kept besides the handoff.
-  assert.deepEqual(stored.downloads, [[1, 'done']]);
+  assert.equal(popups, 1);
+  assert.equal(badge.text, '1');
+  // Nothing about the pass is stored.
+  assert.deepEqual(stored, { downloads: [[1, 'done']], keeping: true });
+  assert.deepEqual(received(), [{ kind: 'file', host: 'example.com', filename: 'a.pkpass', downloaded: true, state: 'idle' }]);
+  assert.equal(badge.text, '');
+  await settle();
+  assert.deepEqual(stored, { downloads: [[1, 'done']] });
 });
 
-test('a recognised type waits for the filename, so the page can show it', async () => {
+test('a recognised type waits for the filename, so the popup can show it', async () => {
   const download = item(9, { mime: 'application/vnd.apple.pkpass' });
   await events.created(download);
-  assert.equal(tabs.length, 0);
+  assert.equal(popups, 0);
   downloads.set(9, { ...download, filename: '/tmp/d.pkpass' });
   await events.changed({ id: 9, filename: { current: '/tmp/d.pkpass' } });
-  assert.deepEqual(opened().map((handoff) => handoff.filename), ['d.pkpass']);
+  assert.deepEqual(received().map((pass) => pass.filename), ['d.pkpass']);
 });
 
 test('a filename that arrives later still counts', async () => {
   await events.created(item(2));
-  assert.equal(tabs.length, 0);
+  assert.equal(popups, 0);
   downloads.set(2, item(2, { filename: '/tmp/b.pkpass' }));
   await events.changed({ id: 2, filename: { current: '/tmp/b.pkpass' } });
   await events.changed({ id: 2, state: { current: 'complete' } });
-  assert.equal(opened().length, 1);
+  assert.equal(received().length, 1);
 });
 
 test('old, interrupted, own, unrelated and unseen downloads are ignored', async () => {
@@ -106,7 +166,7 @@ test('old, interrupted, own, unrelated and unseen downloads are ignored', async 
   await events.created(item(8));
   downloads.set(8, item(8, { ...pass, state: 'interrupted' }));
   await events.changed({ id: 8, state: { current: 'interrupted' } });
-  assert.equal(tabs.length, 0);
+  assert.equal(popups, 0);
 });
 
 test('remembered downloads are limited', async () => {
@@ -114,24 +174,55 @@ test('remembered downloads are limited', async () => {
   assert.equal(stored.downloads.length, 100);
 });
 
-test('context menu and toolbar', async () => {
+test('context menu', async () => {
   await events.installed();
   assert.deepEqual(menus.map((menu) => [menu.title, menu.contexts]), [['menuSendLink', ['link']]]);
+  popupBroken = true;
   events.menu({ menuItemId: 'send-link', linkUrl: 'https://example.com/offer' });
+  popupBroken = false;
+  assert.equal(popups, 1, 'at once, while the click is still being handled');
   events.menu({ menuItemId: 'send-link', linkUrl: 'javascript:void 0' });
-  await settle();
-  assert.deepEqual(opened(), [{ kind: 'text', text: 'https://example.com/offer' }]);
-  tabs.length = 0;
-  events.action();
-  assert.deepEqual(tabs, ['chrome-extension://self/send.html']);
+  assert.deepEqual(received(), [{ kind: 'text', host: 'example.com', filename: null, downloaded: false, state: 'idle' }]);
 });
 
-test('links do not stay behind when a page never reads them', async () => {
-  stored['handoff:old'] = { kind: 'text', text: 'https://example.com/secret', at: Date.now() - 120_000 };
-  stored['handoff:new'] = { kind: 'text', text: 'https://example.com/other', at: Date.now() };
-  tabs.broken = true;
-  events.menu({ menuItemId: 'send-link', linkUrl: 'https://example.com/x' });
+test('an open popup shows new passes itself, a tab for choosing files does not count', async () => {
+  const tab = connect('tab');
+  events.menu({ menuItemId: 'send-link', linkUrl: 'https://example.com/1' });
+  assert.equal(popups, 1);
+  const popup = connect();
+  events.menu({ menuItemId: 'send-link', linkUrl: 'https://example.com/2' });
+  assert.equal(popups, 1);
+  assert.equal(popup.state.items.length, 2);
+  tab.close();
+  popup.close();
+  assert.equal(badge.text, '2');
+});
+
+test('the popup comes back once access is allowed, if the question had closed it', async () => {
+  await events.granted(); // From the settings, with nothing to send.
+  assert.equal(popups, 0);
+  const popup = connect();
+  phones.push({ id: 'p', name: 'Phone', address: '192.168.1.2:47837', createdAt: 0 });
+  await popup.tell({ do: 'rename', phoneId: 'p', name: 'Phone' });
   await settle();
-  tabs.broken = false;
-  assert.deepEqual(Object.keys(stored), ['handoff:new']);
+  popup.tell({ do: 'link', text: 'https://example.com/a.pkpass' });
+  await settle();
+  assert.equal(popup.state.items[0].state, 'asking');
+  await events.granted();
+  assert.equal(popups, 0, 'still open');
+  popup.close();
+  await events.granted();
+  assert.equal(popups, 1);
+  phones.length = 0;
+});
+
+test('unknown commands and files that are no pass are ignored', () => {
+  const port = connect('tab');
+  port.tell({ do: 'constructor' });
+  port.tell({ do: 'nonsense' });
+  port.tell({ do: 'file', id: null, filename: 'a.pkpass', data: btoa('hello') });
+  assert.equal(port.state.items.length, 0);
+  port.tell({ do: 'file', id: null, filename: 'a.pkpass', data: btoa('PK\x03\x04') });
+  assert.deepEqual(port.state.items.map((entry) => [entry.filename, entry.ready]), [['a.pkpass', true]]);
+  port.close();
 });

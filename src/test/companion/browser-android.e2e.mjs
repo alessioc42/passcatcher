@@ -45,24 +45,25 @@ for (const engine of ['chromium', 'firefox']) {
 
     test('pair, download, send, confirm, import', async () => {
       await openReceiver();
-      const pairPage = await browser.open(`${browser.base}pair.html`);
-      await pairPage.fill('#address', PHONE);
-      await pairPage.fill('#code', await newCode());
-      await pairPage.fill('#name', name);
-      await pairPage.click('#pair');
-      await status(pairPage, 'paired');
+      const popup = await browser.openPopup();
+      await popup.fill('#pair-address', PHONE);
+      await popup.fill('#code', await newCode());
+      await popup.fill('#browser-name', name);
+      await popup.click('#pair');
+      await status(popup, 'paired');
       await see(new RegExp(`^${name} is paired\\.$`));
 
+      await browser.closePopup();
       issuer.offer('/get', await fixture('sample_event_ticket.pkpass'));
       const site = await browser.open(issuer.url('/site'));
       await site.eval((href) => {
         document.body.replaceChildren(Object.assign(document.createElement('a'), { id: 'get', href, textContent: 'Add to wallet' }));
       }, issuer.url('/get'));
       await site.click('#get');
-      const sendPage = await browser.newPage(`${browser.base}send.html`);
-      await status(sendPage, 'idle');
-      await sendPage.click('#send');
-      await status(sendPage, 'sent');
+      const opened = await browser.popup(); // By itself.
+      await status(opened, 'idle');
+      await opened.click('#send');
+      await status(opened, 'sent');
 
       const shown = texts(await see(/^Import this pass\?$/));
       assert.ok(shown.includes(`Sent by ${name}`), shown.join('|'));
@@ -73,14 +74,16 @@ for (const engine of ['chromium', 'firefox']) {
     });
 
     test('a pass waits in the browser until the phone listens again', async () => {
-      const page = await browser.open(`${browser.base}send.html`);
+      const page = await browser.findPopup() || await browser.openPopup();
+      await page.click('#other');
       await page.fill('#link', (await fixture('google_wallet_event.url')).toString().trim());
       await page.click('#send');
       await status(page, 'waiting'); // The import closed the receive sheet.
+      await browser.closePopup();
       await shell('input keyevent KEYCODE_BACK');
       await startReceiver(); // Its address may be gone before anyone can read it: the browser is quick.
-      await status(page, 'sent');
       await see(/^Import this pass\?$/);
+      await status(await browser.openPopup(), 'sent');
       await tap(/^Import$/);
       await see(/^← Back$/);
       await see(/^Fixture Cinema Night$/);
@@ -91,8 +94,7 @@ for (const engine of ['chromium', 'firefox']) {
       await openReceiver();
       await tap(new RegExp(`^Remove ${name}$`));
       await until(async () => !texts(await see(/./)).includes(name), 'the browser to leave the list');
-      const [tab] = await browser.pagesAt(`${browser.base}send.html`);
-      const page = await browser.attach(tab.id);
+      const page = await browser.findPopup() || await browser.openPopup();
       await page.click('#again');
       await status(page, 'error');
       assert.equal(await page.eval(() => document.getElementById('status').dataset.reason), 'unrecognized');

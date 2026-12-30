@@ -101,7 +101,7 @@ def check_locales(files, manifests):
     for path in files:
         if path.endswith(".html"):
             text = (SOURCE / path).read_text(encoding="utf-8")
-            for key in re.findall(r'\bdata-i18n="([^"]*)"', text):
+            for key in re.findall(r'\bdata-i18n(?:-label)?="([^"]*)"', text):
                 used.setdefault(key, path)
         elif path.endswith(".js"):
             text = (SOURCE / path).read_text(encoding="utf-8")

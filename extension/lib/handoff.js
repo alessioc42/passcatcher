@@ -1,4 +1,4 @@
-// What the background script tells the send page. Pure functions, no browser APIs.
+// Turns downloads and links into what lib/transfers.js takes. Pure functions, no browser APIs.
 
 import { baseName, filenameFrom, isPassFileUrl } from './detect.js';
 
@@ -12,6 +12,9 @@ export function linkHandoff(url) {
   // Only https permissions can be requested, so an http file has to be picked by hand.
   return { kind: 'file', url: scheme(url) === 'https' ? url : null, filename: filenameFrom(null, url) };
 }
+
+/** For something typed or pasted. What is no web link is sent as text, and the phone decides. */
+export const typedHandoff = (text) => linkHandoff(text.trim()) ?? { kind: 'text', text: text.trim() };
 
 /** For a caught download. A null url means the user has to pick the file. */
 export function downloadHandoff(item) {

@@ -11,12 +11,6 @@
   "menuSendLink": {
     "message": "Link an PassCatcher senden"
   },
-  "sendPageTitle": {
-    "message": "An PassCatcher senden"
-  },
-  "sendHeading": {
-    "message": "An PassCatcher senden"
-  },
   "fileLabel": {
     "message": "Pass-Datei"
   },
@@ -60,17 +54,11 @@
   "cancel": {
     "message": "Abbrechen"
   },
-  "pairPhone": {
-    "message": "Handy koppeln"
-  },
   "managePhones": {
-    "message": "Handys koppeln oder verwalten"
-  },
-  "statusNoPhone": {
-    "message": "Noch kein Handy gekoppelt. Kopple eines, um zu senden."
+    "message": "Handys"
   },
   "statusChoose": {
-    "message": "Wähle eine Pass-Datei oder füge einen Link ein."
+    "message": "Füge einen Link ein oder wähle eine Pass-Datei. Heruntergeladene Pässe erscheinen hier von selbst."
   },
   "statusReady": {
     "message": "Bereit zum Senden."
@@ -90,10 +78,10 @@
     }
   },
   "statusWaiting": {
-    "message": "Warte auf das Handy. Öffne in PassCatcher „Vom Browser empfangen“."
+    "message": "Warte auf das Handy. Öffne in PassCatcher „Vom Browser empfangen“. Du kannst dieses Fenster schließen."
   },
   "statusWaitingBusy": {
-    "message": "Das Handy ist noch mit etwas anderem beschäftigt."
+    "message": "Warte. Das Handy ist noch mit etwas anderem beschäftigt."
   },
   "statusSent": {
     "message": "Gesendet. Bestätige auf deinem Handy."
@@ -146,12 +134,6 @@
   "errorStorage": {
     "message": "Die Liste der gekoppelten Handys ist nicht verfügbar. Private Fenster können sie blockieren."
   },
-  "pairPageTitle": {
-    "message": "Handy koppeln – PassCatcher"
-  },
-  "pairHeading": {
-    "message": "Handy koppeln"
-  },
   "pairWhere": {
     "message": "Auf deinem Handy: PassCatcher > Menü > Vom Browser empfangen > Browser koppeln."
   },
@@ -182,7 +164,7 @@
     "message": "Wird gekoppelt …"
   },
   "pairDone": {
-    "message": "Mit $phone$ gekoppelt. Du kannst diesen Tab schließen.",
+    "message": "Mit $phone$ gekoppelt.",
     "placeholders": {
       "phone": {
         "content": "$1"
@@ -213,36 +195,73 @@
   "pairProtocol": {
     "message": "Unerwartete Antwort. Prüfe die Adresse, hole einen neuen Code und aktualisiere App und Erweiterung."
   },
-  "pairedHeading": {
-    "message": "Gekoppelte Handys"
-  },
-  "pairedNone": {
-    "message": "Noch kein Handy gekoppelt."
-  },
   "phoneNameLabel": {
     "message": "Name"
-  },
-  "phoneDetails": {
-    "message": "$address$ · gekoppelt am $date$",
-    "placeholders": {
-      "address": {
-        "content": "$1"
-      },
-      "date": {
-        "content": "$2"
-      }
-    }
-  },
-  "phoneRenamed": {
-    "message": "Name gespeichert."
-  },
-  "phoneRemoved": {
-    "message": "Handy entfernt. Entferne diesen Browser auch auf dem Handy."
   },
   "remove": {
     "message": "Entfernen"
   },
   "removeConfirm": {
     "message": "Zum Entfernen erneut klicken"
+  },
+  "heading": {
+    "message": "An PassCatcher senden"
+  },
+  "back": {
+    "message": "Zurück"
+  },
+  "itemsLegend": {
+    "message": "Pässe"
+  },
+  "discard": {
+    "message": "Verwerfen"
+  },
+  "chooseFile": {
+    "message": "Datei auswählen …"
+  },
+  "sendOther": {
+    "message": "Etwas anderes senden"
+  },
+  "sendsTo": {
+    "message": "Geht an $phone$.",
+    "placeholders": {
+      "phone": {
+        "content": "$1"
+      }
+    }
+  },
+  "shortSent": {
+    "message": "Gesendet"
+  },
+  "shortWaiting": {
+    "message": "Wartet auf das Handy"
+  },
+  "shortProblem": {
+    "message": "Braucht deine Hilfe"
+  },
+  "statusAsking": {
+    "message": "Der Pass liegt auf $site$. Erlaube den Zugriff, wenn dein Browser fragt, oder wähle die heruntergeladene Datei aus.",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "statusLost": {
+    "message": "Der Browser hat den Pass gelöscht. Sende ihn erneut."
+  },
+  "phoneSince": {
+    "message": "Gekoppelt am $date$",
+    "placeholders": {
+      "date": {
+        "content": "$1"
+      }
+    }
+  },
+  "pairHeading": {
+    "message": "Handy koppeln"
+  },
+  "pairAnother": {
+    "message": "Weiteres Handy koppeln"
   }
 }

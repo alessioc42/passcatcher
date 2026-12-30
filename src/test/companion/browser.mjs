@@ -349,8 +349,14 @@ class Browser {
     return this.messages;
   }
 
-  /** Leaves one new, empty tab. */
+  /** The page of the popup, which opens by itself or with openPopup(). */
+  popup() {
+    return until(() => this.findPopup(), 'the popup');
+  }
+
+  /** Leaves one new, empty tab and no popup. */
   async closePages() {
+    await this.closePopup();
     const old = await this.tabs();
     await this.blank(); // First, or the browser would quit with its last tab.
     for (const { id } of old) await this.closeTab(id).catch(() => {}); // It may be closing already.
@@ -430,12 +436,48 @@ class Chromium extends Browser {
     return this.sessions.get(target);
   }
 
-  /** Writes to the console of the background worker. Proves that its messages are collected. */
-  async logInBackground(text) {
+  async worker() {
     const { targetInfos } = await this.cdp.send('Target.getTargets');
-    const worker = targetInfos.find((info) => info.url === `${this.base}background.js`);
-    await new ChromiumPage(this.cdp, worker.targetId, await this.session(worker.targetId))
-      .eval((message) => console.log(message), text);
+    return targetInfos.find((info) => info.url === `${this.base}background.js`)?.targetId;
+  }
+
+  async inBackground(fn, ...args) {
+    const worker = await this.worker();
+    return new ChromiumPage(this.cdp, worker, await this.session(worker)).eval(fn, ...args);
+  }
+
+  /** Writes to the console of the background worker. Proves that its messages are collected. */
+  logInBackground(text) {
+    return this.inBackground((message) => console.log(message), text);
+  }
+
+  async findPopup() {
+    const tab = (await this.tabs()).find(({ url }) => url === `${this.base}popup.html`);
+    return tab && this.attach(tab.id);
+  }
+
+  async openPopup() {
+    // The worker is listed a moment before it has its APIs.
+    await until(() => this.inBackground(() => chrome.action.openPopup().then(() => true)), 'the popup to open');
+    return this.popup();
+  }
+
+  async closePopup() {
+    const popup = await this.findPopup();
+    if (!popup) return;
+    await popup.close();
+    await until(async () => !await this.findPopup(), 'the popup to close');
+  }
+
+  badge() {
+    return this.inBackground(() => chrome.action.getBadgeText({}));
+  }
+
+  /** Lets go of the background worker: it never stops while something is attached to it. */
+  async releaseBackground() {
+    const worker = await this.worker();
+    await this.cdp.send('Target.detachFromTarget', { sessionId: await this.session(worker) });
+    this.sessions.delete(worker);
   }
 
   async tabs() {
@@ -536,6 +578,8 @@ class Firefox extends Browser {
     const { contexts } = await browser.bidi.send('browsingContext.getTree', { 'moz:scope': 'chrome' });
     browser.window = new FirefoxPage(browser.bidi, contexts[0].context);
     await browser.window.eval(collectFirefoxConsole);
+    await browser.window.eval(knowPopup);
+    browser.id = id;
     await browser.bidi.send('webExtension.install', { extensionData: { type: 'path', path: extension } });
     return browser;
   }
@@ -545,9 +589,43 @@ class Firefox extends Browser {
     return [...this.messages, ...await this.window.eval(() => window.collected)];
   }
 
+  async findPopup() {
+    const open = await this.window.eval(() => {
+      const popup = document.querySelector('.webextension-popup-browser');
+      return popup?.closest('panel').state === 'open' && popup.currentURI.spec.endsWith('/popup.html');
+    });
+    return open && this.attach('popup');
+  }
+
+  async openPopup() {
+    await this.window.eval((id) => {
+      const { extension } = WebExtensionPolicy.getByID(id);
+      return ChromeUtils.importESModule('resource://gre/modules/ExtensionParent.sys.mjs')
+        .ExtensionParent.apiManager.global.browserActionFor(extension).openPopup(window, true).then(() => true);
+    }, this.id);
+    return this.popup();
+  }
+
+  async closePopup() {
+    await this.window.eval(() => document.querySelector('.webextension-popup-browser')?.closest('panel').hidePopup());
+    await until(() => this.window.eval(() => !document.querySelector('.webextension-popup-browser')), 'the popup to close');
+  }
+
+  badge() {
+    // The button itself is hidden in the extensions menu at first, and draws no badge there.
+    return this.window.eval((id) => {
+      const { extension } = WebExtensionPolicy.getByID(id);
+      return ChromeUtils.importESModule('resource://gre/modules/ExtensionParent.sys.mjs')
+        .ExtensionParent.apiManager.global.browserActionFor(extension).action.getContextData(gBrowser.selectedTab).badgeText;
+    }, this.id);
+  }
+
+  async releaseBackground() {
+    // Nothing is ever attached to it.
+  }
+
   async logInBackground(text) {
-    const [page] = await this.pagesAt(this.base);
-    await (await this.attach(page.id)).eval(async (message) => {
+    await (await this.popup()).eval(async (message) => {
       (await browser.runtime.getBackgroundPage()).console.log(message);
     }, text);
   }
@@ -620,6 +698,14 @@ const mockFilePicker = `(path) => {
     },
   };
   registrar.registerFactory(id, 'test file picker', contract, { createInstance: (iid) => picker.QueryInterface(iid) });
+}`;
+
+/** Runs in the browser window of Firefox: the protocol only knows tabs, so this adds the popup as "popup". */
+const knowPopup = `() => {
+  const { NavigableManager } = ChromeUtils.importESModule('chrome://remote/content/shared/NavigableManager.sys.mjs');
+  const original = NavigableManager.getBrowsingContextById.bind(NavigableManager);
+  NavigableManager.getBrowsingContextById = (id) => (id === 'popup'
+    ? document.querySelector('.webextension-popup-browser')?.browsingContext ?? null : original(id));
 }`;
 
 /** Runs in the browser window of Firefox: keeps the errors and warnings of all processes. */

@@ -2,10 +2,11 @@
 // fake pass issuer on this computer. Run it with ./test-companion-browser.sh.
 //
 // Not covered, because headless browsers cannot do it:
-// - Chromium's permission prompt cannot be answered. The unmodified build is tested up to the request there,
-//   and a refusal is simulated. Firefox's real prompt is answered with Deny and Allow.
+// - Chromium's permission question cannot be answered without a screen. The unmodified build is tested up to
+//   the question there. Firefox's is answered with Deny and Allow.
 // - German is checked in Chromium only: Firefox needs a language pack for it.
-// - The right-click menu, the toolbar button and drag and drop.
+// - The right-click menu, drag and drop, and a popup that closes because the user clicks elsewhere. The tests
+//   close it themselves.
 
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
@@ -25,29 +26,34 @@ const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 // ------------------------------------------------------------------------------------------ page helpers
 
-/** Null until the script of the page has shown a status: the HTML alone already says "idle". */
-const status = (page) => page.eval(() => {
-  const element = document.getElementById('status');
-  return element?.textContent ? { ...element.dataset } : null;
-});
+const status = (page, id = 'status') => page.eval((element) => ({ ...document.getElementById(element).dataset }), id);
 
-async function expectStatus(page, state, reason = '') {
+async function expectStatus(page, state, reason = '', id = 'status') {
   let last;
   await until(async () => {
-    last = await status(page);
-    return last?.state === state && last.reason === reason;
+    last = await status(page, id);
+    return last.state === state && last.reason === reason;
   }, `status ${state} ${reason}`, 20_000).catch((error) => {
     throw new Error(`${error.message}, it is ${JSON.stringify(last)}`);
   });
 }
 
-const visible = (page, id) => page.eval((elementId) => !document.getElementById(elementId).hidden, id);
+const visible = (page, id) => page.eval((elementId) => document.getElementById(elementId).getClientRects().length > 0, id);
 
 async function pairWith(page, address, code) {
-  await page.fill('#address', address);
+  await page.fill('#pair-address', address);
   await page.fill('#code', code);
   await page.click('#pair');
 }
+
+/** Discards everything that waits in the background, from inside the popup. */
+const discardAll = (page) => page.eval(() => new Promise((resolve) => {
+  const port = (globalThis.browser ?? chrome).runtime.connect({ name: 'tab' });
+  port.onMessage.addListener((state) => {
+    if (!state.items.length) resolve(port.disconnect());
+    else port.postMessage({ do: 'remove', id: state.items[0].id });
+  });
+}));
 
 /** What the extension has stored, read from inside one of its pages. */
 const stored = (page) => page.eval(async () => {
@@ -80,7 +86,7 @@ const stored = (page) => page.eval(async () => {
  * nothing about a pass may be written by the extension.
  */
 async function checkConsole(browser, expected) {
-  const extensionPage = await browser.open(`${browser.base}send.html`);
+  const extensionPage = await browser.popup();
   // Canaries: an empty result would prove nothing if a console were not collected.
   await extensionPage.eval(() => {
     console.log('canary-page');
@@ -113,6 +119,17 @@ async function freePort() {
   return port;
 }
 
+/** A copy of the build that already has access to the issuer, as if the user had allowed it. */
+async function withAccess(engine, directory) {
+  const copy = join(directory, 'extension');
+  await cp(join(BUILD, engine), copy, { recursive: true });
+  const manifest = JSON.parse(await readFile(join(copy, 'manifest.json'), 'utf8'));
+  // files.test stays without access.
+  manifest.host_permissions = ['https://issuer.test/*'];
+  await writeFile(join(copy, 'manifest.json'), JSON.stringify(manifest));
+  return copy;
+}
+
 // ------------------------------------------------------------------------------------------------- tests
 
 /** The tests of one browser run in order: the first one pairs, the others use that pairing. */
@@ -124,25 +141,20 @@ function suite(engine) {
     let browser;
     let testExtension;
     const expected = [];
-    const sendUrl = () => `${browser.base}send.html`;
 
     before(async () => {
       directory = await mkdtemp(join(tmpdir(), 'passcatcher-e2e-'));
       issuer = await startIssuer(directory);
       phone = await startPhone();
-
-      // TEST COPY of the build. The permission prompt cannot be answered headless in Chromium, so this copy
-      // has the issuer in host_permissions, as if the user had allowed it. files.test stays without access.
-      testExtension = join(directory, 'extension');
-      await cp(join(BUILD, engine), testExtension, { recursive: true });
-      const manifest = JSON.parse(await readFile(join(testExtension, 'manifest.json'), 'utf8'));
-      manifest.host_permissions = ['https://issuer.test/*'];
-      await writeFile(join(testExtension, 'manifest.json'), JSON.stringify(manifest));
-
+      testExtension = await withAccess(engine, directory);
       browser = await launch(engine, { extension: testExtension, hosts: HOSTS });
     });
 
-    afterEach(() => browser?.closePages());
+    afterEach(async () => {
+      if (!browser) return;
+      await discardAll(await browser.findPopup() || await browser.openPopup());
+      await browser.closePages();
+    });
 
     after(async () => {
       await browser?.close();
@@ -163,28 +175,38 @@ function suite(engine) {
       return seen;
     }
 
-    async function chooseFile(page, name, bytes) {
-      const path = join(directory, name);
-      await writeFile(path, bytes);
-      await page.setFiles('#file', [path]);
-      return path;
+    /** The tab in which files are chosen, opened from the popup, which closes. */
+    async function fileTab(popup) {
+      const known = new Set((await browser.tabs()).map((tab) => tab.id));
+      // Its page goes away during the click.
+      await popup.click('#choose').catch(() => {});
+      const tab = await browser.newPage(`${browser.base}popup.html?file=`, known);
+      await tab.waitFor(() => document.getElementById('source').getClientRects().length, [], 'the file field');
+      await until(async () => !await browser.findPopup(), 'the popup to close');
+      return tab;
     }
 
-    /** A send page with a small pass chosen and ready. */
+    async function chooseFile(tab, name, bytes) {
+      const path = join(directory, name);
+      await writeFile(path, bytes);
+      await tab.setFiles('#file', [path]);
+    }
+
+    /** The popup with a link that is ready to be sent. The phone gets it as text. */
     async function readyToSend() {
-      const page = await browser.open(sendUrl());
-      const bytes = makePass();
-      await chooseFile(page, `picked-${SECRET}.pkpass`, bytes);
-      await expectStatus(page, 'idle');
-      await page.waitFor(() => !document.getElementById('send').disabled);
-      return { page, bytes };
+      await browser.closePopup();
+      const popup = await browser.openPopup();
+      if (await visible(popup, 'other')) await popup.click('#other');
+      const text = `https://wallet.example/save/${SECRET}?token=${randomBytes(8).toString('hex')}`;
+      await popup.fill('#link', text);
+      return { popup, text };
     }
 
     async function sendLink(path) {
-      const page = await browser.open(sendUrl());
-      await page.fill('#link', issuer.url(path));
-      await page.click('#send');
-      return page;
+      const popup = await browser.openPopup();
+      await popup.fill('#link', issuer.url(path));
+      await popup.click('#send');
+      return popup;
     }
 
     async function downloadedFile(name) {
@@ -195,6 +217,7 @@ function suite(engine) {
 
     /** Clicks a link on the issuer's site, like a user who downloads something. */
     async function download(site, path) {
+      await browser.closePopup();
       await site.goto(issuer.url('/site'));
       await site.eval((href) => {
         const link = Object.assign(document.createElement('a'), { id: 'get', href, textContent: 'Add to wallet' });
@@ -203,14 +226,12 @@ function suite(engine) {
       await site.click('#get');
     }
 
-    /** Downloads a pass and returns the send page that opens for it. */
+    /** Downloads a pass and returns the popup that opens for it. */
     async function catchDownload(site, path) {
-      const known = new Set((await browser.pagesAt(sendUrl())).map((tab) => tab.id));
       await download(site, path);
-      const page = await browser.newPage(sendUrl(), known);
-      // Until then the link is still in storage, and closing the page would leave it there.
-      await page.waitFor(() => document.getElementById('status')?.textContent, [], 'the send page to start');
-      return page;
+      const popup = await browser.popup();
+      await popup.waitFor(() => document.getElementById('status')?.dataset.state, [], 'the popup to show something');
+      return popup;
     }
 
     async function completedDownloads(page, count) {
@@ -224,26 +245,33 @@ function suite(engine) {
       });
     }
 
-    test('pairs through pair.html and keeps only a non-extractable key', async () => {
-      const page = await browser.open(`${browser.base}pair.html`);
+    const choices = (page) => page.eval(() => [...document.querySelectorAll('#items .choice-name')].map((node) => node.textContent));
+
+    test('pairs in the popup and keeps only a non-extractable key', async () => {
+      let popup = await browser.openPopup();
       const { code } = await phone.ask('code');
+      assert.equal(await visible(popup, 'send'), false, 'nothing can be sent without a phone');
 
-      await pairWith(page, phone.address, 'nonsense');
-      await expectStatus(page, 'error', 'invalid_code');
-
+      await pairWith(popup, phone.address, 'nonsense');
+      await expectStatus(popup, 'error', 'invalid_code', 'pair-status');
       expected.push(new RegExp(`127\\.0\\.0\\.1:${phone.port}/pcc1/`));
       const wrong = [...code].map((c) => (c === '-' ? c : c === '7' ? '8' : '7')).join('');
-      await pairWith(page, phone.address, wrong);
-      await expectStatus(page, 'error', 'unrecognized');
+      await pairWith(popup, phone.address, wrong);
+      await expectStatus(popup, 'error', 'unrecognized', 'pair-status');
       assert.equal((await phone.ask('port')).pairings, 0);
 
-      await pairWith(page, phone.address, code);
-      await expectStatus(page, 'paired');
+      // Looking something up elsewhere closes the popup.
+      await browser.closePopup();
+      popup = await browser.openPopup();
+      await popup.waitFor((address) => document.getElementById('pair-address').value === address, [phone.address], 'the address to be kept');
+      await popup.fill('#code', code);
+      await popup.click('#pair');
+      await expectStatus(popup, 'paired');
       assert.equal((await phone.ask('port')).pairings, 1);
-      assert.match(await page.text('#phone-list'), /127\.0\.0\.1/);
-      assert.equal(await page.eval(() => document.getElementById('code').value), '');
+      await popup.click('#manage');
+      assert.equal(await popup.eval(() => document.querySelector('#phone-list [id^="address-"]').value), phone.address);
 
-      const data = await stored(page);
+      const data = await stored(popup);
       assert.deepEqual(data.databases, ['passcatcher-companion']);
       assert.deepEqual(data.stores, ['phones']);
       assert.equal(data.phones.length, 1);
@@ -255,28 +283,31 @@ function suite(engine) {
       assert.deepEqual(data.web, [0, 0]);
     });
 
-    test('opens one send page for each pass download, none for a ZIP or PDF', async () => {
+    test('the popup opens for each pass download and lists them, none for a ZIP or PDF', async () => {
       const site = await browser.blank();
-      const byType = await catchDownload(site, '/get');
-      const byEnding = await catchDownload(site, `/ending-${SECRET}.pkpass`);
+      let popup = await catchDownload(site, '/get');
+      await expectStatus(popup, 'idle');
+      assert.equal(await popup.text('#item-detail'), 'From issuer.test');
       await download(site, `/other-${SECRET}.zip`);
       await download(site, `/other-${SECRET}.pdf`);
-      await completedDownloads(byType, 4);
-      // Download events are handled one after another: once this last page is open, the others have been judged.
-      const last = await catchDownload(site, '/get');
-      await completedDownloads(last, 5);
-      assert.equal((await browser.pagesAt(sendUrl())).length, 3);
+      // Download events are handled one after another: with the next pass, the others have been judged.
+      popup = await catchDownload(site, `/ending-${SECRET}.pkpass`);
+      await completedDownloads(popup, 4);
+      assert.equal((await choices(popup)).length, 2);
+      assert.equal((await choices(popup))[1], `ending-${SECRET}.pkpass`);
+      assert.equal((await browser.tabs()).filter(({ url }) => url.startsWith(`${browser.base}popup.html?`)).length, 0, 'no tabs');
+      await until(async () => await browser.badge() === '2', 'the badge to count');
 
-      for (const [page, path] of [[byType, '/get'], [byEnding, `/ending-${SECRET}.pkpass`]]) {
+      // The new one is selected. Sending one does not touch the other.
+      for (const path of [`/ending-${SECRET}.pkpass`, '/get']) {
         const before = await offers();
-        await expectStatus(page, 'idle');
-        assert.equal(await page.text('#item-detail'), 'From issuer.test');
-        await page.click('#send');
-        await expectStatus(page, 'sent');
-        const seen = await received(before);
-        assert.equal(seen.sha256, sha256(issuer.passAt(path)));
-        assert.equal(await page.eval(() => location.hash), '', 'the handoff key left the address');
+        if (path === '/get') await popup.click('#items label:first-of-type');
+        await expectStatus(popup, 'idle');
+        await popup.click('#send');
+        await expectStatus(popup, 'sent');
+        assert.equal((await received(before)).sha256, sha256(issuer.passAt(path)));
       }
+      assert.equal(await browser.badge(), '');
       assert.ok((await stat(join(browser.downloads, `ending-${SECRET}.pkpass`))).size, 'downloaded to the test folder');
     });
 
@@ -284,9 +315,9 @@ function suite(engine) {
       const site = await browser.open(issuer.url('/login'));
       for (const path of [`/strict-${SECRET}.pkpass`, `/session-${SECRET}.pkpass`]) {
         const before = await offers();
-        const page = await catchDownload(site, path);
-        await page.click('#send');
-        await expectStatus(page, 'sent');
+        const popup = await catchDownload(site, path);
+        await popup.click('#send');
+        await expectStatus(popup, 'sent');
         assert.equal((await received(before)).sha256, sha256(issuer.passAt(path)), path);
         assert.equal(issuer.fetches(path), 1);
       }
@@ -295,27 +326,29 @@ function suite(engine) {
     test('asks for the file after a redirect to a host without access', async () => {
       const before = await offers();
       expected.push(new RegExp(`/target-${SECRET}\\.pkpass`));
-      const page = await sendLink(`/moved-${SECRET}.pkpass`);
-      await expectStatus(page, 'pick', 'fetch');
+      const popup = await sendLink(`/moved-${SECRET}.pkpass`);
+      await expectStatus(popup, 'pick', 'fetch');
       assert.equal(issuer.fetches(`/moved-${SECRET}.pkpass`), 1);
       assert.equal(await offers(), before);
-      assert.equal(await visible(page, 'file'), true);
+      assert.equal(await visible(popup, 'choose'), true);
+      assert.equal(await visible(popup, 'send'), false);
+      assert.equal(await browser.badge(), '!');
 
-      // A caught download knows where the redirect ended, so the page would ask for that host instead.
+      // A caught download knows where the redirect ended, so the popup would ask for that host instead.
       const caught = await catchDownload(await browser.blank(), `/moved-${SECRET}.pkpass`);
       await expectStatus(caught, 'idle');
-      assert.equal(await caught.text('#item-detail'), 'From files.test');
+      assert.match(await caught.text('#items label:last-of-type'), /files\.test/);
     });
 
     test('never fetches a single-use link twice', async () => {
       // Sent from a link: the bytes are kept, so sending again needs no second request.
       const path = `/once-link-${SECRET}.pkpass`;
       let before = await offers();
-      const page = await sendLink(path);
-      await expectStatus(page, 'sent');
+      const popup = await sendLink(path);
+      await expectStatus(popup, 'sent');
       assert.equal((await received(before)).sha256, sha256(issuer.passAt(path)));
       before = await offers();
-      await page.click('#again');
+      await popup.click('#again');
       assert.equal((await received(before)).sha256, sha256(issuer.passAt(path)));
       assert.equal(issuer.requests.filter((request) => request.path === path).length, 1);
 
@@ -325,16 +358,17 @@ function suite(engine) {
       const caught = await catchDownload(await browser.blank(), used);
       await caught.click('#send');
       await expectStatus(caught, 'pick', 'not_zip');
-      assert.equal(await caught.eval(() => document.getElementById('send').disabled), true);
       await completedDownloads(caught, 1);
       assert.equal(issuer.fetches(used), 1);
       assert.equal(await offers(), before);
 
       // The downloaded file is what the user then chooses.
-      await caught.setFiles('#file', [await downloadedFile(basename(used))]);
-      await expectStatus(caught, 'idle');
-      await caught.click('#send');
-      await expectStatus(caught, 'sent');
+      const tab = await fileTab(caught);
+      await expectStatus(tab, 'pick', 'not_zip');
+      await tab.setFiles('#file', [await downloadedFile(basename(used))]);
+      await expectStatus(tab, 'idle');
+      await tab.click('#send');
+      await expectStatus(tab, 'sent');
       assert.equal((await received(before)).sha256, sha256(issuer.passAt(used)));
       assert.equal(issuer.fetches(used), 1);
     });
@@ -344,94 +378,104 @@ function suite(engine) {
       expected.push(new RegExp(`/gone-${SECRET}\\.pkpass`));
       for (const [name, reason] of [['wall', 'not_zip'], ['huge', 'too_large'], ['endless', 'too_large'], ['gone', 'fetch']]) {
         const path = `/${name}-${SECRET}.pkpass`;
-        const page = await sendLink(path);
-        await expectStatus(page, 'pick', reason);
+        const popup = await sendLink(path);
+        await expectStatus(popup, 'pick', reason);
         assert.equal(issuer.fetches(path), 1, name);
-        await page.close();
+        await popup.click('#remove');
+        await expectStatus(popup, 'idle');
+        await browser.closePopup();
       }
       assert.equal(await offers(), before);
     });
 
-    test('waits for a stopped or busy phone and then delivers once', async () => {
+    test('goes on after the popup has closed and delivers once', async () => {
       for (const [make, undo, reason] of [['stop', 'start', 'unreachable'], ['busy', 'free', 'busy']]) {
         const before = await offers();
-        const { page, bytes } = await readyToSend();
+        const { popup, text } = await readyToSend();
         await phone.ask(make);
-        await page.click('#send');
-        await expectStatus(page, 'waiting', reason);
+        await popup.click('#send');
+        await expectStatus(popup, 'waiting', reason);
+        await browser.closePopup();
+        assert.equal(await browser.badge(), '1');
         assert.equal(await offers(), before);
         await phone.ask(undo);
-        await expectStatus(page, 'sent');
-        assert.equal((await received(before)).sha256, sha256(bytes));
-        assert.equal(await visible(page, 'cancel'), false, 'nothing is left to retry');
+        assert.equal((await received(before)).text, text);
+        await until(async () => await browser.badge() === '✓', 'the badge to say that it was sent');
 
-        await page.click('#again');
-        assert.equal((await received(before + 1)).sha256, sha256(bytes));
-        await expectStatus(page, 'sent');
-        await page.close();
+        const again = await browser.openPopup();
+        await expectStatus(again, 'sent');
+        assert.equal(await browser.badge(), '');
+        assert.equal(await visible(again, 'cancel'), false, 'nothing is left to retry');
+        await again.click('#again');
+        assert.equal((await received(before + 1)).text, text);
+        await expectStatus(again, 'sent');
       }
     });
 
     test('delivers nothing after Cancel', async () => {
       const before = await offers();
-      const { page } = await readyToSend();
+      const { popup } = await readyToSend();
       await phone.ask('stop');
-      await page.click('#send');
-      await expectStatus(page, 'waiting', 'unreachable');
-      await page.click('#cancel');
-      await expectStatus(page, 'idle', 'cancelled');
+      await popup.click('#send');
+      await expectStatus(popup, 'waiting', 'unreachable');
+      await popup.click('#cancel');
+      await expectStatus(popup, 'idle', 'cancelled');
       await phone.ask('start');
-      // Nothing can be waited for here. The page would retry every 2 seconds, so watch a little longer.
+      // Nothing can be waited for here. It would retry every 2 seconds, so watch a little longer.
       await sleep(2600);
       assert.equal(await offers(), before);
-      await expectStatus(page, 'idle', 'cancelled');
+      await expectStatus(popup, 'idle', 'cancelled');
     });
 
-    test('delivers once the address of the phone is corrected while waiting', async () => {
+    test('delivers once the address of the phone is corrected', async () => {
       const before = await offers();
-      const { page, bytes } = await readyToSend();
       const nobody = `127.0.0.1:${await freePort()}`;
       expected.push(new RegExp(`${nobody.replaceAll('.', '\\.')}/pcc1/`));
-      await page.fill('#address', nobody);
-      await page.click('#send');
-      await expectStatus(page, 'waiting', 'unreachable');
-      await page.fill('#address', phone.address);
-      await expectStatus(page, 'sent');
-      assert.equal((await received(before)).sha256, sha256(bytes));
-      assert.equal((await stored(page)).phones[0].address, phone.address);
+      const first = await browser.openPopup();
+      await first.click('#manage');
+      await first.fill('#phone-list [id^="address-"]', nobody);
+      await first.click('#back');
+      const { popup, text } = await readyToSend();
+      await popup.click('#send');
+      await expectStatus(popup, 'waiting', 'unreachable');
+      await popup.fill('#address', 'nowhere');
+      assert.equal(await visible(popup, 'address-error'), true);
+      await popup.fill('#address', phone.address);
+      await expectStatus(popup, 'sent');
+      assert.equal((await received(before)).text, text);
+      assert.equal((await stored(popup)).phones[0].address, phone.address);
     });
 
     test('sends picked files up to 16 MiB and pasted links, and refuses other files', async () => {
-      const page = await browser.open(sendUrl());
+      const tab = await fileTab(await browser.openPopup());
       let before = await offers();
 
-      await chooseFile(page, `notes-${SECRET}.pkpass`, Buffer.from(`${SECRET} is not a ZIP`));
-      await expectStatus(page, 'pick', 'not_zip');
+      await chooseFile(tab, `notes-${SECRET}.pkpass`, Buffer.from(`${SECRET} is not a ZIP`));
+      await expectStatus(tab, 'pick', 'not_zip');
       const large = join(directory, `too-large-${SECRET}.pkpass`);
       await writeFile(large, makePass());
       await truncate(large, 16 * MiB + 1);
-      await page.setFiles('#file', [large]);
-      await expectStatus(page, 'pick', 'too_large');
-      assert.equal(await page.eval(() => document.getElementById('send').disabled), true);
+      await tab.setFiles('#file', [large]);
+      await expectStatus(tab, 'pick', 'too_large');
+      assert.equal(await tab.eval(() => document.getElementById('send').disabled), true);
       assert.equal(await offers(), before);
 
       const signature = makePass().subarray(0, 4);
       const biggest = Buffer.concat([signature, randomBytes(16 * MiB - signature.length)]);
-      await chooseFile(page, `biggest-${SECRET}.pkpass`, biggest);
-      await expectStatus(page, 'idle');
-      await page.click('#send');
-      await expectStatus(page, 'sent');
+      await chooseFile(tab, `biggest-${SECRET}.pkpass`, biggest);
+      await expectStatus(tab, 'idle');
+      await tab.click('#send');
+      await expectStatus(tab, 'sent');
       let seen = await received(before);
       assert.equal(seen.sha256, sha256(biggest));
       assert.equal(seen.filename, `biggest-${SECRET}.pkpass`);
 
       before = await offers();
-      const link = `https://wallet.example/save/${SECRET}?token=1`;
-      await page.fill('#link', link);
-      await page.click('#send');
-      await expectStatus(page, 'sent');
+      const { popup, text } = await readyToSend();
+      await popup.click('#send');
+      await expectStatus(popup, 'sent');
       seen = await received(before);
-      assert.equal(seen.text, link);
+      assert.equal(seen.text, text);
     });
 
     test('a waiting pass never moves to another phone', async () => {
@@ -439,32 +483,34 @@ function suite(engine) {
       try {
         expected.push(new RegExp(`127\\.0\\.0\\.1:${other.port}/pcc1/`));
         const before = await offers();
-        const { page, bytes } = await readyToSend();
+        const { popup, text } = await readyToSend();
         await phone.ask('stop');
-        await page.click('#send');
-        await expectStatus(page, 'waiting', 'unreachable');
+        await popup.click('#send');
+        await expectStatus(popup, 'waiting', 'unreachable');
 
         // Usually a new phone is preselected, but not while something is on its way.
-        const pairPage = await browser.open(`${browser.base}pair.html`);
-        await pairWith(pairPage, other.address, (await other.ask('code')).code);
-        await expectStatus(pairPage, 'paired');
-        await page.waitFor(() => document.querySelectorAll('#phones input').length === 2, [], 'both phones to be listed');
+        await popup.click('#manage');
+        await popup.click('#pair-another');
+        await pairWith(popup, other.address, (await other.ask('code')).code);
+        await popup.waitFor(() => document.querySelectorAll('#phones input').length === 2, [], 'both phones to be listed');
+        await expectStatus(popup, 'waiting', 'unreachable');
         await phone.ask('start');
-        await expectStatus(page, 'sent');
-        assert.equal((await received(before)).sha256, sha256(bytes));
+        await expectStatus(popup, 'sent');
+        assert.equal((await received(before)).text, text);
         assert.equal((await other.ask('port')).offers, 0);
-        await page.close();
 
         // Removing the phone it is meant for ends the transfer.
-        const { page: second } = await readyToSend();
+        const { popup: second } = await readyToSend();
         await other.ask('stop');
         await second.click('#send');
         await expectStatus(second, 'waiting', 'unreachable');
-        const { id } = (await stored(pairPage)).phones.find((entry) => entry.address === other.address);
-        const remove = `li:has([id="phone-${id}"]) button`;
-        await pairPage.click(remove);
-        await pairPage.click(remove);
-        await expectStatus(pairPage, 'idle', 'removed');
+        const { id } = (await stored(second)).phones.find((entry) => entry.address === other.address);
+        const remove = `li:has([id="name-${id}"]) button`;
+        await second.click('#manage');
+        await second.click(remove);
+        await second.click(remove);
+        await second.waitFor(() => document.querySelectorAll('#phone-list li').length === 1, [], 'the phone to go');
+        await second.click('#back');
         await expectStatus(second, 'idle');
         await sleep(2600); // Longer than one retry.
         assert.equal(await offers(), before + 1);
@@ -476,77 +522,72 @@ function suite(engine) {
 
     test('says so when the phone has forgotten this browser', async () => {
       const before = await offers();
-      const { page } = await readyToSend();
+      const { popup } = await readyToSend();
       await phone.ask('forget');
-      await page.click('#send');
-      await expectStatus(page, 'error', 'unrecognized');
-      assert.equal(await visible(page, 'retry'), true);
+      await popup.click('#send');
+      await expectStatus(popup, 'error', 'unrecognized');
+      assert.equal(await visible(popup, 'retry'), true);
       assert.equal(await offers(), before);
-      assert.equal((await stored(page)).phones.length, 1, 'the key is kept');
+      assert.equal((await stored(popup)).phones.length, 1, 'the key is kept');
     });
 
     test('keeps nothing about a pass in storage or the console', async () => {
-      const data = await stored(await browser.open(sendUrl()));
+      const { popup } = await readyToSend();
+      await popup.click('#send'); // Something is held while looking.
+      await expectStatus(popup, 'error', 'unrecognized');
+      const data = await stored(popup);
       assert.deepEqual(data.local, {});
       assert.deepEqual(data.web, [0, 0]);
-      // Only the numbers of the downloads that have been looked at.
-      assert.deepEqual(Object.keys(data.session), ['downloads']);
-      assert.doesNotMatch(JSON.stringify(data.session), new RegExp(`${SECRET}|issuer`));
+      // Only the numbers of the downloads that have been looked at, and that there is something.
+      assert.deepEqual(Object.keys(data.session).sort(), ['downloads', 'keeping']);
+      assert.equal(data.session.keeping, true);
+      assert.doesNotMatch(JSON.stringify(data.session), new RegExp(`${SECRET}|issuer|wallet`));
       await checkConsole(browser, expected);
     });
 
     test('unmodified build asks for the site only when Send is clicked', async () => {
       const unmodified = await launch(engine, { extension: join(BUILD, engine), hosts: HOSTS });
       try {
-        const page = await unmodified.open(`${unmodified.base}pair.html`);
-        await pairWith(page, phone.address, (await phone.ask('code')).code);
-        await expectStatus(page, 'paired');
-        await page.goto(`${unmodified.base}send.html`);
-        const granted = () => page.eval(async () => (await (globalThis.browser ?? chrome).permissions.getAll()).origins);
-        assert.deepEqual(await granted(), []);
-        // Records the calls and passes them on to the browser.
-        await page.eval(() => {
-          const { permissions } = globalThis.browser ?? chrome;
-          const request = permissions.request.bind(permissions);
-          window.asked = [];
-          permissions.request = (what) => {
-            window.asked.push({ ...what, duringClick: navigator.userActivation.isActive });
-            return window.refuse ? Promise.resolve(false) : request(what);
-          };
-        });
-        const asked = () => page.eval(() => window.asked);
+        const popup = await unmodified.openPopup();
+        await pairWith(popup, phone.address, (await phone.ask('code')).code);
+        await expectStatus(popup, 'paired');
+        const granted = (page) => page.eval(async () => (await (globalThis.browser ?? chrome).permissions.getAll()).origins);
         const path = `/permission-${engine}-${SECRET}.pkpass`;
-        const wanted = { origins: ['https://issuer.test/*'], duringClick: true };
+        const before = await offers();
 
-        await page.fill('#link', issuer.url(path));
-        assert.deepEqual(await asked(), [], 'not before the click');
+        await popup.fill('#link', issuer.url(path));
+        assert.deepEqual(await granted(popup), []);
         if (engine === 'chromium') {
-          await page.click('#send');
-          await expectStatus(page, 'fetching');
-          assert.deepEqual(await asked(), [wanted]);
+          // This browser closes the popup for its question, which cannot be answered without a screen.
+          await popup.click('#send').catch(() => {});
+          await until(async () => !await unmodified.findPopup(), 'the question to close the popup');
+          assert.equal(await unmodified.badge(), '1');
+          // The popup cannot open next to the question, but its page can be looked at in a tab.
+          const reopened = await unmodified.open(`${unmodified.base}popup.html`);
+          await expectStatus(reopened, 'asking');
+          for (const id of ['send', 'choose', 'cancel']) assert.equal(await visible(reopened, id), true, id);
+          assert.deepEqual(await granted(reopened), []);
           assert.equal(issuer.fetches(path), 0, 'nothing is fetched before the answer');
-          // The prompt cannot be answered: Cancel gives up on it, and the refusal is simulated.
-          await page.click('#cancel');
-          await page.eval(() => { window.refuse = true; });
-          await page.click('#send');
-          await expectStatus(page, 'pick', 'denied');
-          assert.equal(issuer.fetches(path), 0);
+          assert.equal(await offers(), before);
         } else {
-          await page.click('#send');
-          await expectStatus(page, 'fetching');
-          assert.deepEqual(await asked(), [wanted]);
+          await popup.click('#send');
+          await expectStatus(popup, 'asking');
           assert.equal(issuer.fetches(path), 0, 'nothing is fetched before the answer');
           await unmodified.answerPermissionPrompt(false);
-          await expectStatus(page, 'pick', 'denied');
+          await expectStatus(popup, 'pick', 'denied');
           assert.equal(issuer.fetches(path), 0);
-          assert.deepEqual(await granted(), []);
+          assert.deepEqual(await granted(popup), []);
 
-          const before = await offers();
-          await page.click('#send'); // The link is still there.
+          // Asked again, and this time the popup closes before the answer.
+          await popup.click('#send');
+          await expectStatus(popup, 'asking');
+          await unmodified.closePopup();
           await unmodified.answerPermissionPrompt(true);
-          await expectStatus(page, 'sent');
           assert.equal((await received(before)).sha256, sha256(issuer.passAt(path)));
-          assert.deepEqual(await granted(), wanted.origins);
+          assert.equal(issuer.fetches(path), 1);
+          const again = await unmodified.popup(); // It has come back by itself.
+          await expectStatus(again, 'sent');
+          assert.deepEqual(await granted(again), ['https://issuer.test/*']);
         }
         await checkConsole(unmodified, []);
       } finally {
@@ -559,30 +600,69 @@ function suite(engine) {
         const messages = JSON.parse(await readFile(join(BUILD, engine, '_locales/de/messages.json'), 'utf8'));
         const german = await launch(engine, { extension: testExtension, language: 'de' });
         try {
-          for (const name of ['pair.html', 'send.html']) {
-            const page = await german.open(german.base + name);
-            const shown = await page.waitFor(() => document.documentElement.lang && {
-              lang: document.documentElement.lang,
-              title: document.title,
-              texts: [...document.querySelectorAll('[data-i18n]')].map((node) => [node.dataset.i18n, node.textContent]),
-              status: document.getElementById('status').textContent,
-            });
-            assert.equal(shown.lang, 'de', name);
-            assert.ok(shown.texts.length > 3 && shown.title);
-            for (const [key, text] of shown.texts) assert.equal(text, messages[key].message, `${name}: ${key}`);
-            if (name === 'send.html') assert.equal(shown.status, messages.statusNoPhone.message);
+          const popup = await german.openPopup();
+          const shown = await popup.waitFor(() => document.documentElement.lang && document.getElementById('heading').textContent && {
+            lang: document.documentElement.lang,
+            title: document.title,
+            heading: document.getElementById('heading').textContent,
+            texts: [...document.querySelectorAll('[data-i18n]')].map((node) => [node.dataset.i18n, node.textContent]),
+            labels: [...document.querySelectorAll('[data-i18n-label]')].map((node) => [node.dataset.i18nLabel, node.ariaLabel]),
+          });
+          assert.equal(shown.lang, 'de');
+          assert.ok(shown.title);
+          assert.equal(shown.heading, messages.pairHeading.message);
+          assert.ok(shown.texts.length > 10 && shown.labels.length > 1);
+          for (const [key, text] of [...shown.texts, ...shown.labels]) assert.equal(text, messages[key].message, key);
 
-            // Texts that only code asks for.
-            const missing = await page.eval((keys) => keys.filter((key) => {
-              const text = chrome.i18n.getMessage(key, ['x', 'y']);
-              return !text || text.includes('$');
-            }), Object.keys(messages));
-            assert.deepEqual(missing, []);
-          }
+          // Texts that only code asks for.
+          const missing = await popup.eval((keys) => keys.filter((key) => {
+            const text = chrome.i18n.getMessage(key, ['x', 'y']);
+            return !text || text.includes('$');
+          }), Object.keys(messages));
+          assert.deepEqual(missing, []);
         } finally {
           await german.close();
         }
       });
+    }
+  });
+
+  // Browsers stop a background that was idle for 30 seconds. Chromium only looks every 30 seconds. Runs next to the tests above, in browsers of its own.
+  test(`${engine} keeps a pass waiting without any window`, { timeout: 120_000 }, async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'passcatcher-e2e-'));
+    const issuer = await startIssuer(directory);
+    const phone = await startPhone();
+    const idle = engine === 'chromium' ? await launch(engine, { extension: join(BUILD, engine) }) : null;
+    const browser = await launch(engine, { extension: await withAccess(engine, directory), hosts: HOSTS });
+    try {
+      const popup = await browser.openPopup();
+      await pairWith(popup, phone.address, (await phone.ask('code')).code);
+      await expectStatus(popup, 'paired');
+      const path = `/ending-${SECRET}.pkpass`;
+      await popup.fill('#link', issuer.url(path));
+      await phone.ask('stop');
+      await popup.click('#send');
+      await expectStatus(popup, 'waiting', 'unreachable');
+      await browser.closePopup();
+      await browser.releaseBackground();
+      await idle?.releaseBackground();
+      await sleep(62_000);
+      // The control: with nothing to keep, the same extension has been stopped by now.
+      if (idle) assert.equal(await idle.worker(), undefined, 'this browser stops idle workers');
+      assert.equal((await phone.ask('port')).offers, 0);
+      await phone.ask('start');
+      const seen = await until(async () => {
+        const answer = await phone.ask('port');
+        return answer.offers > 0 && answer;
+      }, 'the pass to arrive');
+      assert.equal(seen.sha256, sha256(issuer.passAt(path)));
+      assert.equal(issuer.fetches(path), 1);
+    } finally {
+      await browser.close();
+      await idle?.close();
+      phone.stop();
+      issuer.stop();
+      await rm(directory, { recursive: true, force: true });
     }
   });
 }
