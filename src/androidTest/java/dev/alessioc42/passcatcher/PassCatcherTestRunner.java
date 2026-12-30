@@ -56,7 +56,7 @@ public final class PassCatcherTestRunner extends Instrumentation {
     public void onStart() {
         Bundle results = new Bundle();
         int passed = 0;
-        final int total = 9;
+        final int total = 10;
 
         Context targetCtx = getTargetContext();
         PassCatcherApp app = (PassCatcherApp) targetCtx.getApplicationContext();
@@ -342,6 +342,10 @@ public final class PassCatcherTestRunner extends Instrumentation {
             }
             passed++;
 
+            // 10. Companion: pairings under a test alias, and the receive sheet across recreation and close
+            checkCompanion(app, targetCtx, new File(isolatedTestRoot, "companion"), cipher);
+            passed++;
+
             results.putString(Instrumentation.REPORT_KEY_STREAMRESULT,
                     "PASSCATCHER INSTRUMENTED TESTS PASSED (" + passed + "/" + total + ")\n");
 
@@ -359,6 +363,66 @@ public final class PassCatcherTestRunner extends Instrumentation {
             deleteRecursive(isolatedTestRoot);
             finish(passed == total ? Activity.RESULT_OK : Activity.RESULT_CANCELED, results);
         }
+    }
+
+    private static Object call(Object target, String method, Class<?>[] types, Object... args) throws Exception {
+        java.lang.reflect.Method m = target.getClass().getDeclaredMethod(method, types);
+        m.setAccessible(true);
+        return m.invoke(target, args);
+    }
+
+    private static Object field(Object target, String name) throws Exception {
+        java.lang.reflect.Field f = target.getClass().getDeclaredField(name);
+        f.setAccessible(true);
+        return f.get(target);
+    }
+
+    private void checkCompanion(PassCatcherApp app, Context ctx, File dir, StoreCipher cipher) throws Exception {
+        java.lang.reflect.Constructor<?> create = Class.forName("dev.alessioc42.passcatcher.CompanionPairings")
+                .getDeclaredConstructor(File.class, StoreCipher.class);
+        create.setAccessible(true);
+        byte[] key = new byte[32];
+        new java.security.SecureRandom().nextBytes(key);
+        call(create.newInstance(dir, cipher), "add", new Class<?>[]{String.class, byte[].class, long.class}, "Inst Browser", key, 1L);
+        List<?> loaded = (List<?>) call(create.newInstance(dir, cipher), "load", new Class<?>[0]);
+        if (loaded.size() != 1 || !Arrays.equals(key, (byte[]) field(loaded.get(0), "key"))) {
+            throw new AssertionError("Pairing did not survive a reload");
+        }
+        for (File f : dir.listFiles()) {
+            if (new String(readAll(f), StandardCharsets.ISO_8859_1).contains("Inst Browser")) {
+                throw new AssertionError("Pairing stored in plaintext");
+            }
+        }
+
+        app.setScreenPrivacyEnabled(true);
+        Object receiver = call(app, "getCompanion", new Class<?>[0]);
+        Activity activity = startActivitySync(new Intent(ctx, MainActivity.class)
+                .setAction("dev.alessioc42.passcatcher.action.RECEIVE").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        awaitPhase(receiver, "LISTENING", "NO_NETWORK");
+        android.app.Dialog dialog = (android.app.Dialog) field(field(activity, "companionSheet"), "dialog");
+        if (!dialog.isShowing() || (dialog.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) == 0) {
+            throw new AssertionError("Receive sheet missing or insecure");
+        }
+        ActivityMonitor monitor = addMonitor(MainActivity.class.getName(), null, false);
+        runOnMainSync(activity::recreate);
+        Activity replacement = waitForMonitorWithTimeout(monitor, 8000);
+        waitForIdleSync();
+        awaitPhase(receiver, "LISTENING", "NO_NETWORK");
+        if (replacement == null || !((android.app.Dialog) field(field(replacement, "companionSheet"), "dialog")).isShowing()) {
+            throw new AssertionError("Receive sheet lost on recreation");
+        }
+        runOnMainSync(replacement::finish);
+        awaitPhase(receiver, "OFF");
+    }
+
+    private static void awaitPhase(Object receiver, String... wanted) throws Exception {
+        String phase = null;
+        for (int i = 0; i < 80; i++) {
+            phase = String.valueOf(field(call(receiver, "state", new Class<?>[0]), "phase"));
+            if (Arrays.asList(wanted).contains(phase)) return;
+            Thread.sleep(100);
+        }
+        throw new AssertionError("Receiver is " + phase + ", expected " + Arrays.toString(wanted));
     }
 
     private void checkPendingLaunchCancelled(Activity activity) throws Exception {

@@ -2,7 +2,7 @@
 
 Send a wallet pass from a desktop browser to PassCatcher on a phone in the same network. No cloud, no account, no desktop helper, and no runtime dependency on either side.
 
-Status: revised after one external review and the owner's decisions (sections 10 and 11). The pairing design in section 4.3 is newer than the review. No product code exists yet. Branch: `feature/browser-companion`.
+Status: revised after one external review and the owner's decisions (sections 10 and 11). Phases 1 to 4 are implemented. Phases 5 and 6 are open. Branch: `feature/browser-companion`.
 
 ## 1. What we are building
 
@@ -116,7 +116,7 @@ Rules:
 - A code works once, for at most 5 minutes, and only while the pairing screen is open.
 - A session based on the code accepts only `pair`. A session based on a saved PSK never accepts `pair`.
 - If the reply is lost, the phone lists a pairing the browser does not have. That is harmless. The user removes it and pairs again with a new code.
-- Names are editable, because two laptops would otherwise both be called "Firefox". At 8 paired browsers the phone asks the user to remove one first.
+- The browser's name can be edited while pairing, because two laptops would otherwise both be called "Firefox". The phone's name comes from its system settings, and the extension can rename it. At 8 paired browsers the phone asks the user to remove one first.
 
 **Why not compare six digits?**
 
@@ -195,7 +195,8 @@ The version is part of the path and every label. A hybrid P-256 + ML-KEM-768 sui
 | `CompanionHttpServer` | ✅ | Minimal HTTP/1.1 on `ServerSocket`, limits, CORS, origin and host checks |
 | `CompanionPairings` | ✅ | Stored pairings, encrypted through the existing `StoreCipher` |
 | `CompanionPreview` | ✅ | Title, issuer and type for the confirmation screen, nothing else |
-| `CompanionReceiver` | ❌ | App-scoped lifecycle, address selection, timeout, bridge to the import queue |
+| `CompanionNetworks` | ✅ | Finds and ranks local addresses |
+| `CompanionReceiver` | ✅ | App-scoped lifecycle, address selection, timeouts, the waiting pass |
 | `CompanionSheet` | ❌ | Receive, pairing and confirmation UI, following `SetupSheet` and `ForwardingSheet` |
 
 The Android-free classes must be added to the `javac` list in `test.sh`.
@@ -208,7 +209,7 @@ The Android-free classes must be added to the `javac` list in `test.sh`.
 - **Receiving a pass:** stop listening at once, let the open response finish (up to 2 seconds, even after `onStop`), and switch the sheet to the confirmation screen. The import starts only after the tap, so it cannot cut off the response.
 - **Waiting pass:** held in memory by `CompanionReceiver`, so it survives rotation and a short app switch. It is dropped on **Decline**, when the sheet is dismissed, or after 5 minutes. Only one pass waits at a time.
 - After **Import** the sheet closes first, so it does not overlap `ForwardingSheet` or a confirmation dialog.
-- The screen stays on while the sheet is visible. The sheet follows the screen privacy setting.
+- The screen stays on while the phone listens. The sheet follows the screen privacy setting.
 - Entry points: an overflow menu item and a launcher shortcut. The shortcut skips the first-launch `SetupSheet`, works in `onCreate` and `onNewIntent`, and is cleared from the intent so rotation does not reopen the sheet.
 - Paired browsers are listed in the sheet with **Remove**.
 
@@ -232,14 +233,14 @@ Shows exactly this, and nothing else about the pass:
 ### 5.4 Network rules
 
 - Addresses come from `NetworkInterface`. `ConnectivityManager` would need `ACCESS_NETWORK_STATE`.
-- Bind to one private IPv4 address, never `0.0.0.0`. `NetworkInterface` cannot tell mobile from Wi-Fi, and carriers also use `10.x` addresses. So prefer known LAN and hotspot names (`wlan`, `swlan`, `ap`, `softap`, `eth`, `rndis`, `usb`) and never use loopback, point-to-point, mobile (`rmnet`, `ccmni`, `wwan`, `clat`) or VPN (`tun`, `tap`, `ppp`, `wg`) interfaces. If several remain, or none has a known name, the user picks.
+- Bind to one private IPv4 address, never `0.0.0.0`. `NetworkInterface` cannot tell mobile from Wi-Fi, and carriers also use `10.x` addresses. So prefer known LAN and hotspot names (`wlan`, `swlan`, `ap`, `softap`, `eth`, `rndis`, `usb`) and never use loopback, point-to-point, mobile (`rmnet`, `ccmni`, `wwan`, `clat`) or VPN (`tun`, `tap`, `ppp`, `wg`) interfaces. The best one is used at once. If several remain, the sheet offers the others. It checks every 2 seconds whether the address still exists.
 - Preferred port 47837 with `setReuseAddress(true)`, so the saved address also works right after a previous transfer. If it is taken, use a free port and show it.
 - Accept only peers from `10/8`, `172.16/12` and `192.168/16`. Accept `127.0.0.1` only when bound to loopback, for tests and phase 5.
 - `network_security_config.xml` stays as it is. It governs outgoing cleartext, not a server socket.
 
 ### 5.5 HTTP limits
 
-Only `POST` and `OPTIONS` on the fixed paths. Headers up to 8 KiB, `Content-Length` required, no `Transfer-Encoding`, `Connection: close`. Small bodies up to 512 bytes. A transfer body is read only after claiming a live `sid`, and **only one at a time**. Others get `503`. Four parallel 16 MiB uploads could otherwise exhaust the heap. The buffer is built from chunks as data arrives, not from the declared length and not by doubling. At most 4 workers and 8 open connections, a 10-second idle timeout and a 60-second total limit per request.
+Only `POST` and `OPTIONS` on the fixed paths. Headers up to 8 KiB, `Content-Length` required, no `Transfer-Encoding`, `Connection: close`. Small bodies up to 512 bytes. A transfer body is read only after claiming a live `sid`, and **only one at a time**. Others get `503`. Four parallel 16 MiB uploads could otherwise exhaust the heap. The declared length is checked before the buffer is allocated, and only a paired browser gets that far. At most 8 open connections, 4 per device, a 10-second idle timeout, 10 seconds for a small request and 120 seconds for a transfer.
 
 ### 5.6 Import bridge
 
@@ -247,7 +248,7 @@ Only `POST` and `OPTIONS` on the fixed paths. Headers up to 8 KiB, `Content-Leng
 - **New `enqueueIfIdle`.** The queue deliberately holds stream descriptors and never whole archives. Sixteen queued 16 MiB archives would exhaust the heap. A companion import therefore starts only when nothing is running, queued, awaiting confirmation or awaiting Tutu handoff, checked under `importLock`. Otherwise **Import** says that another import is running and the pass keeps waiting.
 - **Old errors:** an error banner also counts as not idle and would block every import. Opening the receive sheet dismisses it.
 - **No phone-side retry for archives.** The bytes are dropped after a failure, because the browser tab still has them.
-- New factories `fromCompanionText` and `fromMemoryArchive` set `externalIntent = false` and no manual text. The existing `fromText` sets `externalIntent = true`, which closes `MainActivity` after a pass-through handoff. `fromManualText` can clear the input field.
+- The new factory `fromCompanion` sets `externalIntent = false` and no manual text. The existing `fromText` sets `externalIntent = true`, which closes `MainActivity` after a pass-through handoff. `fromManualText` can clear the input field.
 
 ### 5.7 Storage
 
@@ -329,16 +330,17 @@ If the phone's address has changed, the user edits it in place. The PSK identifi
 |---|---|---|
 | Java unit | HKDF RFC 5869 vectors, invalid curve points, every state transition, replay, expiry, wrong PSK, truncated and oversized bodies, header limits, foreign origin and host | `PassCatcherTest`, `test.sh` |
 | JS unit | Same fixed vectors, catch rules, pairing storage | `node --test` |
-| **Interop** | The real `protocol.js` against the real `CompanionHttpServer` on loopback: pair, send, retry, reject | New `test-companion.sh` |
+| **Interop** | The real `protocol.js` against the real `CompanionHttpServer` on loopback: pair, send, retry, reject | `test-companion.sh` |
 | Man in the middle | A test proxy that swaps keys, alters bytes, replays messages or uses a wrong code must fail. A used or expired code must fail | Same script |
 | Confirmation screen | Passes whose only name is a barcode text, confirmation code, order number or primary field show just the type. Nothing is saved or fetched before **Import** | `PassCatcherTest`, `PassCatcherTestRunner` |
 | Lost messages | Drop each response in turn. Neither side may be left with a pairing that blocks sending, and nothing is imported twice | Same script |
 | Fake issuer | Local site with login cookie, `SameSite=Strict`, redirect to another host, single-use link and an HTML login page | Browser tests |
 | Browser | Pair and send with the packed extension in Chromium and Firefox | Local script, optional in CI |
 | Instrumentation | Pairing storage with an isolated key alias, sheet lifecycle, rotation, `enqueueIfIdle`, import and Tutu paths, import, decline and timeout of a waiting pass | `PassCatcherTestRunner` |
+| **App end to end** | `protocol.js` against the installed app, driven through its real UI: pair, send, rotate, import, decline, background, restart, remove | `test-companion.sh --emulator` |
 | Physical phone | Wi-Fi, hotspot, VPN lockdown, screen off, network toggle, GrapheneOS | Manual checklist |
 
-**Emulator first.** Almost everything above runs on the emulator. `adb emu redir add tcp:47837:47837` forwards a port on the computer to the emulator's network address. This was checked on the API 36 image: 16 MiB arrived intact on `eth0` (`10.0.2.15`). `wlan0` was not reachable this way, so tests bind to `eth0`. The browser then connects to `127.0.0.1`, so the dev build must let tests set the expected `Host`.
+**Emulator first.** Almost everything above runs on the emulator. `adb emu redir add tcp:47837:47837` forwards a port on the computer to the emulator's network address. This was checked on the API 36 image: 16 MiB arrived intact on `eth0` (`10.0.2.15`). `wlan0` was not reachable this way, so tests bind to `eth0`. The browser then connects to `127.0.0.1`. The server accepts any IPv4 address as `Host`, which still blocks DNS rebinding, so no test switch is needed.
 
 The emulator cannot show how real Wi-Fi, a hotspot, an always-on VPN or GrapheneOS behave. That short checklist needs a physical phone once, before release.
 

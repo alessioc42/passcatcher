@@ -25,6 +25,14 @@ Run from the repository root:
 # Build dev + androidTest APKs and run instrumentation on attached ADB device/emulator
 ./test-android.sh --require-device
 
+# Browser companion: extension unit tests, protocol.js against the Java receiver, attacks (needs Node, no browser)
+./test-companion.sh
+# The same protocol.js against the installed dev app on an emulator (build and install the dev APK first)
+./test-companion.sh --emulator
+
+# Build the extension: build/extension/{chromium,firefox}/ and reproducible ZIPs in dist/extension/
+python3 scripts/build_extension.py
+
 # Reproducible clean-build check (two release builds with umask 022 vs 077)
 ./scripts/verify_reproducible.sh
 
@@ -92,6 +100,13 @@ All app code lives in `src/main/java/dev/alessioc42/passcatcher/`:
   - `PassExportProvider.java`: non-exported, read-only `ContentProvider` streaming staged packages from memory over an OS pipe (128-bit random tokens, 5-min TTL, LRU cap 6, supports `OpenableColumns.DISPLAY_NAME`/`SIZE`).
   - `TutuCompanion.java`: certificate-pinned detector for `is.tutu.app` (`fcfcb7b1…`) and legacy `is.walt.app` (`6c8d5053…`), explicit-package `ACTION_VIEW` launcher (0 clicks for single passes), and share-sheet fallback.
 
+- **Browser Companion (`docs/companion-protocol.md`, `extension/`):**
+  - `CompanionCrypto.java`, `CompanionProtocol.java`, `CompanionHttpServer.java`: PCC1 key schedule, session rules and the minimal HTTP server. `extension/lib/protocol.js` is the other half. Change both together with the specification and `src/test/resources/companion/vectors.json`.
+  - `CompanionPairings.java`: paired browsers, encrypted under the Keystore alias `passcatcher_companion_v1`.
+  - `CompanionReceiver.java`: app-scoped lifecycle. Decides when the phone listens and holds the one waiting pass.
+  - `CompanionPreview.java`, `CompanionNetworks.java`: what the confirmation may show, and which local address to use.
+  - `CompanionSheet.java`: receive, pairing and confirmation UI in `MainActivity`.
+
 ### Tests & Scripts
 - `src/test/java/dev/alessioc42/passcatcher/PassCatcherTest.java`: standalone host unit tests (no JUnit JAR). Note: `test.sh` compiles an explicit list of Java sources — **if you add a new pure-Java class used by tests, add it to `javac` in `test.sh`.**
 - `src/test/resources/fixtures/` + `SHA256SUMS` + `scripts/generate_fixtures.py`: deterministic fixture suite verified on every `test.sh` run. If you intentionally change generated fixtures, regenerate and update `SHA256SUMS`.
@@ -105,6 +120,8 @@ All app code lives in `src/main/java/dev/alessioc42/passcatcher/`:
 - **No unverified trust claims:** Apple PKCS#7 and Google JWS signatures are **not** verified in PassCatcher; keep the badge and polling warnings intact. Do not forge a `signature` file in `TutuPassPackager`.
 - **Tutu eligibility:** Never auto-forward rotating TOTP tickets (Tutu ADR 0006), thin ID-only Google JWTs, Samsung/Huawei encrypted links, or Apple `.order` files — even in Pass-through mode, they must fall back to `SAVED` locally.
 - **Privacy defaults:** `FLAG_SECURE` defaults ON for all activities and dialogs; URLs are redacted by default and re-redacted on `onPause()`; copied secrets/URLs set `EXTRA_IS_SENSITIVE`; `allowBackup="false"` and backup exclusions stay enabled.
+- **Companion receiver:** Never listen without a visible receive sheet, never import without the user's confirmation, and never show barcode, number or field values there (use `PassModel.safeTitle`, not `title`). Bind to one private address, never `0.0.0.0`.
+- **`targetSdk 37` conflict:** Android 17 puts local network access behind a runtime permission. Raising the target SDK breaks the receiver or the INTERNET-only rule, so it needs a decision first.
 - **Crash-safe storage:** In `PassStore`, always delete and verify the `.pending` batch journal *before* deleting `.committed`. Never write plaintext files to flash for Tutu handoff (`PassExportProvider` streams from memory).
 - **EN/DE string parity:** Keep `src/main/res/values/strings.xml` and `src/main/res/values-de/strings.xml` in exact key and format-specifier parity:
   ```bash
@@ -115,6 +132,6 @@ All app code lives in `src/main/java/dev/alessioc42/passcatcher/`:
 ## Known Pitfalls
 
 - **`test.sh` source list:** Adding a pure-Java file imported by `PassCatcherTest` or `PassImportService` requires updating the explicit `javac` list in `test.sh`.
-- **Headless emulator GPU:** On this Linux host, Android 15 SwiftShader can crash; `AOSP_-_API_36_-_Android_16` with `-gpu host -no-window` boots cleanly and runs the full 9/9 suite.
+- **Headless emulator GPU:** On this Linux host, Android 15 SwiftShader can crash; `AOSP_-_API_36_-_Android_16` with `-gpu host -no-window` boots cleanly and runs the full 10/10 suite.
 - **`file://` vs `content://`:** PassCatcher has no storage permission, so Android scoped storage blocks raw `file:///sdcard/...` intents in tests — use `content://` URIs when testing local file imports.
 - **Reproducibility:** `build.sh` pins `LC_ALL=C`, `TZ=UTC`, `SOURCE_DATE_EPOCH=1766400000`, and normalized ZIP timestamps. Avoid introducing timestamps, absolute paths, or nondeterministic iteration orders into generated artifacts.

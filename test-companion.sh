@@ -3,7 +3,13 @@ set -euo pipefail
 
 # Browser companion tests that need Node but neither a browser nor Android:
 # extension unit tests, and the shipped protocol.js against the shipped Java receiver.
+# With --emulator it instead drives the installed development app on a running Android emulator.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ "${1:-}" = "--emulator" ]; then
+  export ADB="${ADB:-${ANDROID_HOME:-$HOME/Android/Sdk}/platform-tools/adb}"
+  exec node --test "$ROOT/src/test/companion/android.e2e.mjs"
+fi
+[ $# -eq 0 ] || { echo "Usage: $0 [--emulator]" >&2; exit 2; }
 for cmd in java javac node python3; do
   command -v "$cmd" >/dev/null 2>&1 || { echo "ERROR: required command '$cmd' not found on PATH" >&2; exit 1; }
 done

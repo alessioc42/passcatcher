@@ -9,7 +9,7 @@
 </p>
 
 - **Minimal:** Pure Java + Android SDK, zero runtime dependencies, Android 12 or later (`minSdk 31`, `targetSdk 36`).
-- **Private:** `INTERNET`-only permission (revocable for offline use), AES-256-GCM storage, `FLAG_SECURE` on by default, no backups, no cleartext HTTP, redacted URLs, EN/DE UI.
+- **Private:** `INTERNET`-only permission (revocable for offline use), AES-256-GCM storage, `FLAG_SECURE` on by default, no backups, no outgoing cleartext HTTP, redacted URLs, EN/DE UI.
 - **Tutu companion:** Forwards `.pkpass`, `.pkpasses`, `.espass`, and static Google Wallet JWTs directly into verified Tutu (`is.tutu.app`) with **zero clicks in PassCatcher**.
 
 <p align="center">
@@ -83,6 +83,19 @@ Opening Tutu does not confirm that Tutu finished importing the pass.
 
 Auto-forward pins Tutu's official signing certificate (`is.tutu.app`, legacy `is.walt.app`) and streams staged bytes from memory over a non-exported `ContentProvider`.
 
+## Browser Companion (unreleased)
+
+A browser extension on your computer catches a wallet pass and sends it to PassCatcher over your local network. There is no cloud service and no helper program. It is part of the development branch and not in a release yet.
+
+1. In PassCatcher, open **⋮ → Receive from browser**. The app shows its address and a one-time code.
+2. In the extension, choose **Pair a phone** and enter both. You do this once per browser.
+3. Download a pass on the computer. The extension opens its send page. Choose **Send**.
+4. PassCatcher shows the title and issuer. The pass is saved only after you tap **Import**.
+
+PassCatcher listens only while that screen is open, for at most 5 minutes. Both devices must be on the same Wi-Fi or hotspot. Guest networks and always-on VPNs often block the connection. See [the protocol](docs/companion-protocol.md) and [the limits](CAPABILITIES.md#6-browser-companion-unreleased).
+
+To try it, run `./build.sh` and `python3 scripts/build_extension.py`. Then load `build/extension/chromium` under `chrome://extensions` (**Load unpacked**) or `build/extension/firefox/manifest.json` under `about:debugging` (**Load Temporary Add-on**).
+
 ## Android / GrapheneOS Setup
 
 Google Play Services holds verified ownership of `pay.google.com` / `pay.sandbox.google.com`, and Android only lets you toggle **Open supported links** all-or-nothing per app.
@@ -109,7 +122,9 @@ Requires JDK 11+, Android SDK (`android-36`, build-tools `36.1.0`), and Python 3
 ```bash
 ./test.sh                        # Registry and host tests + QR/Code 128 verification
 ./build.sh                       # Dev APK (dev.alessioc42.passcatcher.dev, isolated dev key)
-./test-android.sh --require-device  # Android instrumentation tests (9/9)
+./test-android.sh --require-device  # Android instrumentation tests (10/10)
+./test-companion.sh              # Browser companion: protocol, attacks and extension (needs Node)
+./test-companion.sh --emulator   # Companion against the installed dev app on an emulator
 ./scripts/verify_reproducible.sh # Clean-build SHA-256 reproducibility check
 ./scripts/release.sh             # Full release gate (requires external release keystore)
 ```
