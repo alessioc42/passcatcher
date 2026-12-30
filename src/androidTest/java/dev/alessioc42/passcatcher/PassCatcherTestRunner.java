@@ -19,6 +19,7 @@ import dev.alessioc42.passcatcher.Code128View;
 import dev.alessioc42.passcatcher.JwtPassParser;
 import dev.alessioc42.passcatcher.MainActivity;
 import dev.alessioc42.passcatcher.PassCatcherApp;
+import dev.alessioc42.passcatcher.PassImportService;
 import dev.alessioc42.passcatcher.PassDetailActivity;
 import dev.alessioc42.passcatcher.PassModel;
 import dev.alessioc42.passcatcher.PassStore;
