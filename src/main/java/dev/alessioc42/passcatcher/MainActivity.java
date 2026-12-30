@@ -85,15 +85,22 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
         if (companion.state().phase == CompanionReceiver.Phase.PASS) companion.pause();
         else companion.close();
         if (companionSheet != null) companionSheet.detach();
+        companion.hideSheet(); // Another window may show it, in split screen.
     }
 
     /** Shows the receive sheet again if it is still open, but not on top of another import. */
     private void restoreCompanion() {
+        restoreCompanion(false);
+    }
+
+    /** @param comingToFront takes the sheet over from another window. In split screen, both are visible. */
+    private void restoreCompanion(boolean comingToFront) {
         CompanionReceiver companion = app.getCompanion();
         if (!companion.isOpen()) return;
         boolean showing = companionSheet != null && companionSheet.isShowing();
+        if (!showing && !comingToFront && companion.hasListener()) return;
         if (!showing && (!app.isImportIdle() || (forwardingSheet != null && forwardingSheet.isShowing()))) {
-            companion.pause(); // Never listen without a visible sheet.
+            if (!companion.hasListener()) companion.pause(); // Never listen without a visible sheet.
             return;
         }
         if (!showing) showCompanionSheet();
@@ -105,7 +112,7 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
         if (forwardingSheet != null) forwardingSheet.dismiss();
         if (setupSheet != null) setupSheet.dismiss();
         if (companionSheet != null) companionSheet.detach();
-        if (isFinishing() && !app.getCompanion().hasListener()) app.getCompanion().close();
+        if (isFinishing() && companionSheet != null && companionSheet.wasLastShown()) app.getCompanion().close();
         super.onDestroy();
     }
 
@@ -147,7 +154,7 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
     @Override
     protected void onStart() {
         super.onStart();
-        restoreCompanion();
+        restoreCompanion(true);
     }
 
     private void showCompanionSheet() {
@@ -179,6 +186,13 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
             reloadSummariesAsync(false);
         }
         maybeShowSetupSheet();
+    }
+
+    /** In split screen both windows are resumed. Questions and results belong where the user is. */
+    @Override
+    public void onTopResumedActivityChanged(boolean isTopResumedActivity) {
+        super.onTopResumedActivityChanged(isTopResumedActivity);
+        if (isTopResumedActivity && !app.isImportListener(this)) app.attachImportListener(this);
     }
 
     private void maybeShowSetupSheet() {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
-import { PACKAGE, PHONE, adb, newCode, openReceiver, prepare, see, shell, tap } from './adb.mjs';
+import { PACKAGE, PHONE, adb, appWindows, newCode, openReceiver, prepare, see, shell, tap } from './adb.mjs';
 import * as pcc from '../../../extension/lib/protocol.js';
 
 const realFetch = globalThis.fetch;
@@ -121,6 +121,79 @@ test('two windows of the app: the visible one is in charge', async () => {
   await see(/^Import this pass\?$/);
   await tap(/^Decline$/);
   await see(/^Waiting for a pass/);
+});
+
+test('a second window that fails and closes leaves the waiting pass alone', async () => {
+  assert.equal(await sendFile('sample_event_ticket.pkpass'), 'received');
+  await see(/^Import this pass\?$/);
+  await shell('input keyevent KEYCODE_HOME; sleep 1');
+  await shell(`am start -W -f 0x18000000 -a android.intent.action.VIEW -n ${PACKAGE}/dev.alessioc42.passcatcher.MainActivity -d 'https://unknown-host.example/pass'`);
+  await tap(/^Fetch$/i);
+  await see(/^Dismiss$/i);
+  await shell('input keyevent KEYCODE_BACK; sleep 2');
+  assert.doesNotMatch(await shell('dumpsys activity activities | grep -m1 topResumedActivity'), /passcatcher/, 'second window closed');
+  await shell(`am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n ${PACKAGE}/dev.alessioc42.passcatcher.MainActivity`);
+  await tap(/^Dismiss$/i);
+  await see(/^Import this pass\?$/);
+  await tap(/^Decline$/);
+  await see(/^Waiting for a pass/);
+});
+
+test('split screen: the sheet in one window and an import in the other', { timeout: 100_000 }, async () => {
+  const main = `${PACKAGE}/dev.alessioc42.passcatcher.MainActivity`;
+  /** Waits for `pattern` in the top (0), bottom (1) or any (null) window. Each has only its dialog, if one is open. */
+  const seeIn = async (half, pattern, absent) => {
+    let windows;
+    for (const end = Date.now() + 15000; Date.now() < end;) {
+      windows = await appWindows();
+      const found = windows.findIndex((w, i) => (half ?? i) === i && w.some((n) => pattern.test(n.text) || pattern.test(n.label)));
+      const node = windows[found]?.find((n) => pattern.test(n.text) || pattern.test(n.label));
+      if (node && !(absent && windows.flat().some((n) => absent.test(n.text)))) return { ...node, half: found };
+    }
+    throw new Error(`${pattern} did not appear in window ${half}. On screen: ${
+      JSON.stringify(windows.map((w) => w.map((n) => n.text || n.label).filter(Boolean)))}`);
+  };
+  const tapIn = async (half, pattern) => {
+    const node = await seeIn(half, pattern);
+    await new Promise((r) => setTimeout(r, 500));
+    await shell(`input tap ${node.x} ${node.y}`);
+  };
+  const question = /^Import this pass\?$/;
+
+  await shell(`am force-stop ${PACKAGE}; am start -W -n ${main}; input keyevent KEYCODE_HOME; sleep 1; am start -W -f 0x18000000 -a android.intent.action.MAIN -n ${main}`);
+  const task = (await shell('dumpsys activity activities | grep "Hist .*MainActivity"')).match(/ t(\d+)}\s*$/)[1];
+  await shell(`wm shell splitscreen moveToSideStage ${task} 1; sleep 2`);
+  try {
+    await tapIn(1, /^More options$/);
+    await tapIn(1, /^Receive from browser$/);
+    await seeIn(1, /^10\.0\.2\.\d+/); // Not in the other window.
+    if (!(await appWindows())[1].some((n) => n.text === '10.0.2.15')) await tapIn(1, /^Not connecting\? Try 10\.0\.2\.15$/);
+    await seeIn(1, /^10\.0\.2\.15$/);
+
+    // An import in the other window does not stop the receiver under the visible sheet.
+    await tapIn(0, /^Paste a wallet link$/);
+    await shell("input text 'https://unknown-host.example/pass'; sleep 1; input keyevent KEYCODE_BACK; sleep 1");
+    await tapIn(0, /^Import$/);
+    await seeIn(0, /unknown-host\.example/);
+    await seeIn(1, /^Waiting for a pass/);
+    assert.equal(await sendFile('sample_event_ticket.pkpass'), 'received');
+    await seeIn(1, question);
+    await tapIn(0, /^Cancel$/i);
+    await seeIn(0, /^Saved passes$/);
+    await seeIn(1, question);
+
+    // A link from another app hides the waiting pass, in whichever window it is, until its question is settled.
+    await shell(`am start -W -f 0x10000000 -a android.intent.action.VIEW -n ${main} -d 'https://other-host.example/pass'`);
+    const { half } = await seeIn(null, /other-host\.example/, question);
+    await tapIn(half, /^Cancel$/i);
+    await tapIn(half, /^Decline$/);
+    await seeIn(half, /^Waiting for a pass/);
+    assert.equal(await sendFile('generic_github.pkpass'), 'received');
+    await seeIn(half, question);
+  } finally {
+    await shell(`wm shell splitscreen exitSplitScreen ${task}; am force-stop ${PACKAGE}`);
+  }
+  await openReceiver();
 });
 
 test('does not listen in the background', async () => {

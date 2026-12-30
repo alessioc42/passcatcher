@@ -33,6 +33,7 @@ final class CompanionSheet {
     private final Runnable listener = this::render;
     private Dialog dialog;
     private LinearLayout content;
+    private long window;
     private boolean confirming;
     private long confirmSince;
 
@@ -45,12 +46,17 @@ final class CompanionSheet {
     void show() {
         if (dialog == null) createDialog();
         else UiKit.applyScreenPrivacy(dialog, app.isScreenPrivacyEnabled());
-        receiver.setListener(listener);
+        window = receiver.setListener(listener);
         render();
     }
 
     boolean isShowing() {
         return dialog != null && receiver.isListener(listener);
+    }
+
+    /** Whether this was the last sheet on screen. A waiting pass then belongs to this activity. */
+    boolean wasLastShown() {
+        return receiver.wasLastShownBy(window);
     }
 
     /**

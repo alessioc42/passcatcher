@@ -93,6 +93,7 @@ final class CompanionReceiver implements CompanionProtocol.Host {
 
     // Guarded by this
     private Runnable listener;
+    private long lastWindow;
     private boolean open;
     private boolean visible;
     private boolean loaded;
@@ -137,12 +138,28 @@ final class CompanionReceiver implements CompanionProtocol.Host {
     /**
      * The listener is called on the main thread whenever {@link #state()} may have changed. There is
      * one at a time: the app can have a window in two tasks. A replaced listener is called once more.
+     * Returns a number for {@link #wasLastShownBy}, which holds no reference to the window.
      */
-    synchronized void setListener(Runnable next) {
+    synchronized long setListener(Runnable next) {
+        replaceListener(next);
+        return ++lastWindow;
+    }
+
+    /** Takes the sheet off the screen, in whichever window it is. */
+    synchronized void hideSheet() {
+        replaceListener(null);
+    }
+
+    private void replaceListener(Runnable next) {
         Runnable replaced = listener;
         listener = next;
         published = null;
         if (replaced != null && replaced != next) main.schedule(replaced, 0);
+    }
+
+    /** Whether no other window has shown the sheet since. Also true while it is hidden. */
+    synchronized boolean wasLastShownBy(long window) {
+        return lastWindow == window;
     }
 
     synchronized boolean isListener(Runnable candidate) {

@@ -336,6 +336,12 @@ public final class PassCatcherApp extends Application {
         listener.onImportStateChanged(snapshot);
     }
 
+    boolean isImportListener(ImportListener candidate) {
+        synchronized (importLock) {
+            return activeListener == candidate;
+        }
+    }
+
     public void detachImportListener(ImportListener listener) {
         synchronized (importLock) {
             if (activeListener == listener) {

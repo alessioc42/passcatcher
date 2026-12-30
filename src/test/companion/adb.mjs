@@ -24,8 +24,18 @@ export async function prepare() {
     + 'for s in window_animation_scale transition_animation_scale animator_duration_scale; do settings put global $s 0; done');
 }
 
-export async function screen() {
-  const xml = await adb('exec-out', 'uiautomator dump /dev/tty 2>/dev/null');
+export const screen = async () => nodes(await adb('exec-out', 'uiautomator dump /dev/tty 2>/dev/null'));
+
+/** The nodes of every app window from top to bottom, for split screen. Needs Android 14. */
+export async function appWindows() {
+  const file = '/sdcard/passcatcher-e2e.xml';
+  const xml = await adb('exec-out', `uiautomator dump --windows ${file} >/dev/null; cat ${file}; rm ${file}`);
+  return xml.split('<window ').filter((part) => part.includes('type="TYPE_APPLICATION"'))
+    .map((part) => ({ top: +/bounds="\[\d+,(\d+)\]/.exec(part)[1], nodes: nodes(part) }))
+    .sort((a, b) => a.top - b.top).map((window) => window.nodes);
+}
+
+function nodes(xml) {
   return [...xml.matchAll(/<node [^>]*?text="([^"]*)"[^>]*?class="([^"]*)"[^>]*?content-desc="([^"]*)"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)]
     .map(([, text, type, label, x1, y1, x2, y2]) => ({
       text: unescape(text), type, label: unescape(label), x: (+x1 + +x2) >> 1, y: (+y1 + +y2) >> 1 }));
