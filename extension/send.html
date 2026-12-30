@@ -1,0 +1,59 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title data-i18n="sendPageTitle"></title>
+  <link rel="icon" href="icons/icon-32.png">
+  <link rel="stylesheet" href="send.css">
+  <script type="module" src="send.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <img src="icons/icon-48.png" alt="" width="40" height="40">
+      <h1 data-i18n="sendHeading"></h1>
+    </header>
+
+    <form id="form" class="card" novalidate>
+      <div id="item" class="item" hidden>
+        <p id="item-name" class="item-name"></p>
+        <p id="item-detail" class="muted"></p>
+      </div>
+
+      <div id="source" class="drop" hidden>
+        <label for="file" data-i18n="fileLabel"></label>
+        <input id="file" type="file">
+        <p class="muted" data-i18n="dropHint"></p>
+      </div>
+
+      <div id="link-row" class="field" hidden>
+        <label for="link" data-i18n="linkLabel"></label>
+        <input id="link" type="text" autocomplete="off" spellcheck="false">
+      </div>
+
+      <fieldset id="phones" hidden>
+        <legend data-i18n="phonesLegend"></legend>
+      </fieldset>
+
+      <div id="address-row" class="field" hidden>
+        <label for="address" id="address-label"></label>
+        <input id="address" type="text" inputmode="url" autocomplete="off" spellcheck="false">
+        <p id="address-error" class="field-error" role="alert" hidden data-i18n="errorAddress"></p>
+      </div>
+
+      <p id="status" role="status" aria-live="polite" data-state="idle" data-reason=""></p>
+
+      <div class="actions">
+        <button id="send" type="submit" class="primary" data-i18n="send" disabled></button>
+        <button id="retry" type="button" class="primary" data-i18n="retry" hidden></button>
+        <button id="again" type="button" data-i18n="sendAgain" hidden></button>
+        <button id="cancel" type="button" data-i18n="cancel" hidden></button>
+      </div>
+    </form>
+
+    <p class="below"><a id="pair-link" href="pair.html" target="_blank" hidden></a></p>
+  </main>
+</body>
+</html>

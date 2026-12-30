@@ -1,0 +1,248 @@
+{
+  "languageTag": {
+    "message": "en"
+  },
+  "extDescription": {
+    "message": "Send wallet passes to PassCatcher on your phone, directly over your local network."
+  },
+  "actionTitle": {
+    "message": "Send a pass to PassCatcher"
+  },
+  "menuSendLink": {
+    "message": "Send link to PassCatcher"
+  },
+  "sendPageTitle": {
+    "message": "Send to PassCatcher"
+  },
+  "sendHeading": {
+    "message": "Send to PassCatcher"
+  },
+  "fileLabel": {
+    "message": "Pass file"
+  },
+  "dropHint": {
+    "message": "Choose a file or drop it anywhere on this page."
+  },
+  "linkLabel": {
+    "message": "Link"
+  },
+  "phonesLegend": {
+    "message": "Phone"
+  },
+  "addressOf": {
+    "message": "Address of $phone$",
+    "placeholders": {
+      "phone": {
+        "content": "$1"
+      }
+    }
+  },
+  "unnamedPass": {
+    "message": "Pass file"
+  },
+  "fromSite": {
+    "message": "From $site$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "send": {
+    "message": "Send"
+  },
+  "retry": {
+    "message": "Retry"
+  },
+  "sendAgain": {
+    "message": "Send again"
+  },
+  "cancel": {
+    "message": "Cancel"
+  },
+  "pairPhone": {
+    "message": "Pair a phone"
+  },
+  "managePhones": {
+    "message": "Pair or manage phones"
+  },
+  "statusNoPhone": {
+    "message": "No phone paired yet. Pair one to send."
+  },
+  "statusChoose": {
+    "message": "Choose a pass file or paste a link."
+  },
+  "statusReady": {
+    "message": "Ready to send."
+  },
+  "statusReadyFetch": {
+    "message": "Ready to send. Your browser may ask for access to the site to download the pass."
+  },
+  "statusFetching": {
+    "message": "Downloading the pass …"
+  },
+  "statusSending": {
+    "message": "Sending to $phone$ …",
+    "placeholders": {
+      "phone": {
+        "content": "$1"
+      }
+    }
+  },
+  "statusWaiting": {
+    "message": "Waiting for phone. Open Receive from browser in PassCatcher."
+  },
+  "statusWaitingBusy": {
+    "message": "The phone is still busy with something else."
+  },
+  "statusSent": {
+    "message": "Sent. Confirm on your phone."
+  },
+  "statusCancelled": {
+    "message": "Sending stopped."
+  },
+  "statusExpired": {
+    "message": "Cleared after 15 minutes. Choose the pass again."
+  },
+  "pickDownloaded": {
+    "message": "Choose the downloaded file. It is usually in your Downloads folder."
+  },
+  "pickLink": {
+    "message": "This link cannot be downloaded here. Download the file in your browser, then choose it."
+  },
+  "pickDenied": {
+    "message": "Without access to the site the pass cannot be downloaded. Choose the downloaded file instead."
+  },
+  "pickFetchFailed": {
+    "message": "The pass could not be downloaded. Common causes are a sign-in page, a link that works only once or a redirect to another site. Choose the downloaded file."
+  },
+  "pickNotPassFetched": {
+    "message": "The site did not return a pass file. This is often a sign-in page or a used link. Choose the downloaded file."
+  },
+  "pickNotPass": {
+    "message": "This file is not a pass. Choose another one."
+  },
+  "pickUnreadable": {
+    "message": "This file could not be read. Choose it again."
+  },
+  "pickTooLarge": {
+    "message": "This file is larger than 16 MB. Choose another one."
+  },
+  "errorAddress": {
+    "message": "Enter the address shown on the phone, for example 192.168.1.20."
+  },
+  "errorUnrecognized": {
+    "message": "The phone did not recognise this browser. If this keeps happening, pair again."
+  },
+  "errorProtocol": {
+    "message": "Unexpected answer. Check the address and update the app and the extension."
+  },
+  "errorTooLarge": {
+    "message": "This is too large to send. Choose something else."
+  },
+  "errorUnsupported": {
+    "message": "The phone cannot open this. Choose something else."
+  },
+  "errorStorage": {
+    "message": "The list of paired phones is not available. Private windows can block it."
+  },
+  "pairPageTitle": {
+    "message": "Pair a phone – PassCatcher"
+  },
+  "pairHeading": {
+    "message": "Pair a phone"
+  },
+  "pairWhere": {
+    "message": "On your phone: PassCatcher > menu > Receive from browser > Pair a browser."
+  },
+  "pairAddressLabel": {
+    "message": "Phone address"
+  },
+  "codeLabel": {
+    "message": "Code (16 characters)"
+  },
+  "browserNameLabel": {
+    "message": "Name of this browser"
+  },
+  "defaultBrowserName": {
+    "message": "$browser$ on $system$",
+    "placeholders": {
+      "browser": {
+        "content": "$1"
+      },
+      "system": {
+        "content": "$2"
+      }
+    }
+  },
+  "pairButton": {
+    "message": "Pair"
+  },
+  "pairWorking": {
+    "message": "Pairing …"
+  },
+  "pairDone": {
+    "message": "Paired with $phone$. You can close this tab.",
+    "placeholders": {
+      "phone": {
+        "content": "$1"
+      }
+    }
+  },
+  "defaultPhoneName": {
+    "message": "Phone"
+  },
+  "errorCode": {
+    "message": "The code has 16 letters and digits. Check it on your phone."
+  },
+  "errorName": {
+    "message": "Enter a name for this browser."
+  },
+  "pairUnreachable": {
+    "message": "No answer. Are phone and computer on the same Wi-Fi, and is the pairing screen open? Guest networks and VPNs can block the connection."
+  },
+  "pairUnrecognized": {
+    "message": "The phone did not accept the code. It is wrong, already used or expired."
+  },
+  "pairBusy": {
+    "message": "The phone is busy. Try again in a moment."
+  },
+  "pairFull": {
+    "message": "The phone already has 8 paired browsers. Remove one in PassCatcher, then try again."
+  },
+  "pairProtocol": {
+    "message": "Unexpected answer. Check the address, get a new code and update the app and the extension."
+  },
+  "pairedHeading": {
+    "message": "Paired phones"
+  },
+  "pairedNone": {
+    "message": "No phone paired yet."
+  },
+  "phoneNameLabel": {
+    "message": "Name"
+  },
+  "phoneDetails": {
+    "message": "$address$ · paired on $date$",
+    "placeholders": {
+      "address": {
+        "content": "$1"
+      },
+      "date": {
+        "content": "$2"
+      }
+    }
+  },
+  "phoneRenamed": {
+    "message": "Name saved."
+  },
+  "phoneRemoved": {
+    "message": "Phone removed. Remove this browser on the phone too."
+  },
+  "remove": {
+    "message": "Remove"
+  },
+  "removeConfirm": {
+    "message": "Click again to remove"
+  }
+}

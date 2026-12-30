@@ -1,0 +1,248 @@
+{
+  "languageTag": {
+    "message": "de"
+  },
+  "extDescription": {
+    "message": "Sende Wallet-Pässe direkt im lokalen Netzwerk an PassCatcher auf deinem Handy."
+  },
+  "actionTitle": {
+    "message": "Pass an PassCatcher senden"
+  },
+  "menuSendLink": {
+    "message": "Link an PassCatcher senden"
+  },
+  "sendPageTitle": {
+    "message": "An PassCatcher senden"
+  },
+  "sendHeading": {
+    "message": "An PassCatcher senden"
+  },
+  "fileLabel": {
+    "message": "Pass-Datei"
+  },
+  "dropHint": {
+    "message": "Wähle eine Datei aus oder ziehe sie auf diese Seite."
+  },
+  "linkLabel": {
+    "message": "Link"
+  },
+  "phonesLegend": {
+    "message": "Handy"
+  },
+  "addressOf": {
+    "message": "Adresse von $phone$",
+    "placeholders": {
+      "phone": {
+        "content": "$1"
+      }
+    }
+  },
+  "unnamedPass": {
+    "message": "Pass-Datei"
+  },
+  "fromSite": {
+    "message": "Von $site$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "send": {
+    "message": "Senden"
+  },
+  "retry": {
+    "message": "Erneut versuchen"
+  },
+  "sendAgain": {
+    "message": "Noch einmal senden"
+  },
+  "cancel": {
+    "message": "Abbrechen"
+  },
+  "pairPhone": {
+    "message": "Handy koppeln"
+  },
+  "managePhones": {
+    "message": "Handys koppeln oder verwalten"
+  },
+  "statusNoPhone": {
+    "message": "Noch kein Handy gekoppelt. Kopple eines, um zu senden."
+  },
+  "statusChoose": {
+    "message": "Wähle eine Pass-Datei oder füge einen Link ein."
+  },
+  "statusReady": {
+    "message": "Bereit zum Senden."
+  },
+  "statusReadyFetch": {
+    "message": "Bereit zum Senden. Dein Browser fragt eventuell nach Zugriff auf die Website, um den Pass zu laden."
+  },
+  "statusFetching": {
+    "message": "Pass wird heruntergeladen …"
+  },
+  "statusSending": {
+    "message": "Wird an $phone$ gesendet …",
+    "placeholders": {
+      "phone": {
+        "content": "$1"
+      }
+    }
+  },
+  "statusWaiting": {
+    "message": "Warte auf das Handy. Öffne in PassCatcher „Vom Browser empfangen“."
+  },
+  "statusWaitingBusy": {
+    "message": "Das Handy ist noch mit etwas anderem beschäftigt."
+  },
+  "statusSent": {
+    "message": "Gesendet. Bestätige auf deinem Handy."
+  },
+  "statusCancelled": {
+    "message": "Senden abgebrochen."
+  },
+  "statusExpired": {
+    "message": "Nach 15 Minuten gelöscht. Wähle den Pass erneut aus."
+  },
+  "pickDownloaded": {
+    "message": "Wähle die heruntergeladene Datei aus. Meist liegt sie im Download-Ordner."
+  },
+  "pickLink": {
+    "message": "Dieser Link kann hier nicht geladen werden. Lade die Datei im Browser herunter und wähle sie dann aus."
+  },
+  "pickDenied": {
+    "message": "Ohne Zugriff auf die Website kann der Pass nicht geladen werden. Wähle stattdessen die heruntergeladene Datei aus."
+  },
+  "pickFetchFailed": {
+    "message": "Der Pass konnte nicht geladen werden. Häufige Gründe sind eine Anmeldeseite, ein nur einmal gültiger Link oder eine Weiterleitung auf eine andere Website. Wähle die heruntergeladene Datei aus."
+  },
+  "pickNotPassFetched": {
+    "message": "Die Website hat keine Pass-Datei geliefert. Oft ist es eine Anmeldeseite oder ein verbrauchter Link. Wähle die heruntergeladene Datei aus."
+  },
+  "pickNotPass": {
+    "message": "Diese Datei ist kein Pass. Wähle eine andere aus."
+  },
+  "pickUnreadable": {
+    "message": "Diese Datei konnte nicht gelesen werden. Wähle sie erneut aus."
+  },
+  "pickTooLarge": {
+    "message": "Diese Datei ist größer als 16 MB. Wähle eine andere aus."
+  },
+  "errorAddress": {
+    "message": "Gib die Adresse ein, die auf dem Handy angezeigt wird, zum Beispiel 192.168.1.20."
+  },
+  "errorUnrecognized": {
+    "message": "Das Handy hat diesen Browser nicht erkannt. Kopple erneut, falls das wieder passiert."
+  },
+  "errorProtocol": {
+    "message": "Unerwartete Antwort. Prüfe die Adresse und aktualisiere App und Erweiterung."
+  },
+  "errorTooLarge": {
+    "message": "Das ist zu groß zum Senden. Wähle etwas anderes aus."
+  },
+  "errorUnsupported": {
+    "message": "Das Handy kann das nicht öffnen. Wähle etwas anderes aus."
+  },
+  "errorStorage": {
+    "message": "Die Liste der gekoppelten Handys ist nicht verfügbar. Private Fenster können sie blockieren."
+  },
+  "pairPageTitle": {
+    "message": "Handy koppeln – PassCatcher"
+  },
+  "pairHeading": {
+    "message": "Handy koppeln"
+  },
+  "pairWhere": {
+    "message": "Auf deinem Handy: PassCatcher > Menü > Vom Browser empfangen > Browser koppeln."
+  },
+  "pairAddressLabel": {
+    "message": "Adresse des Handys"
+  },
+  "codeLabel": {
+    "message": "Code (16 Zeichen)"
+  },
+  "browserNameLabel": {
+    "message": "Name dieses Browsers"
+  },
+  "defaultBrowserName": {
+    "message": "$browser$ unter $system$",
+    "placeholders": {
+      "browser": {
+        "content": "$1"
+      },
+      "system": {
+        "content": "$2"
+      }
+    }
+  },
+  "pairButton": {
+    "message": "Koppeln"
+  },
+  "pairWorking": {
+    "message": "Wird gekoppelt …"
+  },
+  "pairDone": {
+    "message": "Mit $phone$ gekoppelt. Du kannst diesen Tab schließen.",
+    "placeholders": {
+      "phone": {
+        "content": "$1"
+      }
+    }
+  },
+  "defaultPhoneName": {
+    "message": "Handy"
+  },
+  "errorCode": {
+    "message": "Der Code hat 16 Buchstaben und Ziffern. Prüfe ihn auf deinem Handy."
+  },
+  "errorName": {
+    "message": "Gib einen Namen für diesen Browser ein."
+  },
+  "pairUnreachable": {
+    "message": "Keine Antwort. Sind Handy und Computer im selben WLAN und ist der Kopplungsbildschirm geöffnet? Gastnetzwerke und VPNs können die Verbindung blockieren."
+  },
+  "pairUnrecognized": {
+    "message": "Das Handy hat den Code nicht angenommen. Er ist falsch, schon benutzt oder abgelaufen."
+  },
+  "pairBusy": {
+    "message": "Das Handy ist beschäftigt. Versuche es gleich noch einmal."
+  },
+  "pairFull": {
+    "message": "Auf dem Handy sind schon 8 Browser gekoppelt. Entferne einen in PassCatcher und versuche es erneut."
+  },
+  "pairProtocol": {
+    "message": "Unerwartete Antwort. Prüfe die Adresse, hole einen neuen Code und aktualisiere App und Erweiterung."
+  },
+  "pairedHeading": {
+    "message": "Gekoppelte Handys"
+  },
+  "pairedNone": {
+    "message": "Noch kein Handy gekoppelt."
+  },
+  "phoneNameLabel": {
+    "message": "Name"
+  },
+  "phoneDetails": {
+    "message": "$address$ · gekoppelt am $date$",
+    "placeholders": {
+      "address": {
+        "content": "$1"
+      },
+      "date": {
+        "content": "$2"
+      }
+    }
+  },
+  "phoneRenamed": {
+    "message": "Name gespeichert."
+  },
+  "phoneRemoved": {
+    "message": "Handy entfernt. Entferne diesen Browser auch auf dem Handy."
+  },
+  "remove": {
+    "message": "Entfernen"
+  },
+  "removeConfirm": {
+    "message": "Zum Entfernen erneut klicken"
+  }
+}
