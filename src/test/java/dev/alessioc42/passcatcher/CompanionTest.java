@@ -1,0 +1,563 @@
+package dev.alessioc42.passcatcher;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.InetAddress;
+import java.net.Socket;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.security.KeyPair;
+import java.security.interfaces.ECPublicKey;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+/** Host tests for the companion receiver. A Java re-implementation of the browser drives it. */
+final class CompanionTest {
+    private static int passed;
+
+    private CompanionTest() {}
+
+    static int run() throws Exception {
+        testHkdfVectors();
+        testSharedVectors();
+        testPointsAndCodes();
+        testCleaning();
+        testPairingAndTransfer();
+        testSessionRules();
+        testRetriesAndConsent();
+        testPairingsFile();
+        testHttp();
+        testHttpLimits();
+        return passed;
+    }
+
+    /** In-memory stand-in for the receiver. */
+    static final class FakeHost implements CompanionProtocol.Host {
+        final List<CompanionPairings.Pairing> pairings = new ArrayList<>();
+        final List<CompanionProtocol.Incoming> offered = new ArrayList<>();
+        byte[] boot;
+        boolean busy;
+
+        @Override public synchronized List<CompanionPairings.Pairing> pairings() { return new ArrayList<>(pairings); }
+        @Override public synchronized byte[] bootKey() { return boot; }
+        @Override public String phoneName() { return "Test phone"; }
+
+        @Override
+        public synchronized CompanionProtocol.PairResult completePairing(byte[] used, String name, byte[] key) {
+            if (boot == null || !Arrays.equals(boot, used)) return CompanionProtocol.PairResult.REJECTED;
+            if (pairings.size() >= CompanionPairings.MAX_PAIRINGS) return CompanionProtocol.PairResult.FULL;
+            boot = null;
+            pairings.add(new CompanionPairings.Pairing("id" + pairings.size(), name, key, 1L));
+            return CompanionProtocol.PairResult.PAIRED;
+        }
+
+        @Override
+        public synchronized boolean offer(CompanionProtocol.Incoming incoming) {
+            if (busy) return false;
+            offered.add(incoming);
+            return true;
+        }
+    }
+
+    /** The browser half of one session, written from the specification. */
+    static final class Browser {
+        final KeyPair pair;
+        final byte[] key;
+        final byte[] hello;
+        CompanionCrypto.SessionKeys keys;
+        byte[] sid;
+
+        Browser(byte[] key) throws Exception {
+            this.key = key;
+            pair = CompanionCrypto.newKeyPair();
+            byte[] point = CompanionCrypto.encodePoint((ECPublicKey) pair.getPublic());
+            byte[] nonce = CompanionCrypto.random(32);
+            hello = join(point, nonce, CompanionCrypto.helloTag(key, point, nonce));
+        }
+
+        void accept(byte[] response) throws Exception {
+            check(response.length == 145, "hello response length");
+            sid = Arrays.copyOfRange(response, 0, 16);
+            byte[] point = Arrays.copyOfRange(response, 16, 81);
+            keys = CompanionCrypto.deriveSession(key, CompanionCrypto.ecdh(pair, point), hello, sid, point,
+                    Arrays.copyOfRange(response, 81, 113));
+            check(Arrays.equals(keys.confirm, Arrays.copyOfRange(response, 113, 145)), "phone confirmation");
+        }
+
+        byte[] seal(String header, byte[] content) throws Exception {
+            byte[] h = header.getBytes(StandardCharsets.UTF_8);
+            return CompanionCrypto.seal(keys.browserToPhone, keys.transcript, join(CompanionCrypto.u32(h.length), h, content));
+        }
+
+        Map<String, Object> read(CompanionProtocol.Reply reply) throws Exception {
+            eq(200, reply.status, "transfer status");
+            return MiniJson.parseObject(new String(CompanionCrypto.open(keys.phoneToBrowser, keys.transcript,
+                    reply.body, 0, reply.body.length), StandardCharsets.UTF_8));
+        }
+    }
+
+    private static String exchange(CompanionProtocol protocol, byte[] key, String header, byte[] content) throws Exception {
+        Browser b = new Browser(key);
+        CompanionProtocol.Reply hello = protocol.hello(b.hello);
+        eq(200, hello.status, "hello status");
+        b.accept(hello.body);
+        byte[] sealed = b.seal(header, content);
+        return String.valueOf(b.read(protocol.transfer(protocol.claim(b.sid), sealed, 0, sealed.length)).get("result"));
+    }
+
+    static String header(String kind, int id, String extra) {
+        return "{\"v\":1,\"kind\":\"" + kind + "\",\"transferId\":\"" + String.format("%032x", id) + "\"" + extra + "}";
+    }
+
+    private static void testHkdfVectors() throws Exception {
+        eq("3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865",
+                hex(CompanionCrypto.hkdf(unhex("0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b"),
+                        unhex("000102030405060708090a0b0c"), unhex("f0f1f2f3f4f5f6f7f8f9"), 42)), "RFC 5869 case 1");
+        eq("8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8",
+                hex(CompanionCrypto.hkdf(unhex("0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b"),
+                        new byte[0], new byte[0], 42)), "RFC 5869 case 3");
+    }
+
+    /** The same file is checked by the JavaScript side in src/test/companion/interop.test.mjs. */
+    private static void testSharedVectors() throws Exception {
+        String path = System.getProperty("passcatcher.companionVectors");
+        check(path != null, "companion vectors configured");
+        Map<String, Object> v = MiniJson.parseObject(new String(Files.readAllBytes(new File(path).toPath()), StandardCharsets.UTF_8));
+        byte[] boot = CompanionCrypto.bootKey(CompanionCrypto.normalizeCode(MiniJson.getString(v, "codeTyped")));
+        eq(MiniJson.getString(v, "bootKey"), hex(boot), "vector boot key");
+        byte[] hello = unhex(MiniJson.getString(v, "hello"));
+        byte[] response = unhex(MiniJson.getString(v, "helloResponse"));
+        eq(hex(Arrays.copyOfRange(hello, 97, 129)), hex(CompanionCrypto.helloTag(boot,
+                Arrays.copyOf(hello, 65), Arrays.copyOfRange(hello, 65, 97))), "vector tag");
+        java.security.spec.ECParameterSpec curve = ((ECPublicKey) CompanionCrypto.newKeyPair().getPublic()).getParams();
+        java.security.PrivateKey priv = java.security.KeyFactory.getInstance("EC").generatePrivate(
+                new java.security.spec.ECPrivateKeySpec(new java.math.BigInteger(MiniJson.getString(v, "phonePrivate"), 16), curve));
+        KeyPair phone = new KeyPair(CompanionCrypto.newKeyPair().getPublic(), priv);
+        CompanionCrypto.SessionKeys k = CompanionCrypto.deriveSession(boot, CompanionCrypto.ecdh(phone, Arrays.copyOf(hello, 65)),
+                hello, Arrays.copyOf(response, 16), Arrays.copyOfRange(response, 16, 81), Arrays.copyOfRange(response, 81, 113));
+        eq(hex(Arrays.copyOfRange(response, 113, 145)), hex(k.confirm), "vector confirm");
+        eq(MiniJson.getString(v, "pairingKey"), hex(k.pairingKey), "vector pairing key");
+        byte[] sealed = unhex(MiniJson.getString(v, "sealedRequest"));
+        eq(MiniJson.getString(v, "request"), hex(CompanionCrypto.open(k.browserToPhone, k.transcript, sealed, 0, sealed.length)), "vector request");
+        eq(MiniJson.getString(v, "sealedReply"), hex(CompanionCrypto.seal(k.phoneToBrowser, k.transcript,
+                unhex(MiniJson.getString(v, "reply")))), "vector reply");
+    }
+
+    private static void testPointsAndCodes() throws Exception {
+        KeyPair own = CompanionCrypto.newKeyPair();
+        for (int i = 0; i < 40; i++) { // Exercises coordinates with leading zero or sign bytes.
+            KeyPair peer = CompanionCrypto.newKeyPair();
+            byte[] a = CompanionCrypto.ecdh(own, CompanionCrypto.encodePoint((ECPublicKey) peer.getPublic()));
+            byte[] b = CompanionCrypto.ecdh(peer, CompanionCrypto.encodePoint((ECPublicKey) own.getPublic()));
+            check(a.length == 32 && Arrays.equals(a, b), "ECDH agrees");
+        }
+        byte[] good = CompanionCrypto.encodePoint((ECPublicKey) own.getPublic());
+        byte[] offCurve = good.clone();
+        offCurve[64] ^= 1;
+        byte[] compressed = good.clone();
+        compressed[0] = 2;
+        byte[] outOfField = good.clone();
+        Arrays.fill(outOfField, 1, 33, (byte) 0xff);
+        for (byte[] bad : new byte[][]{offCurve, compressed, outOfField, new byte[65], Arrays.copyOf(good, 64), new byte[0]}) {
+            try {
+                CompanionCrypto.ecdh(own, bad);
+                check(false, "invalid point accepted");
+            } catch (java.security.GeneralSecurityException expected) {
+                passed++;
+            }
+        }
+        String code = CompanionCrypto.newPairingCode();
+        eq(code, CompanionCrypto.normalizeCode(" " + CompanionCrypto.formatCode(code).toLowerCase(java.util.Locale.ROOT) + "\n"), "code round trip");
+        eq("ABCD-EFGH-JKMN-PQRS", CompanionCrypto.formatCode("ABCDEFGHJKMNPQRS"), "code format");
+        eq("0011000000000000", CompanionCrypto.normalizeCode("oOiL-0000-0000-0000"), "look-alikes");
+        for (String bad : new String[]{null, "", "ABCD", "ABCDEFGHJKMNPQRU", "ABCDEFGHJKMNPQRSS"}) {
+            eq(null, CompanionCrypto.normalizeCode(bad), "bad code " + bad);
+        }
+        check(!CompanionCrypto.newPairingCode().equals(code), "codes differ");
+    }
+
+    private static void testCleaning() {
+        eq("ab c", CompanionProtocol.cleanText("a\u202Eb\u0000\n\t c\u200B ", 99), "bidi and control removed");
+        eq("Browser", CompanionProtocol.cleanName(" \u200F "), "empty name");
+        check(CompanionProtocol.cleanName("\uD83D\uDE00".repeat(40)).getBytes(StandardCharsets.UTF_8).length <= 64, "name bytes");
+        eq("x.pkpass", CompanionProtocol.cleanFilename("../../a\\b/x.pkpass"), "path removed");
+        eq(null, CompanionProtocol.cleanFilename("a/"), "empty filename");
+        eq(255, CompanionProtocol.cleanFilename("n".repeat(400)).length(), "filename length");
+    }
+
+    private static void testPairingAndTransfer() throws Exception {
+        FakeHost host = new FakeHost();
+        CompanionProtocol protocol = new CompanionProtocol(host, () -> 0L);
+        String code = CompanionCrypto.newPairingCode();
+        host.boot = CompanionCrypto.bootKey(code);
+
+        Browser b = new Browser(CompanionCrypto.bootKey(code));
+        b.accept(protocol.hello(b.hello).body);
+        byte[] sealed = b.seal("{\"v\":1,\"kind\":\"pair\",\"name\":\"Fire\u202Efox\"}", new byte[0]);
+        Map<String, Object> reply = b.read(protocol.transfer(protocol.claim(b.sid), sealed, 0, sealed.length));
+        eq("paired", reply.get("result"), "pairing");
+        eq("Test phone", reply.get("name"), "phone name");
+        eq("Firefox", host.pairings.get(0).name, "browser name cleaned");
+        check(Arrays.equals(b.keys.pairingKey, host.pairings.get(0).key), "both sides share the pairing key");
+        eq(403, protocol.hello(new Browser(CompanionCrypto.bootKey(code)).hello).status, "code works once");
+
+        byte[] key = host.pairings.get(0).key;
+        byte[] zip = zip("pass.json", "{}");
+        eq("received", exchange(protocol, key, header("archive", 1, ",\"filename\":\"/tmp/t.pkpass\""), zip), "archive");
+        check(Arrays.equals(zip, host.offered.get(0).archive), "archive bytes intact");
+        eq("t.pkpass", host.offered.get(0).filename, "filename");
+        eq("Firefox", host.offered.get(0).sender, "sender is the paired name");
+        eq("received", exchange(protocol, key, header("text", 2, ""), "https://example.com/ü".getBytes(StandardCharsets.UTF_8)), "text");
+        eq("https://example.com/ü", host.offered.get(1).text, "text intact");
+
+        eq("unsupported", exchange(protocol, key, header("archive", 3, ""), new byte[]{1, 2, 3, 4}), "not a zip");
+        eq("unsupported", exchange(protocol, key, header("text", 4, ""), new byte[]{(byte) 0xff}), "bad UTF-8");
+        eq("unsupported", exchange(protocol, key, header("pair", 5, ""), new byte[0]), "pairing key cannot pair");
+        eq("unsupported", exchange(protocol, key, header("other", 6, ""), new byte[0]), "unknown kind");
+        eq("unsupported", exchange(protocol, key, "{\"v\":2,\"kind\":\"text\"}", new byte[0]), "unknown version");
+        eq("unsupported", exchange(protocol, key, "{\"v\":1,\"kind\":\"archive\",\"transferId\":\"x\"}", zip), "bad transfer id");
+        eq("unsupported", exchange(protocol, key, "not json", new byte[0]), "broken header");
+        eq("too_large", exchange(protocol, key, header("text", 7, ""), new byte[CompanionProtocol.MAX_TEXT_BYTES + 1]), "text limit");
+        eq(2, host.offered.size(), "rejected transfers never reach the user");
+
+        host.boot = CompanionCrypto.bootKey(code);
+        eq("unsupported", exchange(protocol, host.boot, header("archive", 8, ""), zip), "code cannot send passes");
+        while (host.pairings.size() < 8) host.pairings.add(new CompanionPairings.Pairing("x", "x", CompanionCrypto.random(32), 1L));
+        eq("full", exchange(protocol, host.boot, "{\"v\":1,\"kind\":\"pair\",\"name\":\"b\"}", new byte[0]), "limit");
+        check(host.boot != null, "code stays valid when full");
+    }
+
+    private static void testSessionRules() throws Exception {
+        FakeHost host = new FakeHost();
+        AtomicLong now = new AtomicLong();
+        CompanionProtocol protocol = new CompanionProtocol(host, now::get);
+        byte[] key = CompanionCrypto.random(32);
+        host.pairings.add(new CompanionPairings.Pairing("a", "A", key, 1L));
+
+        eq(403, protocol.hello(new Browser(CompanionCrypto.random(32)).hello).status, "wrong key");
+        eq(400, protocol.hello(new byte[128]).status, "short hello");
+        Browser b = new Browser(key);
+        CompanionProtocol.Reply first = protocol.hello(b.hello);
+        eq(403, protocol.hello(b.hello).status, "replayed hello");
+        b.accept(first.body);
+        CompanionProtocol.Session s = protocol.claim(b.sid);
+        check(s != null, "session exists");
+        eq(null, protocol.claim(b.sid), "session works once");
+        byte[] sealed = b.seal(header("text", 1, ""), new byte[]{'x'});
+        for (int i : new int[]{0, sealed.length / 2, sealed.length - 1}) {
+            byte[] bad = sealed.clone();
+            bad[i] ^= 1;
+            eq(400, protocol.transfer(s, bad, 0, bad.length).status, "changed byte " + i);
+        }
+        eq(400, protocol.transfer(s, b.seal("{}", new byte[0]), 0, 8).status, "truncated");
+        eq(400, protocol.transfer(s, CompanionCrypto.seal(b.keys.phoneToBrowser, b.keys.transcript, sealed), 0,
+                sealed.length + 16).status, "reflected direction");
+
+        // A point that is valid for the MAC but not on the curve must not create a session.
+        byte[] point = new byte[65];
+        point[0] = 4;
+        byte[] nonce = CompanionCrypto.random(32);
+        eq(400, protocol.hello(join(point, nonce, CompanionCrypto.helloTag(key, point, nonce))).status, "invalid point");
+
+        Browser late = new Browser(key);
+        late.accept(protocol.hello(late.hello).body);
+        now.addAndGet(60_000);
+        eq(null, protocol.claim(late.sid), "session expires");
+        List<Browser> many = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            Browser x = new Browser(key);
+            x.accept(protocol.hello(x.hello).body);
+            many.add(x);
+        }
+        eq(null, protocol.claim(many.get(0).sid), "oldest of five sessions dropped");
+        check(protocol.claim(many.get(4).sid) != null, "newest session kept");
+        protocol.reset();
+        eq(null, protocol.claim(many.get(3).sid), "reset ends sessions");
+
+        // A phone that does not know the key cannot produce the confirmation.
+        Browser victim = new Browser(key);
+        KeyPair fake = CompanionCrypto.newKeyPair();
+        byte[] fakePoint = CompanionCrypto.encodePoint((ECPublicKey) fake.getPublic());
+        byte[] sid = new byte[16];
+        CompanionCrypto.SessionKeys guess = CompanionCrypto.deriveSession(CompanionCrypto.random(32),
+                CompanionCrypto.ecdh(fake, Arrays.copyOf(victim.hello, 65)), victim.hello, sid, fakePoint, nonce);
+        CompanionCrypto.SessionKeys real = CompanionCrypto.deriveSession(key,
+                CompanionCrypto.ecdh(victim.pair, fakePoint), victim.hello, sid, fakePoint, nonce);
+        check(!Arrays.equals(guess.confirm, real.confirm), "fake phone detected");
+    }
+
+    private static void testRetriesAndConsent() throws Exception {
+        FakeHost host = new FakeHost();
+        AtomicLong now = new AtomicLong();
+        CompanionProtocol protocol = new CompanionProtocol(host, now::get);
+        byte[] a = CompanionCrypto.random(32);
+        byte[] b = CompanionCrypto.random(32);
+        host.pairings.add(new CompanionPairings.Pairing("a", "A", a, 1L));
+        host.pairings.add(new CompanionPairings.Pairing("b", "B", b, 1L));
+        byte[] zip = zip("pass.json", "{}");
+        host.busy = true;
+        eq("busy", exchange(protocol, a, header("archive", 1, ""), zip), "busy");
+        host.busy = false;
+        eq("received", exchange(protocol, a, header("archive", 1, ""), zip), "busy attempt was not remembered");
+        host.busy = true; // Still waiting for the user while the browser repeats a lost response.
+        eq("received", exchange(protocol, a, header("archive", 1, ""), zip), "retry is acknowledged");
+        host.busy = false;
+        protocol.reset();
+        eq("received", exchange(protocol, a, header("archive", 1, ""), zip), "retry after receiver restart");
+        eq(1, host.offered.size(), "user asked once");
+        eq("received", exchange(protocol, a, header("archive", 2, ""), zip), "send again");
+        eq("received", exchange(protocol, b, header("archive", 1, ""), zip), "same id from another browser");
+        eq(3, host.offered.size(), "both shown");
+        now.addAndGet(15 * 60_000);
+        eq("received", exchange(protocol, a, header("archive", 1, ""), zip), "forgotten after 15 minutes");
+        eq(4, host.offered.size(), "shown again");
+    }
+
+    private static void testPairingsFile() throws Exception {
+        File dir = Files.createTempDirectory("pc-companion").toFile();
+        StoreCipher xor = new StoreCipher() {
+            @Override public byte[] encrypt(byte[] p) { return flip(p); }
+            @Override public byte[] decrypt(byte[] s) { return flip(s); }
+            private byte[] flip(byte[] in) {
+                byte[] out = in.clone();
+                for (int i = 0; i < out.length; i++) out[i] ^= 0x5a;
+                return out;
+            }
+        };
+        try {
+            CompanionPairings store = new CompanionPairings(dir, xor);
+            eq(0, store.load().size(), "empty");
+            byte[] key = CompanionCrypto.random(32);
+            for (int i = 0; i < 8; i++) check(store.add("B" + i, i == 0 ? key : CompanionCrypto.random(32), i), "add " + i);
+            check(!store.add("ninth", key, 9), "limit");
+            CompanionPairings again = new CompanionPairings(dir, xor);
+            eq(0, again.snapshot().size(), "snapshot does not read the disk");
+            eq(8, again.load().size(), "reload");
+            check(Arrays.equals(key, again.load().get(0).key) && again.load().get(0).name.equals("B0"), "content");
+            File[] files = dir.listFiles();
+            check(files != null && files.length == 1, "no temporary file left");
+            check(!new String(Files.readAllBytes(files[0].toPath()), StandardCharsets.ISO_8859_1).contains("pairings"), "encrypted");
+            again.remove(again.load().get(0).id);
+            eq(7, new CompanionPairings(dir, xor).load().size(), "remove");
+
+            Files.write(files[0].toPath(), new byte[]{1, 2, 3});
+            CompanionPairings damaged = new CompanionPairings(dir, xor);
+            for (int i = 0; i < 2; i++) {
+                try {
+                    if (i == 0) damaged.load(); else damaged.add("x", key, 1);
+                    check(false, "damaged file accepted");
+                } catch (IOException expected) {
+                    passed++;
+                }
+            }
+            eq(3L, files[0].length(), "damaged file untouched");
+            damaged.reset();
+            eq(0, damaged.load().size(), "explicit reset");
+        } finally {
+            File[] files = dir.listFiles();
+            if (files != null) for (File f : files) Files.delete(f.toPath());
+            Files.delete(dir.toPath());
+        }
+    }
+
+    private static final String ORIGIN = "Origin: chrome-extension://abcdefghijklmnop\r\n";
+
+    private static void testHttp() throws Exception {
+        FakeHost host = new FakeHost();
+        byte[] key = CompanionCrypto.random(32);
+        host.pairings.add(new CompanionPairings.Pairing("a", "A", key, 1L));
+        CompanionProtocol protocol = new CompanionProtocol(host, System::currentTimeMillis);
+        InetAddress local = InetAddress.getByName("127.0.0.1");
+        CompanionHttpServer server = new CompanionHttpServer(protocol, local, 0);
+        server.start();
+        try {
+            int port = server.port();
+            String h = "Host: 127.0.0.1:" + port + "\r\n";
+            String hello = "POST /pcc1/hello HTTP/1.1\r\n";
+
+            Http ok = call(port, "OPTIONS /pcc1/hello HTTP/1.1\r\n" + h + ORIGIN + "\r\n", null);
+            eq(204, ok.status, "preflight");
+            check(ok.head.contains("Access-Control-Allow-Origin: chrome-extension://abcdefghijklmnop\r\n")
+                    && ok.head.contains("Access-Control-Allow-Headers: content-type"), "preflight headers");
+
+            for (String origin : new String[]{"", "Origin: https://evil.example\r\n", "Origin: null\r\n",
+                    "Origin: chrome-extension://a.evil/\r\n", "Origin: http://192.168.1.2\r\n"}) {
+                Http r = call(port, hello + h + origin + "Content-Length: 129\r\n\r\n", new byte[129]);
+                eq(403, r.status, "origin " + origin.trim());
+                check(!r.head.contains("Access-Control"), "no CORS for " + origin.trim());
+            }
+            eq(403, call(port, hello + "Host: rebind.example:" + port + "\r\n" + ORIGIN + "Content-Length: 129\r\n\r\n", new byte[129]).status, "rebinding host");
+            eq(403, call(port, hello + ORIGIN + "Content-Length: 129\r\n\r\n", new byte[129]).status, "missing host");
+            eq(404, call(port, "POST /other HTTP/1.1\r\n" + h + ORIGIN + "Content-Length: 0\r\n\r\n", null).status, "path");
+            eq(405, call(port, "GET /pcc1/hello HTTP/1.1\r\n" + h + ORIGIN + "\r\n", null).status, "method");
+            eq(411, call(port, hello + h + ORIGIN + "\r\n", null).status, "no length");
+            eq(411, call(port, hello + h + ORIGIN + "Transfer-Encoding: chunked\r\nContent-Length: 129\r\n\r\n", null).status, "chunked");
+            eq(400, call(port, hello + h + h + ORIGIN + "\r\n", null).status, "duplicate header");
+            eq(400, call(port, "nonsense\r\n\r\n", null).status, "garbage");
+            eq(400, call(port, hello + "X: " + "a".repeat(9000) + "\r\n\r\n", null).status, "long head");
+            eq(400, call(port, hello + h + ORIGIN + "Content-Length: 5\r\n\r\n", new byte[5]).status, "hello length");
+            eq(413, call(port, "POST /pcc1/transfer HTTP/1.1\r\n" + h + ORIGIN + "Content-Length: 99999999\r\n\r\n", null).status, "too long");
+            eq(410, call(port, "POST /pcc1/transfer HTTP/1.1\r\n" + h + ORIGIN + "Content-Length: 40\r\n\r\n", new byte[40]).status, "unknown session");
+
+            byte[] big = Arrays.copyOf(zip("pass.json", "{}"), CompanionProtocol.MAX_ARCHIVE_BYTES);
+            Browser b = new Browser(key);
+            b.accept(call(port, hello + h + ORIGIN + "Content-Length: 129\r\n\r\n", b.hello).body);
+            byte[] body = join(b.sid, b.seal(header("archive", 1, ""), big));
+            Http done = call(port, "POST /pcc1/transfer HTTP/1.1\r\n" + h + ORIGIN + "Content-Length: " + body.length + "\r\n\r\n", body);
+            eq("received", b.read(new CompanionProtocol.Reply(done.status, done.body)).get("result"), "16 MiB over HTTP");
+            check(Arrays.equals(big, host.offered.get(0).archive), "16 MiB intact");
+            Http replay = call(port, "POST /pcc1/transfer HTTP/1.1\r\n" + h + ORIGIN + "Content-Length: " + body.length + "\r\n\r\n", body);
+            eq(410, replay.status, "replayed transfer");
+        } finally {
+            server.close();
+        }
+        try {
+            new Socket(local, server.port()).close();
+            check(false, "still listening after close");
+        } catch (IOException expected) {
+            passed++;
+        }
+        check(CompanionHttpServer.isAllowedPeer(InetAddress.getByName("192.168.3.4"), false), "LAN peer");
+        for (String peer : new String[]{"8.8.8.8", "100.64.0.1", "169.254.1.1", "127.0.0.1", "fe80::1", "fd00::1"}) {
+            check(!CompanionHttpServer.isAllowedPeer(InetAddress.getByName(peer), false), "peer " + peer);
+        }
+    }
+
+    private static void testHttpLimits() throws Exception {
+        FakeHost host = new FakeHost();
+        byte[] key = CompanionCrypto.random(32);
+        host.pairings.add(new CompanionPairings.Pairing("a", "A", key, 1L));
+        CompanionProtocol protocol = new CompanionProtocol(host, System::currentTimeMillis);
+        InetAddress local = InetAddress.getByName("127.0.0.1");
+        CompanionHttpServer server = new CompanionHttpServer(protocol, local, 0);
+        server.start();
+        int port = server.port();
+        String head = " HTTP/1.1\r\nHost: 127.0.0.1\r\n" + ORIGIN;
+        try {
+            Browser slow = new Browser(key);
+            slow.accept(call(port, "POST /pcc1/hello" + head + "Content-Length: 129\r\n\r\n", slow.hello).body);
+            Browser second = new Browser(key);
+            second.accept(call(port, "POST /pcc1/hello" + head + "Content-Length: 129\r\n\r\n", second.hello).body);
+            byte[] body = join(slow.sid, slow.seal(header("text", 1, ""), "https://a.example".getBytes(StandardCharsets.UTF_8)));
+            try (Socket s = new Socket(local, port)) {
+                s.setSoTimeout(5000);
+                s.getOutputStream().write(("POST /pcc1/transfer" + head + "Content-Length: " + body.length + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+                s.getOutputStream().write(body, 0, 20);
+                s.getOutputStream().flush();
+                Thread.sleep(150);
+                byte[] other = join(second.sid, second.seal(header("text", 2, ""), new byte[]{'x'}));
+                String request = "POST /pcc1/transfer" + head + "Content-Length: " + other.length + "\r\n\r\n";
+                eq(503, call(port, request, other).status, "one upload at a time");
+                // Stopping while a response is outstanding must not cut it off.
+                server.stopListening();
+                Thread.sleep(150);
+                s.getOutputStream().write(body, 20, body.length - 20);
+                s.getOutputStream().flush();
+                Http r = parse(s.getInputStream().readAllBytes());
+                eq("received", slow.read(new CompanionProtocol.Reply(r.status, r.body)).get("result"), "drained response");
+            }
+
+            CompanionHttpServer again = new CompanionHttpServer(protocol, local, port);
+            again.start();
+            try {
+                eq(port, again.port(), "same port right after a transfer");
+                List<Socket> idle = new ArrayList<>();
+                for (int i = 0; i < 4; i++) idle.add(new Socket(local, port));
+                Thread.sleep(100);
+                try (Socket fifth = new Socket(local, port)) {
+                    fifth.setSoTimeout(2000);
+                    int end;
+                    try { end = fifth.getInputStream().read(); } catch (java.net.SocketException reset) { end = -1; }
+                    eq(-1, end, "connections per peer are limited");
+                }
+                for (Socket s : idle) s.close();
+                CompanionHttpServer moved = new CompanionHttpServer(protocol, local, port);
+                check(moved.port() != port && moved.port() > 0, "taken port falls back");
+                moved.close();
+            } finally {
+                again.close();
+            }
+        } finally {
+            server.close();
+        }
+    }
+
+    static final class Http {
+        int status;
+        String head;
+        byte[] body;
+    }
+
+    private static Http call(int port, String head, byte[] body) throws IOException {
+        try (Socket s = new Socket(InetAddress.getByName("127.0.0.1"), port)) {
+            s.setSoTimeout(15000);
+            s.getOutputStream().write(head.getBytes(StandardCharsets.ISO_8859_1));
+            if (body != null) s.getOutputStream().write(body);
+            s.getOutputStream().flush();
+            s.shutdownOutput();
+            InputStream in = s.getInputStream();
+            return parse(in.readAllBytes());
+        }
+    }
+
+    private static Http parse(byte[] raw) {
+        String text = new String(raw, StandardCharsets.ISO_8859_1);
+        int end = text.indexOf("\r\n\r\n");
+        check(end > 0, "complete response head");
+        Http r = new Http();
+        r.head = text.substring(0, end + 2);
+        r.status = Integer.parseInt(text.substring(9, 12));
+        r.body = Arrays.copyOfRange(raw, end + 4, raw.length);
+        return r;
+    }
+
+    static byte[] zip(String name, String content) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(out)) {
+            zip.putNextEntry(new ZipEntry(name));
+            zip.write(content.getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+        }
+        return out.toByteArray();
+    }
+
+    private static byte[] join(byte[]... parts) {
+        int n = 0;
+        for (byte[] p : parts) n += p.length;
+        ByteBuffer out = ByteBuffer.allocate(n);
+        for (byte[] p : parts) out.put(p);
+        return out.array();
+    }
+
+    private static String hex(byte[] data) {
+        StringBuilder out = new StringBuilder();
+        for (byte b : data) out.append(String.format("%02x", b));
+        return out.toString();
+    }
+
+    private static byte[] unhex(String s) {
+        byte[] out = new byte[s.length() / 2];
+        for (int i = 0; i < out.length; i++) out[i] = (byte) Integer.parseInt(s.substring(2 * i, 2 * i + 2), 16);
+        return out;
+    }
+
+    private static void eq(Object expected, Object actual, String label) {
+        if (expected == null ? actual != null : !expected.equals(actual)) {
+            throw new AssertionError("FAIL [" + label + "]: expected=" + expected + " actual=" + actual);
+        }
+        passed++;
+    }
+
+    private static void check(boolean condition, String label) {
+        if (!condition) throw new AssertionError("FAIL [" + label + "]");
+        passed++;
+    }
+}

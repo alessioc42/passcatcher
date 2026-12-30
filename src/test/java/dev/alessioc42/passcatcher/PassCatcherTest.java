@@ -46,6 +46,7 @@ public final class PassCatcherTest {
         testTotpRfc6238();
         testCode128Encoder();
         testQrEncoderBasics();
+        passed += CompanionTest.run();
 
         System.out.println("ALL TESTS PASSED (" + passed + " assertions)");
     }
