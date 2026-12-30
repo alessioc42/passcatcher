@@ -14,7 +14,6 @@ globalThis.chrome = {
   runtime: {
     id: 'self',
     onConnect: event('connect'),
-    onInstalled: event('installed'),
     getPlatformInfo: async () => ({}),
   },
   storage: {
@@ -26,7 +25,7 @@ globalThis.chrome = {
   },
   permissions: { contains: async () => false, onAdded: event('granted') },
   contextMenus: {
-    removeAll: async () => { menus.length = 0; },
+    update: async () => { throw new Error('no such entry'); },
     create: (menu) => menus.push(menu),
     onClicked: event('menu'),
   },
@@ -177,7 +176,6 @@ test('remembered downloads are limited', async () => {
 });
 
 test('context menu', async () => {
-  await events.installed();
   assert.deepEqual(menus.map((menu) => [menu.title, menu.contexts]), [['menuSendLink', ['link']]]);
   popupBroken = true;
   events.menu({ menuItemId: 'send-link', linkUrl: 'https://example.com/offer' });

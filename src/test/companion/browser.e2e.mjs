@@ -663,13 +663,13 @@ function suite(engine) {
   test(`${engine} keeps a pass without any window`, { timeout: 120_000 }, async () => {
     const directory = await mkdtemp(join(tmpdir(), 'passcatcher-e2e-'));
     const phone = await startPhone();
-    // Creating the menu entry after the installation also keeps Chromium's worker running for minutes.
+    // Creating the menu entry at the first start also keeps Chromium's worker running for minutes.
     const withoutMenu = join(directory, 'extension');
     await cp(join(BUILD, engine), withoutMenu, { recursive: true });
     const script = await readFile(join(withoutMenu, 'background.js'), 'utf8');
-    const line = 'api.runtime.onInstalled.addListener(() => inOrder(createMenu));';
+    const line = '\nensureMenu();\n';
     assert.ok(script.includes(line));
-    await writeFile(join(withoutMenu, 'background.js'), script.replace(line, ''));
+    await writeFile(join(withoutMenu, 'background.js'), script.replace(line, '\n'));
     const [browser, idle] = await Promise.all([0, 1].map(() => launch(engine, {
       extension: withoutMenu, watchBackground: false,
     })));

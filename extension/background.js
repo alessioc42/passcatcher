@@ -225,14 +225,17 @@ api.permissions.onAdded.addListener(async () => {
 
 // ---- Downloads and links ----
 
-async function createMenu() {
-  await api.contextMenus.removeAll();
-  api.contextMenus.create({
-    id: MENU_ID,
-    title: t('menuSendLink'),
-    contexts: ['link'],
-    targetUrlPatterns: ['http://*/*', 'https://*/*'],
-  });
+/**
+ * Browsers remember the entry, but Firefox forgets it when the extension is switched off and on. So this looks at
+ * every start, and creates it only if it is missing: creating keeps Chromium's worker running for minutes.
+ */
+async function ensureMenu() {
+  const entry = { title: t('menuSendLink'), contexts: ['link'], targetUrlPatterns: ['http://*/*', 'https://*/*'] };
+  try {
+    await api.contextMenus.update(MENU_ID, entry);
+  } catch {
+    api.contextMenus.create({ id: MENU_ID, ...entry }, () => api.runtime.lastError);
+  }
 }
 
 // Download events arrive in quick succession. Handling them one after another means a download counts once.
@@ -292,10 +295,6 @@ api.contextMenus.onClicked.addListener((info) => {
   if (handoff) receive(handoff);
 });
 
-// Browsers remember the entry when they restart. Creating it keeps Chromium's worker running for a while, so it is
-// only done here.
-api.runtime.onInstalled.addListener(() => inOrder(createMenu));
-
 // ---- Start of the background script ----
 
 // If a pass was being kept, the browser has stopped the script in spite of everything, for example after a crash.
@@ -306,3 +305,4 @@ api.storage.session.get('keeping').then(({ keeping }) => {
   publish();
 });
 changePhones(() => {});
+ensureMenu();
