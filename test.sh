@@ -67,6 +67,9 @@ javac --release 11 -Xlint:all -d "$OUT" \
   "$ROOT/src/main/java/dev/alessioc42/passcatcher/CompanionPairings.java" \
   "$ROOT/src/main/java/dev/alessioc42/passcatcher/CompanionProtocol.java" \
   "$ROOT/src/main/java/dev/alessioc42/passcatcher/CompanionHttpServer.java" \
+  "$ROOT/src/main/java/dev/alessioc42/passcatcher/CompanionPreview.java" \
+  "$ROOT/src/main/java/dev/alessioc42/passcatcher/CompanionNetworks.java" \
+  "$ROOT/src/main/java/dev/alessioc42/passcatcher/CompanionReceiver.java" \
   "$ROOT/src/test/java/dev/alessioc42/passcatcher/CompanionTest.java" \
   "$ROOT/src/test/java/dev/alessioc42/passcatcher/PassCatcherTest.java"
 

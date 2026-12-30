@@ -1,0 +1,273 @@
+package dev.alessioc42.passcatcher;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.os.SystemClock;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+/**
+ * Bottom sheet for receiving passes from the browser companion: address and pairing code, paired
+ * browsers, and the confirmation of a received pass. Shows what {@link CompanionReceiver} reports.
+ */
+final class CompanionSheet {
+    /** A pass can appear just as the user taps something else. Ignore that tap. */
+    private static final long TAP_GUARD_MILLIS = 700L;
+
+    private final Activity activity;
+    private final PassCatcherApp app;
+    private final CompanionReceiver receiver;
+    private final Runnable listener = this::render;
+    private Dialog dialog;
+    private LinearLayout content;
+    private boolean confirming;
+    private long confirmSince;
+
+    CompanionSheet(Activity activity, PassCatcherApp app) {
+        this.activity = activity;
+        this.app = app;
+        this.receiver = app.getCompanion();
+    }
+
+    void show() {
+        if (dialog == null) createDialog();
+        UiKit.applyScreenPrivacy(dialog, app.isScreenPrivacyEnabled());
+        receiver.setListener(listener);
+        render();
+    }
+
+    /** Removes the window but leaves the receiver as it is, for example during a rotation. */
+    void detach() {
+        if (dialog == null) return;
+        dialog.setOnDismissListener(null); // It would be called later and close the receiver.
+        dialog.dismiss();
+        dialog = null;
+    }
+
+    private void createDialog() {
+        dialog = new Dialog(activity);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        int side = UiKit.dp(activity, 20);
+        content = new LinearLayout(activity);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPaddingRelative(side, UiKit.dp(activity, 20), side, UiKit.dp(activity, 24));
+        ScrollView scroll = new ScrollView(activity);
+        scroll.addView(content);
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(color(R.color.pc_surface));
+        float r = UiKit.dp(activity, 24);
+        background.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+        scroll.setBackground(background);
+        scroll.setClipToOutline(true);
+        FrameLayout root = new FrameLayout(activity);
+        root.addView(scroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+        dialog.setContentView(root);
+        dialog.setOnDismissListener(d -> {
+            dialog = null;
+            receiver.close();
+        });
+        Window w = dialog.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
+            w.setGravity(Gravity.BOTTOM);
+            w.setDimAmount(0.52f);
+        }
+        dialog.show();
+    }
+
+    private void render() {
+        if (dialog == null || activity.isFinishing() || activity.isDestroyed()) return;
+        CompanionReceiver.State state = receiver.state();
+        if (state.phase == CompanionReceiver.Phase.OFF) {
+            detach();
+            return;
+        }
+        boolean isPass = state.phase == CompanionReceiver.Phase.PASS;
+        if (isPass && !confirming) confirmSince = SystemClock.uptimeMillis();
+        confirming = isPass;
+        dialog.setCanceledOnTouchOutside(!isPass);
+        Window w = dialog.getWindow();
+        if (w != null) {
+            if (state.phase == CompanionReceiver.Phase.LISTENING) w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            else w.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+
+        content.removeAllViews();
+        switch (state.phase) {
+            case PASS:
+                renderPass(state);
+                return;
+            case LOAD_FAILED:
+                heading(R.string.companion_load_failed);
+                body(R.string.companion_load_failed_desc);
+                button(R.string.btn_retry, true, receiver::retryLoading);
+                button(R.string.companion_reset, false, receiver::resetPairings);
+                return;
+            case NO_NETWORK:
+                heading(R.string.companion_no_network);
+                body(R.string.companion_no_network_desc);
+                break;
+            case TIMED_OUT:
+                heading(R.string.companion_timed_out);
+                body(R.string.companion_timed_out_desc);
+                button(R.string.companion_start_again, true, receiver::startAgain);
+                break;
+            case LISTENING:
+                renderListening(state);
+                break;
+            default:
+                heading(R.string.companion_loading);
+        }
+        renderBrowsers(state);
+        button(R.string.fwd_close, false, () -> dialog.dismiss());
+    }
+
+    private void renderListening(CompanionReceiver.State state) {
+        boolean pairing = state.code != null;
+        if (state.pairedName != null) {
+            TextView done = text(activity.getString(R.string.companion_paired, state.pairedName), 14f, R.color.pc_accent_text, true, 12);
+            done.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        }
+        heading(pairing ? R.string.companion_pair_title : R.string.companion_listening);
+        body(pairing ? R.string.companion_pair_desc : R.string.companion_listening_desc);
+
+        LinearLayout card = UiKit.card(activity, color(R.color.pc_surface_alt), color(R.color.pc_border));
+        card.setLayoutParams(UiKit.lpMatchWrap(UiKit.dp(activity, 12)));
+        cardLine(card, activity.getString(R.string.companion_address), state.address, null);
+        if (pairing) {
+            cardLine(card, activity.getString(R.string.companion_code), state.code,
+                    state.code.replace("-", "").replaceAll("(.)", "$1 ").trim());
+            card.addView(UiKit.text(activity, activity.getString(R.string.companion_code_desc), 12f, color(R.color.pc_text_muted), false));
+        }
+        content.addView(card);
+
+        for (CompanionNetworks.Candidate other : state.alternatives) {
+            button(activity.getString(R.string.companion_use_address, other.address.getHostAddress()), false,
+                    () -> receiver.choose(other.address));
+        }
+        if (!pairing) {
+            if (state.canPair()) button(state.pairings.isEmpty() ? R.string.companion_pair_title : R.string.companion_add, false, receiver::startPairing);
+            else body(R.string.companion_full);
+        }
+    }
+
+    private void renderBrowsers(CompanionReceiver.State state) {
+        if (state.pairings.isEmpty()) return;
+        text(activity.getString(R.string.companion_browsers), 13f, R.color.pc_text_muted, true, 4);
+        for (CompanionPairings.Pairing browser : state.pairings) {
+            LinearLayout row = new LinearLayout(activity);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setLayoutParams(UiKit.lpMatchWrap(UiKit.dp(activity, 8)));
+            row.addView(UiKit.text(activity, browser.name, 15f, color(R.color.pc_text), false),
+                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            Button remove = UiKit.button(activity, activity.getString(R.string.companion_remove),
+                    color(R.color.pc_surface_alt), color(R.color.pc_text));
+            remove.setContentDescription(activity.getString(R.string.companion_remove_desc, browser.name));
+            remove.setOnClickListener(v -> {
+                receiver.remove(browser.id);
+                Toast.makeText(activity, activity.getString(R.string.companion_removed, browser.name), Toast.LENGTH_SHORT).show();
+            });
+            row.addView(remove);
+            content.addView(row);
+        }
+    }
+
+    private void renderPass(CompanionReceiver.State state) {
+        heading(R.string.companion_confirm_title);
+        text(activity.getString(R.string.companion_sender, state.sender), 14f, R.color.pc_text_muted, false, 12);
+
+        LinearLayout card = UiKit.card(activity, color(R.color.pc_surface_alt), color(R.color.pc_border));
+        card.setLayoutParams(UiKit.lpMatchWrap(UiKit.dp(activity, 16)));
+        int text = color(R.color.pc_text);
+        int muted = color(R.color.pc_text_muted);
+        CompanionPreview preview = state.preview;
+        if (preview == null) {
+            card.addView(UiKit.text(activity, activity.getString(state.unreadable
+                    ? R.string.companion_unreadable : R.string.companion_reading), 15f, text, false));
+        } else if (preview.link != null) {
+            card.addView(UiKit.text(activity, activity.getString(R.string.companion_link), 18f, text, true));
+            card.addView(UiKit.text(activity, preview.link, 14f, text, false), UiKit.lpMatchWrap(UiKit.dp(activity, 8)));
+            card.addView(UiKit.text(activity, activity.getString(R.string.companion_link_desc), 12f, muted, false));
+        } else {
+            card.addView(UiKit.text(activity, preview.title != null ? preview.title : preview.type, 18f, text, true),
+                    UiKit.lpMatchWrap(UiKit.dp(activity, 6)));
+            if (preview.count > 1) {
+                card.addView(UiKit.text(activity, activity.getResources().getQuantityString(
+                        R.plurals.companion_count, preview.count, preview.count), 14f, text, false));
+            }
+            if (preview.issuer != null) {
+                card.addView(UiKit.text(activity, activity.getString(R.string.companion_issuer, preview.issuer), 15f, text, false),
+                        UiKit.lpMatchWrap(UiKit.dp(activity, 4)));
+                card.addView(UiKit.text(activity, activity.getString(R.string.companion_issuer_note), 12f, muted, false));
+            }
+        }
+        content.addView(card);
+
+        if (preview != null) {
+            Button accept = button(R.string.companion_import, true, () -> {
+                if (SystemClock.uptimeMillis() - confirmSince < TAP_GUARD_MILLIS) return;
+                boolean started = receiver.accept(pass -> app.enqueueIfIdle(PassCatcherApp.ImportRequest.fromCompanion(pass)));
+                if (!started) Toast.makeText(activity, R.string.companion_import_busy, Toast.LENGTH_LONG).show();
+            });
+            accept.setFilterTouchesWhenObscured(true);
+        }
+        Button decline = button(state.unreadable ? R.string.fwd_close : R.string.companion_decline, false, receiver::decline);
+        decline.requestFocus();
+    }
+
+    private void cardLine(LinearLayout card, String label, String value, String spoken) {
+        card.addView(UiKit.text(activity, label, 12f, color(R.color.pc_text_muted), false));
+        TextView v = UiKit.text(activity, value, 20f, color(R.color.pc_text), true);
+        v.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        v.setTextDirection(View.TEXT_DIRECTION_LTR);
+        if (spoken != null) v.setContentDescription(spoken);
+        card.addView(v, UiKit.lpMatchWrap(UiKit.dp(activity, 8)));
+    }
+
+    private void heading(int textRes) {
+        TextView title = text(activity.getString(textRes), 19f, R.color.pc_text, true, 6);
+        title.setAccessibilityHeading(true);
+        title.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    }
+
+    private void body(int textRes) {
+        text(activity.getString(textRes), 14f, R.color.pc_text_muted, false, 14);
+    }
+
+    private TextView text(String value, float size, int colorRes, boolean bold, int marginDp) {
+        TextView v = UiKit.text(activity, value, size, color(colorRes), bold);
+        content.addView(v, UiKit.lpMatchWrap(UiKit.dp(activity, marginDp)));
+        return v;
+    }
+
+    private Button button(int textRes, boolean primary, Runnable action) {
+        return button(activity.getString(textRes), primary, action);
+    }
+
+    private Button button(String label, boolean primary, Runnable action) {
+        Button b = UiKit.button(activity, label, color(primary ? R.color.pc_accent : R.color.pc_surface_alt),
+                primary ? Color.WHITE : color(R.color.pc_text));
+        b.setOnClickListener(v -> action.run());
+        content.addView(b, UiKit.lpMatchWrap(UiKit.dp(activity, 8)));
+        return b;
+    }
+
+    private int color(int res) {
+        return UiKit.color(activity, res);
+    }
+}

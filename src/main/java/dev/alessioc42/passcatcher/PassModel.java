@@ -167,6 +167,8 @@ public final class PassModel {
     public String passType;
     public String title;
     public String subtitle;
+    /** The title if the issuer gave one, otherwise null. Never a number, code or field value. Not saved. */
+    transient String safeTitle;
     public String organization;
     public Integer backgroundColor;
     public Integer foregroundColor;

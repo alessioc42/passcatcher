@@ -37,6 +37,8 @@ import java.util.List;
  */
 public final class MainActivity extends Activity implements PassCatcherApp.ImportListener {
     private static final int REQ_OPEN_DOCUMENT = 1001;
+    /** Sent by the launcher shortcut. Only opens the receive sheet. */
+    static final String ACTION_RECEIVE = "dev.alessioc42.passcatcher.action.RECEIVE";
 
     private PassCatcherApp app;
     private PassListAdapter adapter;
@@ -58,6 +60,7 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
     private AlertDialog auxiliaryDialog;
     private ForwardingSheet forwardingSheet;
     private SetupSheet setupSheet;
+    private CompanionSheet companionSheet;
     private boolean externalLaunch;
 
     // Keep private drafts across rotation without putting their contents into saved state.
@@ -74,12 +77,16 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
         String action = intent.getAction();
         externalLaunch = Intent.ACTION_VIEW.equals(action) || Intent.ACTION_SEND.equals(action);
         if (externalLaunch && setupSheet != null) setupSheet.dismiss();
+        CompanionReceiver companion = app.getCompanion();
+        if (externalLaunch && companion.state().phase != CompanionReceiver.Phase.PASS) companion.close();
     }
 
     @Override protected void onDestroy() {
         if (auxiliaryDialog != null) auxiliaryDialog.dismiss();
         if (forwardingSheet != null) forwardingSheet.dismiss();
         if (setupSheet != null) setupSheet.dismiss();
+        if (companionSheet != null) companionSheet.detach();
+        if (isFinishing()) app.getCompanion().close();
         super.onDestroy();
     }
 
@@ -118,6 +125,27 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
         handleIncomingIntent(intent);
     }
 
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (app.getCompanion().isOpen()) {
+            showCompanionSheet();
+            app.getCompanion().resume();
+        }
+    }
+
+    private void showCompanionSheet() {
+        if (companionSheet == null) companionSheet = new CompanionSheet(this, app);
+        companionSheet.show();
+    }
+
+    private void openReceiver() {
+        if (setupSheet != null) setupSheet.dismiss();
+        app.dismissError();
+        app.getCompanion().open();
+        showCompanionSheet();
+    }
+
     private PassCatcherApp.CompletedImport showingHandoff;
 
     @Override
@@ -140,7 +168,7 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
             setupSheet.show(st, app.isScreenPrivacyEnabled(), this::openLinkSettings, () -> app.setSetupSheetShown(true));
             return;
         }
-        if (app.isSetupSheetShown() || externalLaunch) return;
+        if (app.isSetupSheetShown() || externalLaunch || app.getCompanion().isOpen()) return;
         SetupSheet.Status st = SetupSheet.inspect(this);
         if (!st.needsAttention()) {
             app.setSetupSheetShown(true);
@@ -160,6 +188,7 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
 
     @Override
     protected void onStop() {
+        if (!isChangingConfigurations()) app.getCompanion().pause();
         if (activeConfirmationDialog != null && activeConfirmationDialog.isShowing()) {
             dismissingDialogForStop = true;
             activeConfirmationDialog.dismiss();
@@ -516,6 +545,12 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
                             Toast.LENGTH_SHORT).show();
                     return true;
                 });
+        menu.getMenu().add(R.string.companion_title)
+                .setIcon(UiKit.tintedIcon(this, R.drawable.ic_devices, iconTint, 20))
+                .setOnMenuItemClickListener(item -> {
+                    openReceiver();
+                    return true;
+                });
         TutuCompanion.DetectionResult target = TutuCompanion.detect(this);
         if (target.isVerified()) {
             android.graphics.drawable.Drawable tutuIcon = TutuCompanion.loadAppIcon(this, target.packageName);
@@ -839,6 +874,11 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
         String action = intent.getAction();
         PassCatcherApp.ImportRequest req = null;
 
+        if (ACTION_RECEIVE.equals(action)) {
+            intent.setAction(Intent.ACTION_MAIN); // Not again after a rotation.
+            openReceiver();
+            return;
+        }
         if (Intent.ACTION_VIEW.equals(action) && intent.getData() != null) {
             Uri uri = intent.getData();
             String scheme = uri.getScheme();

@@ -37,7 +37,7 @@ final class CompanionPairings {
 
     private final File file;
     private final StoreCipher cipher;
-    private List<Pairing> loaded; // null until a load succeeded
+    private volatile List<Pairing> loaded; // null until a load succeeded
 
     CompanionPairings(File directory, StoreCipher cipher) {
         this.file = new File(directory, FILE_NAME);
@@ -65,9 +65,10 @@ final class CompanionPairings {
         return loaded = Collections.unmodifiableList(out);
     }
 
-    /** What is currently known, without touching the disk. */
-    synchronized List<Pairing> snapshot() {
-        return loaded == null ? Collections.emptyList() : loaded;
+    /** What is currently known. Never waits for the disk or the Keystore. */
+    List<Pairing> snapshot() {
+        List<Pairing> now = loaded;
+        return now == null ? Collections.emptyList() : now;
     }
 
     /** Returns false if the limit is reached. */

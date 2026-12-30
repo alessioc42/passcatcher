@@ -36,6 +36,9 @@ final class CompanionTest {
         testPairingsFile();
         testHttp();
         testHttpLimits();
+        testPreview();
+        testNetworkRanking();
+        testReceiver();
         return passed;
     }
 
@@ -321,9 +324,8 @@ final class CompanionTest {
         eq(4, host.offered.size(), "shown again");
     }
 
-    private static void testPairingsFile() throws Exception {
-        File dir = Files.createTempDirectory("pc-companion").toFile();
-        StoreCipher xor = new StoreCipher() {
+    private static StoreCipher xorCipher() {
+        return new StoreCipher() {
             @Override public byte[] encrypt(byte[] p) { return flip(p); }
             @Override public byte[] decrypt(byte[] s) { return flip(s); }
             private byte[] flip(byte[] in) {
@@ -332,6 +334,11 @@ final class CompanionTest {
                 return out;
             }
         };
+    }
+
+    private static void testPairingsFile() throws Exception {
+        File dir = Files.createTempDirectory("pc-companion").toFile();
+        StoreCipher xor = xorCipher();
         try {
             CompanionPairings store = new CompanionPairings(dir, xor);
             eq(0, store.load().size(), "empty");
@@ -487,6 +494,356 @@ final class CompanionTest {
             }
         } finally {
             server.close();
+        }
+    }
+
+    private static CompanionPreview preview(byte[] archive, String text) throws Exception {
+        return CompanionPreview.of(new CompanionProtocol.Incoming("B", archive, null, text), 1766400000000L);
+    }
+
+    private static CompanionPreview apple(String json) throws Exception {
+        return preview(zip("pass.json", json), null);
+    }
+
+    private static String jwt(String payload) {
+        java.util.Base64.Encoder b64 = java.util.Base64.getUrlEncoder().withoutPadding();
+        return b64.encodeToString("{\"alg\":\"RS256\"}".getBytes(StandardCharsets.UTF_8)) + "."
+                + b64.encodeToString(payload.getBytes(StandardCharsets.UTF_8)) + ".c2ln";
+    }
+
+    private static void testPreview() throws Exception {
+        String secret = "SECRET-4711";
+        String fields = "\"barcodes\":[{\"message\":\"" + secret + "\",\"altText\":\"" + secret + "\",\"format\":\"PKBarcodeFormatQR\"}],"
+                + "\"serialNumber\":\"" + secret + "\",\"eventTicket\":{\"primaryFields\":[{\"key\":\"a\",\"label\":\"Code\",\"value\":\"" + secret + "\"}]}";
+        CompanionPreview p = apple("{\"organizationName\":\"Acme\",\"description\":\"Summer\\u202e Party\\n\"," + fields + "}");
+        eq("Summer Party", p.title, "title without hidden characters");
+        eq("Acme", p.issuer, "issuer");
+        eq(1, p.count, "count");
+        eq(null, p.link, "no link");
+        p = apple("{\"logoText\":\"Logo\"," + fields + "}");
+        eq("Logo", p.title, "logo text before field values");
+        eq(null, p.issuer, "missing issuer");
+        p = apple("{" + fields + "}");
+        eq(null, p.title, "field value is no title");
+        check(p.type != null && !p.type.contains(secret), "type label");
+        eq(200, apple("{\"description\":\"" + "x".repeat(5000) + "\"," + fields + "}").title.length(), "long title");
+
+        p = preview(zip("order.json", "{\"orderNumber\":\"" + secret + "\",\"orderIdentifier\":\"" + secret
+                + "\",\"orderTypeIdentifier\":\"order.x\",\"merchant\":{\"displayName\":\"Shop\"}}"), null);
+        eq(null, p.title, "order number is no title");
+        eq("Shop", p.issuer, "merchant");
+        p = preview(zip("main.json", "{\"barCode\":{\"message\":\"" + secret + "\",\"format\":\"QR_CODE\"}}"), null);
+        eq(null, p.title, "espass without description");
+
+        String base = "{\"iss\":\"svc@example.com\",\"payload\":{\"eventTicketObjects\":[{\"id\":\"1." + secret + "\",\"barcode\":{\"type\":\"QR_CODE\",\"value\":\""
+                + secret + "\",\"alternateText\":\"" + secret + "\"},\"reservationInfo\":{\"confirmationCode\":\"" + secret + "\"},"
+                + "\"seatInfo\":{\"section\":{\"defaultValue\":{\"value\":\"" + secret + "\"}}}";
+        p = preview(null, "https://pay.google.com/gp/v/save/" + jwt(base + "}]}}"));
+        eq(null, p.title, "seat, confirmation code and barcode text are no title");
+        check(!p.type.contains(secret), "Google type label");
+        p = preview(null, jwt(base + ",\"issuerName\":\"Venue\",\"eventName\":{\"defaultValue\":{\"value\":\"Concert\"}}}]}}"));
+        eq("Concert", p.title, "Google title");
+        eq("Venue", p.issuer, "Google issuer");
+
+        File fixtures = new File(System.getProperty("passcatcher.fixtures"));
+        p = preview(Files.readAllBytes(new File(fixtures, "sample_bundle.pkpasses").toPath()), null);
+        check(p.count > 1 && p.title != null, "bundle count");
+        for (File f : fixtures.listFiles()) {
+            String name = f.getName();
+            if (!name.matches(".*\\.(pkpass|pkpasses|order|espass|url)")) continue;
+            boolean isText = name.endsWith(".url");
+            byte[] data = Files.readAllBytes(f.toPath());
+            String text = isText ? new String(data, StandardCharsets.UTF_8) : null;
+            try {
+                p = preview(isText ? null : data, text);
+            } catch (IOException | RuntimeException ex) {
+                check(name.contains("thin"), "preview of " + name + ": " + ex);
+                continue;
+            }
+            check(p.link == null && p.type != null, "offline preview of " + name);
+            String shown = p.title + p.issuer + p.type;
+            List<PassModel> passes = isText ? new ArrayList<>() : PkPassParser.parseAnyBundle(data, PassModel.SourceType.LOCAL_PKPASS, null, 1L);
+            for (PassModel m : passes) check(m.barcodeValue == null || !shown.contains(m.barcodeValue), "barcode hidden in " + name);
+        }
+
+        p = preview(null, "look: https://wallet-pass.example/dl/" + secret + "?token=" + secret);
+        check(p.link.startsWith("https://wallet-pass.example/") && !p.link.contains(secret), "redacted link");
+        eq(null, p.title, "link has no title");
+        for (String bad : new String[]{"hello", "http://plain.example/x", "javascript:alert(1)", "https://pay.google.com/gp/v/save/abc.def.ghi"}) {
+            try {
+                preview(null, bad);
+                check(false, "accepted " + bad);
+            } catch (IOException | RuntimeException expected) {
+                passed++;
+            }
+        }
+        try {
+            preview(zip("readme.txt", "x"), null);
+            check(false, "plain ZIP accepted");
+        } catch (IOException | RuntimeException expected) {
+            passed++;
+        }
+
+        Map<String, Object> saved = PkPassParser.parse(zip("pass.json", "{\"description\":\"D\"," + fields + "}"),
+                PassModel.SourceType.LOCAL_PKPASS, null, 1L).toMetadataMap();
+        check(!saved.toString().contains("safeTitle"), "preview title is not stored");
+    }
+
+    private static void testNetworkRanking() {
+        for (String good : new String[]{"wlan0", "wlan1", "swlan0", "ap0", "softap0", "ap_br_wlan2", "eth0", "rndis0", "usb0"}) {
+            eq(0, CompanionNetworks.rank(good), good);
+        }
+        for (String bad : new String[]{"lo", "rmnet0", "rmnet_data2", "r_rmnet_data0", "ccmni1", "wwan0", "v4-rmnet0", "clat4", "tun0", "tap0", "ppp0", "wg0", "p2p-wlan0-0"}) {
+            eq(-1, CompanionNetworks.rank(bad), bad);
+        }
+        eq(1, CompanionNetworks.rank("br0"), "unknown interface");
+        for (CompanionNetworks.Candidate c : CompanionNetworks.find()) {
+            check(c.address.isSiteLocalAddress(), "private address " + c.address);
+        }
+    }
+
+    /** A receiver with a fake clock and main thread, and a real server on loopback. */
+    private static final class Rig implements AutoCloseable {
+        final File dir;
+        final AtomicLong now = new AtomicLong(1_000_000L);
+        final java.util.concurrent.ExecutorService worker = java.util.concurrent.Executors.newSingleThreadExecutor();
+        final List<Object[]> scheduled = new ArrayList<>();
+        final CompanionReceiver receiver;
+        volatile List<CompanionNetworks.Candidate> networks = new ArrayList<>();
+        int renders;
+
+        Rig(File dir) throws Exception {
+            this.dir = dir;
+            networks.add(candidate("127.0.0.1"));
+            receiver = new CompanionReceiver(new CompanionPairings(dir, xorCipher()), () -> "Pixel\u202e", () -> networks, worker,
+                    (task, delay) -> { synchronized (scheduled) { scheduled.add(new Object[]{now.get() + delay, task}); } }, now::get);
+            receiver.setListener(() -> renders++);
+        }
+
+        static CompanionNetworks.Candidate candidate(String ip) throws IOException {
+            return new CompanionNetworks.Candidate("wlan0", InetAddress.getByName(ip));
+        }
+
+        void settle() throws Exception {
+            for (int i = 0; i < 6; i++) {
+                worker.submit(() -> { }).get();
+                List<Object[]> due = new ArrayList<>();
+                synchronized (scheduled) {
+                    for (Object[] s : scheduled) if ((Long) s[0] <= now.get()) due.add(s);
+                    scheduled.removeAll(due);
+                }
+                for (Object[] s : due) ((Runnable) s[1]).run();
+            }
+        }
+
+        CompanionReceiver.State advance(long millis) throws Exception {
+            for (long left = millis; left > 0; left -= 2000) {
+                now.addAndGet(Math.min(left, 2000));
+                settle();
+            }
+            settle();
+            return receiver.state();
+        }
+
+        CompanionReceiver.State state() throws Exception {
+            settle();
+            return receiver.state();
+        }
+
+        int port() {
+            String address = receiver.state().address;
+            int colon = address.indexOf(':');
+            return colon < 0 ? CompanionReceiver.PREFERRED_PORT : Integer.parseInt(address.substring(colon + 1));
+        }
+
+        Http post(String route, byte[] body) throws IOException {
+            return call(port(), "POST /pcc1/" + route + " HTTP/1.1\r\nHost: 127.0.0.1\r\n" + ORIGIN
+                    + "Content-Length: " + body.length + "\r\n\r\n", body);
+        }
+
+        String send(byte[] key, String header, byte[] content) throws Exception {
+            Browser b = new Browser(key);
+            Http hello = post("hello", b.hello);
+            if (hello.status != 200) return "HTTP " + hello.status;
+            b.accept(hello.body);
+            Http r = post("transfer", join(b.sid, b.seal(header, content)));
+            String result = String.valueOf(b.read(new CompanionProtocol.Reply(r.status, r.body)).get("result"));
+            lastPairingKey = b.keys.pairingKey;
+            return result;
+        }
+
+        byte[] lastPairingKey;
+
+        boolean reachable(int port) {
+            try {
+                new Socket(InetAddress.getByName("127.0.0.1"), port).close();
+                return true;
+            } catch (IOException ex) {
+                return false;
+            }
+        }
+
+        @Override public void close() {
+            receiver.close();
+            worker.shutdown();
+        }
+    }
+
+    private static void testReceiver() throws Exception {
+        File dir = Files.createTempDirectory("pc-receiver").toFile();
+        byte[] ticket = zip("pass.json", "{\"description\":\"Party\",\"organizationName\":\"Acme\",\"generic\":{}}");
+        try (Rig rig = new Rig(dir)) {
+            CompanionReceiver r = rig.receiver;
+            CompanionReceiver.Phase listening = CompanionReceiver.Phase.LISTENING;
+            eq(CompanionReceiver.Phase.OFF, rig.state().phase, "off at start");
+
+            r.open();
+            CompanionReceiver.State s = rig.state();
+            eq(listening, s.phase, "listening");
+            check(s.address.startsWith("127.0.0.1"), "address");
+            check(s.code != null && s.code.length() == 19, "first use shows a code");
+            byte[] boot = CompanionCrypto.bootKey(CompanionCrypto.normalizeCode(s.code));
+            int port = rig.port();
+
+            // Leaving the app stops listening, and the code survives until the user is back.
+            r.pause();
+            rig.settle();
+            check(!rig.reachable(port), "closed while in the background");
+            eq(null, r.bootKey(), "no pairing in the background");
+            check(!r.offer(new CompanionProtocol.Incoming("x", ticket, null, null)), "no pass in the background");
+            r.resume();
+            eq(s.code, rig.state().code, "same code after coming back");
+            check(rig.reachable(rig.port()), "listening again");
+
+            eq("paired", rig.send(boot, "{\"v\":1,\"kind\":\"pair\",\"name\":\"Firefox\"}", new byte[0]), "pair");
+            byte[] key = rig.lastPairingKey;
+            s = rig.state();
+            eq(listening, s.phase, "keeps listening after pairing");
+            eq(null, s.code, "code is gone");
+            eq("Firefox", s.pairedName, "paired name");
+            eq(1, s.pairings.size(), "one browser");
+            eq("HTTP 403", rig.send(boot, "{}", new byte[0]), "code works once");
+            eq("Pixel", r.phoneName(), "phone name is cleaned");
+
+            int before = rig.renders;
+            rig.advance(20_000);
+            eq(before, rig.renders, "no needless redraws");
+
+            port = rig.port();
+            eq("received", rig.send(key, header("archive", 1, ""), ticket), "archive");
+            s = rig.state();
+            eq(CompanionReceiver.Phase.PASS, s.phase, "waiting for the user");
+            eq("Firefox", s.sender, "sender");
+            eq("Party", s.preview.title, "preview title");
+            check(!rig.reachable(port), "not listening while a pass waits");
+            check(!r.accept(pass -> false), "busy importer");
+            eq(CompanionReceiver.Phase.PASS, rig.state().phase, "pass still waits");
+            r.pause();
+            r.resume();
+            eq(CompanionReceiver.Phase.PASS, rig.state().phase, "pass survives leaving the app");
+            byte[][] imported = new byte[1][];
+            check(r.accept(pass -> { imported[0] = pass.archive; return true; }), "accept");
+            check(Arrays.equals(ticket, imported[0]), "imported bytes");
+            eq(CompanionReceiver.Phase.OFF, rig.state().phase, "closed after import");
+            check(!r.accept(pass -> true), "accept only once");
+
+            // Declining returns to listening. The same transfer is not shown twice, a new one is.
+            r.open();
+            s = rig.state();
+            eq(null, s.code, "no code if a browser is paired");
+            eq(null, s.pairedName, "old message is gone");
+            eq("received", rig.send(key, header("archive", 1, ""), ticket), "late retry");
+            eq(listening, rig.state().phase, "late retry is not shown again");
+            eq("received", rig.send(key, header("text", 2, ""), "not a pass".getBytes(StandardCharsets.UTF_8)), "text");
+            s = rig.state();
+            check(s.unreadable && s.preview == null, "unreadable");
+            check(!r.accept(pass -> true), "unreadable cannot be imported");
+            r.decline();
+            eq(listening, rig.state().phase, "listening after decline");
+
+            // A waiting pass is dropped after five minutes, even in the background.
+            eq("received", rig.send(key, header("archive", 3, ""), ticket), "third");
+            rig.settle();
+            r.pause();
+            rig.advance(CompanionReceiver.WINDOW_MILLIS + 4000);
+            r.resume();
+            eq(listening, rig.state().phase, "old pass dropped");
+
+            // Time limit
+            port = rig.port();
+            eq(listening, rig.advance(CompanionReceiver.WINDOW_MILLIS - 20_000).phase, "still listening");
+            eq(CompanionReceiver.Phase.TIMED_OUT, rig.advance(24_000).phase, "timed out");
+            check(!rig.reachable(port), "closed after timeout");
+            r.startAgain();
+            eq(listening, rig.state().phase, "started again");
+
+            // A second code works next to paired browsers and expires on its own.
+            r.startPairing();
+            s = rig.state();
+            String second = s.code;
+            check(second != null, "second code");
+            eq("received", rig.send(key, header("archive", 4, ""), ticket), "paired browser works during pairing");
+            rig.settle();
+            rig.advance(10_000);
+            r.decline();
+            eq(second, rig.state().code, "code survives a pass");
+            s = rig.advance(CompanionReceiver.WINDOW_MILLIS - 6000);
+            eq(null, s.code, "code expired");
+            eq(listening, s.phase, "window is longer than the code");
+            eq("HTTP 403", rig.send(CompanionCrypto.bootKey(CompanionCrypto.normalizeCode(second)), "{}", new byte[0]), "expired code");
+
+            // Networks
+            r.startAgain();
+            rig.networks = new ArrayList<>();
+            eq(CompanionReceiver.Phase.NO_NETWORK, rig.advance(4000).phase, "network lost");
+            rig.networks = Arrays.asList(Rig.candidate("127.0.0.1"), Rig.candidate("127.0.0.2"));
+            s = rig.advance(4000);
+            eq(listening, s.phase, "network is back");
+            eq(1, s.alternatives.size(), "one alternative");
+            r.choose(s.alternatives.get(0).address);
+            check(rig.state().address.startsWith("127.0.0.2"), "alternative chosen");
+            rig.networks = Arrays.asList(Rig.candidate("127.0.0.1"));
+            check(rig.advance(4000).address.startsWith("127.0.0.1"), "falls back");
+            rig.networks = Arrays.asList(Rig.candidate("127.0.0.3"), Rig.candidate("127.0.0.1"));
+            check(rig.advance(4000).address.startsWith("127.0.0.1"), "a new network does not move a working one");
+
+            // Removing
+            r.remove(r.state().pairings.get(0).id);
+            s = rig.state();
+            eq(0, s.pairings.size(), "removed");
+            eq("HTTP 403", rig.send(key, header("archive", 5, ""), ticket), "removed browser");
+            r.close();
+            eq(CompanionReceiver.Phase.OFF, rig.state().phase, "closed");
+            eq(null, r.state().code, "code forgotten");
+
+            // Limit
+            CompanionPairings disk = new CompanionPairings(dir, xorCipher());
+            for (int i = 0; i < CompanionPairings.MAX_PAIRINGS; i++) disk.add("B" + i, CompanionCrypto.random(32), i);
+        }
+        try (Rig rig = new Rig(dir)) {
+            rig.receiver.open();
+            CompanionReceiver.State s = rig.state();
+            eq(8, s.pairings.size(), "loaded from disk");
+            check(!s.canPair(), "full");
+            rig.receiver.startPairing();
+            eq(null, rig.state().code, "no code when full");
+        }
+        // A damaged list is never replaced without asking.
+        Files.write(new File(dir, "companion-pairings.bin").toPath(), new byte[]{1, 2, 3});
+        try (Rig rig = new Rig(dir)) {
+            rig.receiver.open();
+            CompanionReceiver.State s = rig.state();
+            eq(CompanionReceiver.Phase.LOAD_FAILED, s.phase, "damaged list");
+            eq(null, s.code, "no pairing over a damaged list");
+            rig.receiver.retryLoading();
+            eq(CompanionReceiver.Phase.LOAD_FAILED, rig.state().phase, "still damaged");
+            rig.receiver.resetPairings();
+            s = rig.state();
+            eq(CompanionReceiver.Phase.LISTENING, s.phase, "usable after reset");
+            check(s.code != null, "pairing offered after reset");
+        } finally {
+            for (File f : dir.listFiles()) Files.delete(f.toPath());
+            Files.delete(dir.toPath());
         }
     }
 
