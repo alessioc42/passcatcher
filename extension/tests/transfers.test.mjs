@@ -231,6 +231,27 @@ test('what was sent expires quietly and is not replaced by the next file', async
   assert.notEqual(rig.transfers.addFile(second, ZIP, 'c.pkpass'), second);
 });
 
+test('an error belongs to one phone: with another one it is a new transfer', async () => {
+  for (const change of ['choose', 'remove', 'pair']) {
+    const rig = setup({ phones: ['one', 'two'], answers: ['unsupported', 'received'] });
+    await rig.transfers.loadPhones();
+    const id = rig.transfers.add({ kind: 'text', text: 'x' });
+    await rig.transfers.start(id, 'one');
+    await flush();
+    assert.deepEqual(rig.states(), ['error unsupported']);
+    if (change === 'choose') rig.transfers.choosePhone(id, 'two');
+    if (change === 'remove') rig.phones = rig.phones.slice(1);
+    await rig.transfers.loadPhones(change === 'pair');
+    assert.deepEqual([rig.states(), rig.item(id).phoneId], [['idle'], 'two'], change);
+    rig.transfers.retry(id);
+    assert.equal(rig.sent.length, 1);
+    await rig.transfers.start(id, 'two');
+    await flush();
+    assert.equal(rig.sent[1].address, 'two:1');
+    assert.notEqual(rig.sent[0].transferId, rig.sent[1].transferId);
+  }
+});
+
 test('a corrected address is tried at once', async () => {
   const rig = setup({ answers: [new CompanionError('unreachable'), 'received'] });
   await rig.transfers.loadPhones();

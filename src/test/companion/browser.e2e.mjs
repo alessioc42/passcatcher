@@ -178,9 +178,11 @@ function suite(engine) {
     /** The tab in which files are chosen, opened from the popup, which closes. */
     async function fileTab(popup) {
       const known = new Set((await browser.tabs()).map((tab) => tab.id));
-      // Its page goes away during the click.
-      await popup.click('#choose').catch(() => {});
-      const tab = await browser.newPage(`${browser.base}popup.html?file=`, known);
+      // Its page goes away during the click, which may look like an error.
+      const problem = await popup.click('#choose').then(() => null, (error) => error);
+      const tab = await browser.newPage(`${browser.base}popup.html?file=`, known).catch((error) => {
+        throw new Error(`${error.message}, the click: ${problem?.message ?? 'worked'}`);
+      });
       await tab.waitFor(() => document.getElementById('source').getClientRects().length, [], 'the file field');
       await until(async () => !await browser.findPopup(), 'the popup to close');
       return tab;

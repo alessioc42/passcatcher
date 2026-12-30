@@ -250,7 +250,7 @@ export class Transfers {
     job.running = true;
     // While waiting, the state stays put unless the attempt gets as far as uploading.
     const uploading = item.state === 'waiting'
-      ? setTimeout(() => this.#set(item, 'sending'), UPLOADING_MILLIS) : undefined;
+      ? setTimeout(() => { if (item.job === job) this.#set(item, 'sending'); }, UPLOADING_MILLIS) : undefined;
     if (item.state !== 'waiting') this.#set(item, 'sending');
 
     const content = item.kind === 'text' ? { text: item.text } : { bytes: item.bytes, filename: item.filename };
@@ -288,6 +288,8 @@ export class Transfers {
     this.changed();
     // An attempt may be on its way to the other phone.
     if (moved && item.state === 'waiting') this.#deliver(item, newTransferId());
+    // What went wrong was about the other phone, and so was the transfer id.
+    if (moved && item.state === 'error') this.#rest(item);
   }
 
   /** Reads the phones again after a change. `paired` is true if one has just been added. */
@@ -299,12 +301,13 @@ export class Transfers {
       if (item.phoneId && !this.#phoneFor(item)) {
         // The phone was removed. What was on its way must not go to another one by itself.
         item.phoneId = null;
-        if (BUSY.includes(item.state)) {
+        if (BUSY.includes(item.state) || item.state === 'error') {
           this.#abandon(item);
           this.#rest(item);
         }
       } else if (paired && !BUSY.includes(item.state)) {
         item.phoneId = null; // The phone that was just paired is the one the user wants.
+        if (item.state === 'error') this.#rest(item);
       } else if (item.state === 'waiting' && before.get(item.phoneId) !== this.#phoneFor(item).address) {
         this.#deliver(item, item.transferId); // An attempt at the old address would only time out.
       }

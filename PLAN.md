@@ -422,6 +422,7 @@ Also reviewed by Gemini 4 Neon (`high`), round after round until nothing substan
 | 4 | Two windows again: one that closed took the waiting pass with it, and in split screen one could stop listening under the other's sheet. Testing this showed that the sheet and questions could also appear in the wrong window |
 | 5, 6 | The first fix for questions in the wrong window was too broad and has been replaced |
 | 7 (popup) | Choosing another phone during a download lost the pass, a new download could take the place of the pass in the file tab, a corrected address was not used at once, and the notice about a lost pass could get lost itself |
+| 8 (popup) | Commands that arrived together with a changed address did not wait for it, and **Retry** kept the old transfer number for a different phone |
 
 Not adopted: a separate parser that reads only the title and issuer (a second parser is a second risk), and a token for the launcher shortcut (it only opens the sheet), and a hard limit when ten passes are already on their way (it would silently drop one that the user has sent).
 

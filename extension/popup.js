@@ -28,12 +28,26 @@ let phonesView = false;
 let pairingAnother = false;
 /** What is wrong with a chosen file: `too_large`, `not_zip` or `unreadable`. */
 let fileProblem = null;
+/** What look() returned when the page was last drawn. */
+let shown = null;
 let phoneIdForLink = null;
 
 function tell(what, more = {}) {
   const message = { do: what, ...more };
-  if (port) port.postMessage(message);
-  else unsent.push(message);
+  unsent.push(message);
+  flush();
+}
+
+/** Keeps what cannot be sent until the background is back. */
+function flush() {
+  try {
+    while (port && unsent.length) {
+      port.postMessage(unsent[0]);
+      unsent.shift();
+    }
+  } catch {
+    // Disconnected. connect() tries again.
+  }
 }
 
 function connect() {
@@ -47,7 +61,7 @@ function connect() {
     port = null;
     setTimeout(connect, 200);
   });
-  for (const message of unsent.splice(0)) port.postMessage(message);
+  flush();
 }
 
 function takeState(next) {
@@ -57,7 +71,6 @@ function takeState(next) {
   const ids = next.items.map((item) => item.id);
   const fresh = ids.some((id) => !known.has(id));
   known = new Set(ids);
-  const before = selectedId;
   if (next.select) selectedId = next.select;
   else if (first && fileFor) selectedId = Number(fileFor);
   // What the user is looking at never changes by itself. The tab only shows what it was opened for or has added.
@@ -66,7 +79,7 @@ function takeState(next) {
     selectedId = isTab || typing ? null : ids.at(-1) ?? null;
   }
   if (selectedId !== null) composing = false;
-  if (selectedId !== before) fileProblem = null;
+  if (look() !== shown) fileProblem = null; // It was about what is no longer on screen.
   if (wasPairing && next.pairing.state === 'paired') {
     phonesView = pairingAnother = false;
     $('code').value = '';
@@ -75,6 +88,7 @@ function takeState(next) {
 }
 
 const selected = () => state.items.find((item) => item.id === selectedId);
+const look = () => JSON.stringify([selectedId, selected()?.state, selected()?.reason]);
 const noPhone = () => state.phonesLoaded && state.phones.length === 0;
 
 // ---------------------------------------------------------------------------------------------- texts
@@ -173,6 +187,7 @@ function shortStatus(item) {
 
 function render() {
   const focused = document.activeElement;
+  shown = look();
   const pairView = phonesView || noPhone();
   $('send-view').hidden = pairView;
   $('phones-view').hidden = !pairView;
@@ -217,9 +232,12 @@ function renderSendView() {
   // The address is only interesting when the phone does not answer as expected.
   $('address-row').hidden = !phone || !(current === 'waiting' || (current === 'error' && reason !== 'too_large' && reason !== 'unsupported'));
   $('address-label').textContent = phone ? t('addressOf', phone.name) : '';
-  if (phone && (document.activeElement !== $('address') || $('address').dataset.phone !== phone.id)) {
+  // Something mistyped stays, with its error, until the user corrects it.
+  const { dataset } = $('address');
+  if (phone && (dataset.phone !== phone.id || dataset.saved !== phone.address)) {
     $('address').value = phone.address;
-    $('address').dataset.phone = phone.id;
+    dataset.phone = phone.id;
+    dataset.saved = phone.address;
     markAddress(true);
   }
 

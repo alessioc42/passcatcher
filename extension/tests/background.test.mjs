@@ -117,6 +117,12 @@ beforeEach(async () => {
   await settle();
   for (const key of Object.keys(stored)) delete stored[key];
   await received();
+  phones.length = 0;
+  const port = connect();
+  port.tell({ do: 'rename', phoneId: 'none', name: 'x' }); // Reads the phones again.
+  await settle();
+  assert.deepEqual([port.state.phones, port.state.storageFailed], [[], false]);
+  port.close();
   popups = 0;
   downloads.clear();
 });
@@ -213,7 +219,6 @@ test('the popup comes back once access is allowed, if the question had closed it
   popup.close();
   await events.granted();
   assert.equal(popups, 1);
-  phones.length = 0;
 });
 
 test('a window that is closing does not stop anything', async () => {
@@ -244,7 +249,20 @@ test('commands wait for a change of the phones, and links only go to the phone o
   await settle();
   assert.deepEqual(popup.state.items.map((entry) => entry.reason), ['denied', '']);
   popup.close();
-  phones.length = 0;
+});
+
+test('a database that fails is tried again with the next window', async () => {
+  const { open } = indexedDB;
+  indexedDB.open = () => { throw new Error('broken'); };
+  const popup = connect();
+  popup.tell({ do: 'rename', phoneId: 'p', name: 'x' });
+  await settle();
+  assert.equal(popup.state.storageFailed, true);
+  popup.close(); // The phones are still known, so sending works.
+  const next = connect();
+  assert.equal(next.state.storageFailed, false);
+  indexedDB.open = open;
+  next.close();
 });
 
 test('unknown commands and files that are no pass are ignored', async () => {

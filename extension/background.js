@@ -197,12 +197,16 @@ const commands = {
   removePhone: ({ phoneId }) => changePhones(() => pairings.remove(phoneId)),
 };
 
+const CHANGES_PHONES = ['address', 'rename', 'removePhone'];
+
 api.runtime.onConnect.addListener((port) => {
   windows.add(port);
   port.onMessage.addListener((message) => {
     if (!Object.hasOwn(commands, message.do)) return;
-    // Not part of the queue itself: a download or pairing must not hold up everything else.
-    phoneWork.then(() => { commands[message.do](message, port); });
+    // Changes of the phones join the queue at once, so that whatever comes next waits for them. The others are not
+    // part of the queue: a download or pairing must not hold up everything else.
+    if (CHANGES_PHONES.includes(message.do)) commands[message.do](message);
+    else phoneWork.then(() => { commands[message.do](message, port); });
   });
   port.onDisconnect.addListener(() => {
     windows.delete(port);
@@ -210,9 +214,11 @@ api.runtime.onConnect.addListener((port) => {
     // What the last window has shown need not be shown again.
     notice = null;
     if (pairing.state === 'paired' || pairing.state === 'error') pairing = { state: 'idle', reason: '' };
+    if (transfers.snapshot().phonesLoaded) storageFailed = false;
     publish();
   });
   publish();
+  if (storageFailed) changePhones(() => {}); // Perhaps it works now.
 });
 
 // Chromium closes the popup for its question. After a yes the popup comes back to show how it goes. A no is not

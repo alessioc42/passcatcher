@@ -183,12 +183,20 @@ class Page {
   /** A real click with the mouse, so that the page sees a user gesture. */
   async click(selector) {
     await this.front();
-    const point = await this.waitFor((css) => {
-      const element = document.querySelector(css);
-      if (!element || element.disabled || element.getClientRects().length === 0) return null;
-      element.scrollIntoView({ block: 'center' });
-      const box = element.getBoundingClientRect();
-      return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+    // The popup may still be changing its size, so the place must stay the same for a moment.
+    const point = await this.waitFor(async (css) => {
+      const find = () => {
+        const element = document.querySelector(css);
+        if (!element || element.disabled || element.getClientRects().length === 0) return null;
+        element.scrollIntoView({ block: 'center' });
+        const box = element.getBoundingClientRect();
+        const place = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+        return element.contains(document.elementFromPoint(place.x, place.y)) ? place : null;
+      };
+      const before = JSON.stringify([find(), innerWidth, innerHeight]);
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      const place = find();
+      return JSON.stringify([place, innerWidth, innerHeight]) === before ? place : null;
     }, [selector], `${selector} to be clickable`);
     await this.mouse(point);
   }
