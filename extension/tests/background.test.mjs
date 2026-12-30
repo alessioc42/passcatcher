@@ -17,11 +17,18 @@ globalThis.chrome = {
   },
   storage: {
     session: {
-      get: async (key) => (key in stored ? { [key]: structuredClone(stored[key]) } : {}),
+      get: async (key) => (key === null ? structuredClone(stored)
+        : key in stored ? { [key]: structuredClone(stored[key]) } : {}),
+      remove: async (keys) => { for (const key of [keys].flat()) delete stored[key]; },
       set: async (values) => { Object.assign(stored, structuredClone(values)); },
     },
   },
-  tabs: { create: async ({ url }) => { tabs.push(url); } },
+  tabs: {
+    create: async ({ url }) => {
+      if (tabs.broken) throw new Error('no window');
+      tabs.push(url);
+    },
+  },
   contextMenus: {
     removeAll: async () => { menus.length = 0; },
     create: (menu) => menus.push(menu),
@@ -117,4 +124,14 @@ test('context menu and toolbar', async () => {
   tabs.length = 0;
   events.action();
   assert.deepEqual(tabs, ['chrome-extension://self/send.html']);
+});
+
+test('links do not stay behind when a page never reads them', async () => {
+  stored['handoff:old'] = { kind: 'text', text: 'https://example.com/secret', at: Date.now() - 120_000 };
+  stored['handoff:new'] = { kind: 'text', text: 'https://example.com/other', at: Date.now() };
+  tabs.broken = true;
+  events.menu({ menuItemId: 'send-link', linkUrl: 'https://example.com/x' });
+  await settle();
+  tabs.broken = false;
+  assert.deepEqual(Object.keys(stored), ['handoff:new']);
 });

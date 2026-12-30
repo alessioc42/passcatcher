@@ -46,7 +46,8 @@ final class CompanionPreview {
             case INVALID:
                 throw new IOException("No wallet link");
             default:
-                return new CompanionPreview(null, null, null, 1, PassModel.redactUrl(input));
+                return new CompanionPreview(null, null, null, 1,
+                        CompanionProtocol.cleanText(PassModel.redactUrl(input), MAX_CHARS));
         }
     }
 

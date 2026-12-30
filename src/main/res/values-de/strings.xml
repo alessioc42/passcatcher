@@ -293,6 +293,8 @@
     <string name="companion_use_address">Keine Verbindung? Versuche %1$s</string>
     <string name="companion_no_network">Kein lokales Netzwerk</string>
     <string name="companion_no_network_desc">Verbinde dich mit demselben WLAN wie dein Computer oder schalte den Hotspot ein. Mobile Daten funktionieren hierfür nicht.</string>
+    <string name="companion_blocked">Empfang im Netzwerk nicht möglich</string>
+    <string name="companion_blocked_desc">Erlaube PassCatcher in den App-Einstellungen die Berechtigung „Netzwerk“, falls dein System sie anbietet. PassCatcher versucht es weiter.</string>
     <string name="companion_loading">Wird gestartet …</string>
     <string name="companion_timed_out">Nach 5 Minuten beendet</string>
     <string name="companion_timed_out_desc">PassCatcher empfängt nur, solange du es brauchst.</string>

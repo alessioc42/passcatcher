@@ -44,13 +44,14 @@ final class CompanionSheet {
 
     void show() {
         if (dialog == null) createDialog();
-        UiKit.applyScreenPrivacy(dialog, app.isScreenPrivacyEnabled());
+        else UiKit.applyScreenPrivacy(dialog, app.isScreenPrivacyEnabled());
         receiver.setListener(listener);
         render();
     }
 
     /** Removes the window but leaves the receiver as it is, for example during a rotation. */
     void detach() {
+        receiver.clearListener(listener);
         if (dialog == null) return;
         dialog.setOnDismissListener(null); // It would be called later and close the receiver.
         dialog.dismiss();
@@ -78,6 +79,7 @@ final class CompanionSheet {
         dialog.setContentView(root);
         dialog.setOnDismissListener(d -> {
             dialog = null;
+            receiver.clearListener(listener);
             receiver.close();
         });
         Window w = dialog.getWindow();
@@ -87,6 +89,7 @@ final class CompanionSheet {
             w.setGravity(Gravity.BOTTOM);
             w.setDimAmount(0.52f);
         }
+        UiKit.applyScreenPrivacy(dialog, app.isScreenPrivacyEnabled());
         dialog.show();
     }
 
@@ -121,6 +124,10 @@ final class CompanionSheet {
             case NO_NETWORK:
                 heading(R.string.companion_no_network);
                 body(R.string.companion_no_network_desc);
+                break;
+            case BLOCKED:
+                heading(R.string.companion_blocked);
+                body(R.string.companion_blocked_desc);
                 break;
             case TIMED_OUT:
                 heading(R.string.companion_timed_out);
@@ -222,7 +229,8 @@ final class CompanionSheet {
             Button accept = button(R.string.companion_import, true, () -> {
                 if (SystemClock.uptimeMillis() - confirmSince < TAP_GUARD_MILLIS) return;
                 boolean started = receiver.accept(pass -> app.enqueueIfIdle(PassCatcherApp.ImportRequest.fromCompanion(pass)));
-                if (!started) Toast.makeText(activity, R.string.companion_import_busy, Toast.LENGTH_LONG).show();
+                if (started) detach(); // Before the import shows its own dialogs.
+                else if (receiver.state().phase == CompanionReceiver.Phase.PASS) Toast.makeText(activity, R.string.companion_import_busy, Toast.LENGTH_LONG).show();
             });
             accept.setFilterTouchesWhenObscured(true);
         }

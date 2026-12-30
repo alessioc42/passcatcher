@@ -293,6 +293,8 @@
     <string name="companion_use_address">Not connecting? Try %1$s</string>
     <string name="companion_no_network">No local network</string>
     <string name="companion_no_network_desc">Connect to the same Wi-Fi as your computer, or turn on the hotspot. Mobile data does not work for this.</string>
+    <string name="companion_blocked">Cannot listen on the network</string>
+    <string name="companion_blocked_desc">Allow the Network permission for PassCatcher in the app settings, if your system has one. PassCatcher keeps trying.</string>
     <string name="companion_loading">Starting…</string>
     <string name="companion_timed_out">Stopped after 5 minutes</string>
     <string name="companion_timed_out_desc">PassCatcher only listens while you need it.</string>

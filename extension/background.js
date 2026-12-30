@@ -10,11 +10,21 @@ const MENU_ID = 'send-link';
 // A download older than this when first reported is history being replayed, not something that just happened.
 const FRESH_MILLIS = 60_000;
 const MAX_REMEMBERED = 100;
+const HANDOFF_MILLIS = 60_000;
 
 async function openSendPage(handoff) {
   const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+  // Pages that were closed before they could read their handoff leave it behind.
+  const stale = Object.entries(await api.storage.session.get(null))
+    .filter(([name, value]) => name.startsWith('handoff:') && !(Date.now() - value.at < HANDOFF_MILLIS));
+  await api.storage.session.remove(stale.map(([name]) => name));
   await api.storage.session.set({ [`handoff:${key}`]: { ...handoff, at: Date.now() } });
-  await api.tabs.create({ url: api.runtime.getURL(`send.html#${key}`) });
+  try {
+    await api.tabs.create({ url: api.runtime.getURL(`send.html#${key}`) });
+  } catch (error) {
+    await api.storage.session.remove(`handoff:${key}`);
+    throw error;
+  }
 }
 
 async function createMenu() {

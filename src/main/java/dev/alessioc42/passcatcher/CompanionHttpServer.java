@@ -162,7 +162,7 @@ final class CompanionHttpServer implements Closeable {
     }
 
     /** Reads with both an idle timeout and an absolute deadline. */
-    private static final class TimedInput {
+    static final class TimedInput {
         private final Socket socket;
         private final InputStream in;
         private long deadline;
@@ -282,6 +282,8 @@ final class CompanionHttpServer implements Closeable {
             byte[] sealed = new byte[length - sid.length];
             in.readFully(sealed, 0, sealed.length);
             return protocol.transfer(session, sealed, 0, sealed.length);
+        } catch (OutOfMemoryError ex) {
+            return CompanionProtocol.Reply.error(503);
         } finally {
             upload.release();
         }

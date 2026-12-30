@@ -299,8 +299,11 @@ async function refreshPhones() {
   const first = !phonesLoaded;
   phones = listed;
   phonesLoaded = true;
+  // A pass that is on its way must never switch to another phone by itself.
+  const interrupted = busy() && previous && !selectedPhone();
+  if (interrupted) abandonJob();
   // A phone that was just paired is the one the user wants. Otherwise keep the choice.
-  const added = phones.filter((phone) => !known.has(phone.id));
+  const added = busy() && !interrupted ? [] : phones.filter((phone) => !known.has(phone.id));
   if (added.length) selectedId = added.at(-1).id;
   else if (!selectedPhone()) selectedId = phones.at(-1)?.id ?? null;
   renderPhones();
@@ -309,7 +312,8 @@ async function refreshPhones() {
   if (current?.id !== previous?.id || current?.name !== previous?.name
     || (current?.address !== previous?.address && document.activeElement !== ui.address)) showAddress();
   const reason = ui.status.dataset.reason;
-  if (!first && state() === 'idle' && (reason === 'no_phone' || phones.length === 0)) showReady();
+  if (interrupted) showReady();
+  else if (!first && state() === 'idle' && (reason === 'no_phone' || phones.length === 0)) showReady();
   else render();
 }
 
@@ -337,14 +341,14 @@ async function takeFile(file) {
 }
 
 ui.send.addEventListener('click', (event) => {
-  // Must stay first: browsers only show the permission prompt while the click is being handled.
-  const permission = item?.kind === 'file' && !item.bytes && item.origin
-    ? api.permissions.request({ origins: [item.origin] }) : null;
   event.preventDefault();
   if (!item || !takeAddress()) {
     ui.address.focus();
     return;
   }
+  // Nothing may be awaited before this: browsers only show the prompt while the click is being handled.
+  const permission = item.kind === 'file' && !item.bytes && item.origin
+    ? api.permissions.request({ origins: [item.origin] }) : null;
   load(permission).then((ready) => {
     if (ready) deliver(newTransferId());
   });

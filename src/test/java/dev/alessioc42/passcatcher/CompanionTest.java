@@ -37,6 +37,7 @@ final class CompanionTest {
         testHttp();
         testHttpLimits();
         testPreview();
+        testTimeLimits();
         testNetworkRanking();
         testReceiver();
         return passed;
@@ -392,6 +393,8 @@ final class CompanionTest {
 
             Http ok = call(port, "OPTIONS /pcc1/hello HTTP/1.1\r\n" + h + ORIGIN + "\r\n", null);
             eq(204, ok.status, "preflight");
+            eq(403, call(port, "OPTIONS /pcc1/hello HTTP/1.1\r\n" + h + "Origin: https://evil.example\r\n\r\n", null).status, "preflight from a website");
+            eq(403, call(port, "OPTIONS /pcc1/hello HTTP/1.1\r\nHost: rebind.example\r\n" + ORIGIN + "\r\n", null).status, "preflight with a host name");
             check(ok.head.contains("Access-Control-Allow-Origin: chrome-extension://abcdefghijklmnop\r\n")
                     && ok.head.contains("Access-Control-Allow-Headers: content-type"), "preflight headers");
 
@@ -567,6 +570,7 @@ final class CompanionTest {
         }
 
         p = preview(null, "look: https://wallet-pass.example/dl/" + secret + "?token=" + secret);
+        eq(200, preview(null, "https://" + "a".repeat(100_000) + ".example/x").link.length(), "long link");
         check(p.link.startsWith("https://wallet-pass.example/") && !p.link.contains(secret), "redacted link");
         eq(null, p.title, "link has no title");
         for (String bad : new String[]{"hello", "http://plain.example/x", "javascript:alert(1)", "https://pay.google.com/gp/v/save/abc.def.ghi"}) {
@@ -587,6 +591,33 @@ final class CompanionTest {
         Map<String, Object> saved = PkPassParser.parse(zip("pass.json", "{\"description\":\"D\"," + fields + "}"),
                 PassModel.SourceType.LOCAL_PKPASS, null, 1L).toMetadataMap();
         check(!saved.toString().contains("safeTitle"), "preview title is not stored");
+    }
+
+    /** A client that keeps sending a little must not get around the total time limit. */
+    private static void testTimeLimits() throws Exception {
+        InetAddress local = InetAddress.getByName("127.0.0.1");
+        try (java.net.ServerSocket listener = new java.net.ServerSocket(0, 1, local);
+             Socket client = new Socket(local, listener.getLocalPort()); Socket accepted = listener.accept()) {
+            Thread drip = new Thread(() -> {
+                try {
+                    for (int i = 0; i < 100; i++) {
+                        client.getOutputStream().write(1);
+                        Thread.sleep(20);
+                    }
+                } catch (IOException | InterruptedException ignored) { /* The test is over. */ }
+            });
+            drip.start();
+            CompanionHttpServer.TimedInput in = new CompanionHttpServer.TimedInput(accepted, 200);
+            long start = System.nanoTime();
+            try {
+                in.readFully(new byte[1000], 0, 1000);
+                check(false, "slow client accepted");
+            } catch (java.net.SocketTimeoutException expected) {
+                passed++;
+            }
+            check(System.nanoTime() - start < 1_500_000_000L, "stopped in time");
+            drip.interrupt();
+        }
     }
 
     private static void testNetworkRanking() {
@@ -648,6 +679,12 @@ final class CompanionTest {
         CompanionReceiver.State state() throws Exception {
             settle();
             return receiver.state();
+        }
+
+        int waitingTasks() {
+            synchronized (scheduled) {
+                return scheduled.size();
+            }
         }
 
         int port() {
@@ -815,6 +852,65 @@ final class CompanionTest {
             r.close();
             eq(CompanionReceiver.Phase.OFF, rig.state().phase, "closed");
             eq(null, r.state().code, "code forgotten");
+
+            // Leaving the app or running into the time limit leaves nothing running.
+            r.open();
+            rig.settle();
+            r.pause();
+            rig.advance(4000);
+            eq(0, rig.waitingTasks(), "idle in the background");
+            r.resume();
+            eq(CompanionReceiver.Phase.TIMED_OUT, rig.advance(CompanionReceiver.WINDOW_MILLIS + 4000).phase, "timed out again");
+            eq(0, rig.waitingTasks(), "idle after the time limit");
+
+            // One code, several browsers at once: exactly one is paired.
+            r.startAgain();
+            byte[] shared = CompanionCrypto.bootKey(CompanionCrypto.normalizeCode(rig.state().code));
+            java.util.concurrent.atomic.AtomicInteger winners = new java.util.concurrent.atomic.AtomicInteger();
+            List<Thread> rivals = new ArrayList<>();
+            for (int i = 0; i < 6; i++) {
+                Thread t = new Thread(() -> {
+                    if (r.completePairing(shared, "Rival", CompanionCrypto.random(32)) == CompanionProtocol.PairResult.PAIRED) winners.incrementAndGet();
+                });
+                rivals.add(t);
+                t.start();
+            }
+            for (Thread t : rivals) t.join();
+            eq(1, winners.get(), "one winner per code");
+            eq(1, rig.state().pairings.size(), "one pairing per code");
+
+            // While a pass waits, a code on screen must not work.
+            r.startPairing();
+            byte[] open = CompanionCrypto.bootKey(CompanionCrypto.normalizeCode(rig.state().code));
+            check(Arrays.equals(open, r.bootKey()), "code is active");
+            check(r.offer(new CompanionProtocol.Incoming("x", ticket, null, null)), "offer");
+            eq(null, r.bootKey(), "no pairing while a pass waits");
+            eq(CompanionProtocol.PairResult.REJECTED, r.completePairing(open, "y", new byte[32]), "late pairing");
+            r.decline();
+
+            // The address exists but cannot be used, as without the Network permission on GrapheneOS.
+            rig.networks = Arrays.asList(Rig.candidate("192.0.2.1"));
+            eq(CompanionReceiver.Phase.BLOCKED, rig.advance(4000).phase, "blocked");
+            rig.networks = Arrays.asList(Rig.candidate("127.0.0.1"));
+            eq(listening, rig.advance(4000).phase, "works once allowed");
+
+            // An old screen cannot remove the listener of its successor.
+            Runnable mine = () -> rig.renders++;
+            r.setListener(mine);
+            r.clearListener(() -> { });
+            before = rig.renders;
+            r.startAgain();
+            r.close();
+            rig.settle();
+            check(rig.renders > before, "listener kept");
+            r.clearListener(mine);
+            before = rig.renders;
+            r.open();
+            rig.settle();
+            eq(before, rig.renders, "listener removed");
+            r.remove(r.state().pairings.get(0).id);
+            r.close();
+            rig.settle();
 
             // Limit
             CompanionPairings disk = new CompanionPairings(dir, xorCipher());

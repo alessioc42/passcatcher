@@ -28,7 +28,7 @@ final class CompanionReceiver implements CompanionProtocol.Host {
         void schedule(Runnable task, long delayMillis);
     }
 
-    enum Phase { OFF, LOADING, LOAD_FAILED, NO_NETWORK, LISTENING, TIMED_OUT, PASS }
+    enum Phase { OFF, LOADING, LOAD_FAILED, NO_NETWORK, BLOCKED, LISTENING, TIMED_OUT, PASS }
 
     /** Immutable picture for the UI. */
     static final class State {
@@ -98,7 +98,8 @@ final class CompanionReceiver implements CompanionProtocol.Host {
     private boolean loaded;
     private boolean loadFailed;
     private boolean timedOut;
-    private boolean checkScheduled;
+    private boolean blocked;
+    private long checkAt = Long.MAX_VALUE;
     private long deadline;
     private String code;
     private byte[] boot;
@@ -137,6 +138,11 @@ final class CompanionReceiver implements CompanionProtocol.Host {
     synchronized void setListener(Runnable next) {
         listener = next;
         published = null;
+    }
+
+    /** Only has an effect if this listener is still the current one. */
+    synchronized void clearListener(Runnable old) {
+        if (listener == old) listener = null;
     }
 
     synchronized boolean isOpen() {
@@ -242,7 +248,11 @@ final class CompanionReceiver implements CompanionProtocol.Host {
     boolean accept(Predicate<CompanionProtocol.Incoming> importer) {
         CompanionProtocol.Incoming pass;
         synchronized (this) {
-            if (pending == null || preview == null || clock.getAsLong() >= pendingDeadline) return false;
+            if (pending == null || preview == null) return false;
+            if (clock.getAsLong() >= pendingDeadline) {
+                decline();
+                return false;
+            }
             pass = pending;
         }
         if (!importer.test(pass)) return false;
@@ -258,6 +268,7 @@ final class CompanionReceiver implements CompanionProtocol.Host {
                 : !loaded ? Phase.LOADING
                 : timedOut ? Phase.TIMED_OUT
                 : listening ? Phase.LISTENING
+                : blocked ? Phase.BLOCKED
                 : found.isEmpty() ? Phase.NO_NETWORK : Phase.LOADING;
         List<CompanionNetworks.Candidate> alternatives = new ArrayList<>();
         if (phase == Phase.LISTENING) {
@@ -279,7 +290,7 @@ final class CompanionReceiver implements CompanionProtocol.Host {
 
     @Override
     public synchronized byte[] bootKey() {
-        return open && visible && boot != null && clock.getAsLong() < codeDeadline ? boot : null;
+        return open && visible && pending == null && boot != null && clock.getAsLong() < codeDeadline ? boot : null;
     }
 
     @Override
@@ -294,6 +305,7 @@ final class CompanionReceiver implements CompanionProtocol.Host {
             if (current == null || !MessageDigest.isEqual(current, usedBootKey)) {
                 return CompanionProtocol.PairResult.REJECTED;
             }
+            if (pairings.snapshot().size() >= CompanionPairings.MAX_PAIRINGS) return CompanionProtocol.PairResult.FULL;
             dropCode(); // One attempt, whatever happens next.
         }
         boolean added;
@@ -322,8 +334,8 @@ final class CompanionReceiver implements CompanionProtocol.Host {
         preview = null;
         unreadable = false;
         pendingDeadline = clock.getAsLong() + WINDOW_MILLIS;
+        update(); // Stops listening first. Reading a large pass takes a moment.
         worker.execute(() -> read(incoming));
-        update();
         return true;
     }
 
@@ -451,6 +463,7 @@ final class CompanionReceiver implements CompanionProtocol.Host {
             server = null;
             boundTo = null;
         }
+        boolean failed = false;
         if (server == null && target != null) {
             try {
                 server = new CompanionHttpServer(protocol, target, PREFERRED_PORT);
@@ -458,23 +471,35 @@ final class CompanionReceiver implements CompanionProtocol.Host {
                 boundTo = target;
             } catch (IOException ex) {
                 server = null; // The next check tries again.
+                failed = true;
             }
         }
 
         synchronized (this) {
             listeningOn = boundTo;
             listeningPort = server == null ? 0 : server.port();
+            blocked = failed;
             publish();
-            if (open && !checkScheduled) {
-                checkScheduled = true;
-                main.schedule(this::check, CHECK_MILLIS);
-            }
+            scheduleCheck();
         }
     }
 
-    private void check() {
+    /** Looks at the network while listening, and at the clock while a pass waits. Otherwise stays idle. */
+    private void scheduleCheck() {
+        long now = clock.getAsLong();
+        long next;
+        if (open && pending != null) next = Math.max(now, pendingDeadline);
+        else if (open && visible && loaded && !timedOut) next = now + CHECK_MILLIS;
+        else return;
+        if (next >= checkAt) return; // An earlier check is on its way.
+        checkAt = next;
+        main.schedule(() -> check(next), next - now);
+    }
+
+    private void check(long time) {
         synchronized (this) {
-            checkScheduled = false;
+            if (checkAt != time) return; // Replaced by an earlier one.
+            checkAt = Long.MAX_VALUE;
         }
         worker.execute(this::reconcile);
     }

@@ -216,7 +216,7 @@ final class CompanionProtocol {
         int size = plain.length - start;
 
         if (session.pairing == null) {
-            if (!"pair".equals(kind)) return "unsupported";
+            if (!"pair".equals(kind) || size != 0) return "unsupported";
             PairResult result = host.completePairing(session.bootKey,
                     cleanName(MiniJson.getString(header, "name")), session.keys.pairingKey);
             if (result == PairResult.PAIRED) {

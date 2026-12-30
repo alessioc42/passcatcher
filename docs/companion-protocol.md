@@ -75,7 +75,7 @@ The reply is `{"v":1,"result":"…"}`:
 | `too_large` | Content above the limit |
 | `unsupported` | Unknown kind or version, not allowed with this key, or not an archive |
 | `paired` | Pairing saved. The reply also has `name`, the phone name |
-| `full` | The phone already has 8 paired browsers. The code stays valid |
+| `full` | The phone already has 8 paired browsers. The code stays valid. The app normally shows no code in this case |
 
 ## HTTP status codes
 

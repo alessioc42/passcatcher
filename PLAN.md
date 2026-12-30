@@ -174,7 +174,7 @@ Plain HTTP errors are unauthenticated. The extension treats them as hints and ne
 | Passive listener on the network | Does not see content or filename. **Does see** addresses, timing, size, and the `Origin` header. In Firefox that header holds a permanent ID unique to the installation, so transfers can be linked to one browser |
 | Active attacker during pairing | Cannot take part without the code. Someone who sees the code in time **and** is on the network can pair in the browser's place, or sit between both devices unnoticed. Mitigation: one use, 5 minutes, `FLAG_SECURE`, and a hint not to show the code to others |
 | Active attacker after pairing | Cannot produce a valid hello or confirm without the PSK |
-| Website calling the phone | Phone accepts only `chrome-extension://` and `moz-extension://` origins and a `Host` equal to its own address, which also stops DNS rebinding. Other installed extensions pass this check, but still fail at the code or the tag |
+| Website calling the phone | Phone accepts only `chrome-extension://` and `moz-extension://` origins and an IPv4 address as `Host`, which also stops DNS rebinding. Other installed extensions pass this check, but still fail at the code or the tag |
 | Another program in the network | Can forge those headers, but fails at the tag. Can occupy or flood the receiver: we limit this but cannot prevent it |
 | Malicious file from a paired browser | Parsed for the confirmation screen before the user agrees, by the same bounded parsers as any shared file. Nothing is saved, fetched or forwarded before **Import** |
 | Stolen browser profile | Attacker can offer passes to the phone, which the user can decline, and impersonate the phone to the browser. Unpair on both devices. A non-extractable key stops scripts from exporting it, not from using it, and not theft of the profile |
@@ -246,7 +246,7 @@ Only `POST` and `OPTIONS` on the fixed paths. Headers up to 8 KiB, `Content-Leng
 
 - `ImportRequest` gets a `MEMORY_ARCHIVE` type that calls `importLocalArchive(bytes, filename, null, now, mode)`. Text uses the existing `TEXT` type, so host confirmation and `PassFetcher` checks still apply.
 - **New `enqueueIfIdle`.** The queue deliberately holds stream descriptors and never whole archives. Sixteen queued 16 MiB archives would exhaust the heap. A companion import therefore starts only when nothing is running, queued, awaiting confirmation or awaiting Tutu handoff, checked under `importLock`. Otherwise **Import** says that another import is running and the pass keeps waiting.
-- **Old errors:** an error banner also counts as not idle and would block every import. Opening the receive sheet dismisses it.
+- **Old errors:** opening the receive sheet dismisses an old error banner.
 - **No phone-side retry for archives.** The bytes are dropped after a failure, because the browser tab still has them.
 - The new factory `fromCompanion` sets `externalIntent = false` and no manual text. The existing `fromText` sets `externalIntent = true`, which closes `MainActivity` after a pass-through handoff. `fromManualText` can clear the input field.
 
@@ -284,7 +284,7 @@ The manifest must list `"optional_host_permissions": ["https://*/*"]` so that si
 
 `permissions.request` needs a direct user click. The send page never calls it on load. It is the first statement in the **Send** click handler, before any `await`.
 
-Chromium uses `background.service_worker`, Firefox `background.scripts`. Minimum versions: Chromium 116, Firefox 140.
+Chromium uses `background.service_worker`, Firefox `background.scripts`. Minimum versions: Chromium 123, Firefox 140.
 
 ### 6.2 Catch rules
 

@@ -135,7 +135,7 @@ test('cancel stops at once', async () => {
   });
 });
 
-test('wrong, used and expired codes', async () => {
+test('wrong and used codes', async () => {
   const attempt = (code) => pcc.pair({ address: phone.address, code, browserName: 'x' });
   await assert.rejects(attempt('0000000000000000'), reason('unrecognized'));
   const { code } = await phone.ask('code');

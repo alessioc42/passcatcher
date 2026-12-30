@@ -1,5 +1,6 @@
 // The shipped protocol.js against the installed development app on an emulator, including its UI.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { PACKAGE, PHONE, adb, newCode, openReceiver, prepare, see, shell, tap } from './adb.mjs';
@@ -66,6 +67,27 @@ test('declined link is not imported and the phone keeps listening', async () => 
   await see(/^Waiting for a pass/);
 });
 
+test('a link from another app goes first and the waiting pass comes back', async () => {
+  const big = execFileSync('python3', ['-c', `import io,os,sys,zipfile
+out=io.BytesIO()
+with zipfile.ZipFile(out,"w") as z:
+  z.writestr("pass.json",'{"description":"Large Ticket","organizationName":"Big Hall","generic":{}}')
+  for i in range(3): z.writestr(f"extra{i}.bin",os.urandom(5<<20))
+  z.writestr("extra.bin",os.urandom(16*1024*1024-out.tell()-700))
+sys.stdout.buffer.write(out.getvalue())`], { maxBuffer: 1 << 25 });
+  assert.ok(big.length > 16_700_000 && big.length <= pcc.MAX_ARCHIVE_BYTES, `${big.length}`);
+  assert.equal(await pcc.send({ address: PHONE, key, transferId: pcc.newTransferId(), bytes: new Uint8Array(big), filename: 'big.pkpass' }), 'received');
+  await see(/^Large Ticket$/);
+  const url = fixture('google_wallet_event.url').toString().trim();
+  await shell(`am start -W -a android.intent.action.VIEW -n ${PACKAGE}/dev.alessioc42.passcatcher.MainActivity -d '${url}'`);
+  await see(/^(?!Large Ticket).*/);
+  assert.match(await shell('dumpsys activity activities | grep -m1 topResumedActivity'), /PassDetailActivity/, 'link opened');
+  await shell('input keyevent KEYCODE_BACK');
+  await see(/^Large Ticket$/);
+  await tap(/^Decline$/);
+  await see(/^Waiting for a pass/);
+});
+
 test('does not listen in the background', async () => {
   await shell('input keyevent KEYCODE_HOME');
   await new Promise((r) => setTimeout(r, 1500));
@@ -101,6 +123,5 @@ test('no crash and nothing private in the log', async () => {
 });
 
 async function zipEntry(name, entry) {
-  const { execFileSync } = await import('node:child_process');
   return execFileSync('unzip', ['-p', new URL(`../resources/fixtures/${name}`, import.meta.url).pathname, entry]).toString();
 }

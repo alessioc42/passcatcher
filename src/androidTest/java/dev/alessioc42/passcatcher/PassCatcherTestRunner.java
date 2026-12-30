@@ -413,6 +413,21 @@ public final class PassCatcherTestRunner extends Instrumentation {
         }
         runOnMainSync(replacement::finish);
         awaitPhase(receiver, "OFF");
+
+        // A companion import never queues behind an undecided one.
+        Class<?> request = PassCatcherApp.ImportRequest.class;
+        app.enqueueImport(PassCatcherApp.ImportRequest.fromText("https://unknown-host.example/pass"));
+        for (int i = 0; i < 80 && field(app, "pendingConfirmation") == null; i++) Thread.sleep(50);
+        Object next = PassCatcherApp.ImportRequest.fromText("not a pass");
+        if ((Boolean) call(app, "enqueueIfIdle", new Class<?>[]{request}, next)) {
+            throw new AssertionError("Started next to an undecided import");
+        }
+        app.cancelPendingConfirmation();
+        if (!(Boolean) call(app, "enqueueIfIdle", new Class<?>[]{request}, next)) {
+            throw new AssertionError("Refused although idle");
+        }
+        for (int i = 0; i < 80 && field(app, "lastErrorOutcome") == null; i++) Thread.sleep(50);
+        app.dismissError();
     }
 
     private static void awaitPhase(Object receiver, String... wanted) throws Exception {
