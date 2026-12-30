@@ -781,16 +781,16 @@ final class CompanionTest {
             eq("Firefox", s.sender, "sender");
             eq("Party", s.preview.title, "preview title");
             check(!rig.reachable(port), "not listening while a pass waits");
-            check(!r.accept(pass -> false), "busy importer");
+            check(!r.accept(r.state().preview, pass -> false), "busy importer");
             eq(CompanionReceiver.Phase.PASS, rig.state().phase, "pass still waits");
             r.pause();
             r.resume();
             eq(CompanionReceiver.Phase.PASS, rig.state().phase, "pass survives leaving the app");
             byte[][] imported = new byte[1][];
-            check(r.accept(pass -> { imported[0] = pass.archive; return true; }), "accept");
+            check(r.accept(r.state().preview, pass -> { imported[0] = pass.archive; return true; }), "accept");
             check(Arrays.equals(ticket, imported[0]), "imported bytes");
             eq(CompanionReceiver.Phase.OFF, rig.state().phase, "closed after import");
-            check(!r.accept(pass -> true), "accept only once");
+            check(!r.accept(r.state().preview, pass -> true), "accept only once");
 
             // Declining returns to listening. The same transfer is not shown twice, a new one is.
             r.open();
@@ -802,7 +802,7 @@ final class CompanionTest {
             eq("received", rig.send(key, header("text", 2, ""), "not a pass".getBytes(StandardCharsets.UTF_8)), "text");
             s = rig.state();
             check(s.unreadable && s.preview == null, "unreadable");
-            check(!r.accept(pass -> true), "unreadable cannot be imported");
+            check(!r.accept(r.state().preview, pass -> true), "unreadable cannot be imported");
             r.decline();
             eq(listening, rig.state().phase, "listening after decline");
 
@@ -934,6 +934,17 @@ final class CompanionTest {
             r.close();
             rig.settle();
             check(rig.renders > before, "listener kept");
+
+            // A second window takes over. The first one is told and is no longer in charge.
+            int[] otherRenders = {0};
+            Runnable other = () -> otherRenders[0]++;
+            before = rig.renders;
+            r.setListener(other);
+            rig.settle();
+            check(rig.renders == before + 1 && r.isListener(other) && !r.isListener(mine), "taken over");
+            check(!r.clearListener(mine) && r.hasListener(), "first window cannot remove it");
+            check(r.clearListener(other) && !r.hasListener(), "second window can");
+            r.setListener(mine);
             r.clearListener(mine);
             before = rig.renders;
             r.open();

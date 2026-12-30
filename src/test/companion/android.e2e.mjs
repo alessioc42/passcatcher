@@ -80,7 +80,7 @@ sys.stdout.buffer.write(out.getvalue())`], { maxBuffer: 1 << 25 });
   await see(/^Large Ticket$/);
   const url = fixture('google_wallet_event.url').toString().trim();
   await shell(`am start -W -a android.intent.action.VIEW -n ${PACKAGE}/dev.alessioc42.passcatcher.MainActivity -d '${url}'`);
-  await see(/^(?!Large Ticket).*/);
+  await see(/^← Back$/);
   assert.match(await shell('dumpsys activity activities | grep -m1 topResumedActivity'), /PassDetailActivity/, 'link opened');
   await shell('input keyevent KEYCODE_BACK');
   await see(/^Large Ticket$/);
@@ -94,6 +94,31 @@ sys.stdout.buffer.write(out.getvalue())`], { maxBuffer: 1 << 25 });
   await shell('settings put system user_rotation 0');
   await tap(/^Cancel$/i);
   await see(/^Large Ticket$/);
+  await tap(/^Decline$/);
+  await see(/^Waiting for a pass/);
+});
+
+test('two windows of the app: the visible one is in charge', async () => {
+  const task = async () => (await shell('dumpsys activity activities | grep -m1 topResumedActivity')).match(/ t(\d+)/)[1];
+  const first = await task();
+  assert.equal(await sendFile('sample_event_ticket.pkpass'), 'received');
+  await see(/^Import this pass\?$/);
+  const url = fixture('google_wallet_event.url').toString().trim();
+  // NEW_TASK and MULTIPLE_TASK, as when a mail app keeps the link in its own window.
+  await shell('input keyevent KEYCODE_HOME; sleep 1');
+  await shell(`am start -W -f 0x18000000 -a android.intent.action.VIEW -n ${PACKAGE}/dev.alessioc42.passcatcher.MainActivity -d '${url}'`);
+  await see(/^← Back$/);
+  const second = await task();
+  assert.notEqual(second, first);
+  await shell('input keyevent KEYCODE_BACK');
+  await tap(/^Decline$/);
+  await see(/^Waiting for a pass/);
+
+  await shell('input keyevent KEYCODE_APP_SWITCH; sleep 1; input keyevent KEYCODE_APP_SWITCH; sleep 2');
+  assert.equal(await task(), first, 'back in the first window');
+  await see(/^Waiting for a pass/);
+  assert.equal(await sendFile('generic_github.pkpass'), 'received', 'the second window did not stop it');
+  await see(/^Import this pass\?$/);
   await tap(/^Decline$/);
   await see(/^Waiting for a pass/);
 });

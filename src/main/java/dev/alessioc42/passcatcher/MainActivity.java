@@ -105,7 +105,7 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
         if (forwardingSheet != null) forwardingSheet.dismiss();
         if (setupSheet != null) setupSheet.dismiss();
         if (companionSheet != null) companionSheet.detach();
-        if (isFinishing()) app.getCompanion().close();
+        if (isFinishing() && !app.getCompanion().hasListener()) app.getCompanion().close();
         super.onDestroy();
     }
 
@@ -158,6 +158,10 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
     private void openReceiver() {
         if (setupSheet != null) setupSheet.dismiss();
         app.dismissError();
+        if (!app.isImportIdle()) {
+            Toast.makeText(this, R.string.companion_import_busy, Toast.LENGTH_LONG).show();
+            return;
+        }
         app.getCompanion().open();
         showCompanionSheet();
     }
@@ -204,7 +208,9 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
 
     @Override
     protected void onStop() {
-        if (!isChangingConfigurations()) app.getCompanion().pause();
+        // Another window of the app may have taken over already. Then this one must not stop it.
+        boolean inCharge = companionSheet != null && companionSheet.detach();
+        if (inCharge && !isChangingConfigurations()) app.getCompanion().pause();
         if (activeConfirmationDialog != null && activeConfirmationDialog.isShowing()) {
             dismissingDialogForStop = true;
             activeConfirmationDialog.dismiss();
@@ -1108,6 +1114,7 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
             }
             boolean more = app.acknowledgeHandoff(saved);
             if (!more && saved.passThrough && saved.externalIntent && !app.getCompanion().isOpen()) finish();
+            else if (!more && isInMultiWindowMode()) restoreCompanion(); // Otherwise onStart does it.
             return;
         }
         getForwardingSheet().showIssue(false,
@@ -1115,7 +1122,7 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
                 getString(R.string.btn_retry), () -> launchHandoff(saved),
                 getString(saved.passThrough ? R.string.discard_handoff : R.string.fwd_close), () -> {
                     showingHandoff = null;
-                    app.acknowledgeHandoff(saved);
+                    if (!app.acknowledgeHandoff(saved)) restoreCompanion();
                 });
         if (saved.passThrough) getForwardingSheet().requireExplicitChoice();
     }

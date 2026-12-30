@@ -50,16 +50,22 @@ final class CompanionSheet {
     }
 
     boolean isShowing() {
-        return dialog != null;
+        return dialog != null && receiver.isListener(listener);
     }
 
-    /** Removes the window but leaves the receiver as it is, for example during a rotation. */
-    void detach() {
-        receiver.clearListener(listener);
-        if (dialog == null) return;
-        dialog.setOnDismissListener(null); // It would be called later and close the receiver.
-        dialog.dismiss();
-        dialog = null;
+    /**
+     * Removes the window but leaves the receiver as it is, for example during a rotation.
+     * Returns whether this sheet was in charge of the receiver, and not one in another window.
+     */
+    boolean detach() {
+        boolean inCharge = receiver.clearListener(listener);
+        confirming = false; // The guard against accidental taps starts again.
+        if (dialog != null) {
+            dialog.setOnDismissListener(null); // It would be called later and close the receiver.
+            dialog.dismiss();
+            dialog = null;
+        }
+        return inCharge;
     }
 
     private void createDialog() {
@@ -83,8 +89,8 @@ final class CompanionSheet {
         dialog.setContentView(root);
         dialog.setOnDismissListener(d -> {
             dialog = null;
-            receiver.clearListener(listener);
-            receiver.close();
+            confirming = false;
+            if (receiver.clearListener(listener)) receiver.close();
         });
         Window w = dialog.getWindow();
         if (w != null) {
@@ -100,7 +106,7 @@ final class CompanionSheet {
     private void render() {
         if (dialog == null || activity.isFinishing() || activity.isDestroyed()) return;
         CompanionReceiver.State state = receiver.state();
-        if (state.phase == CompanionReceiver.Phase.OFF) {
+        if (state.phase == CompanionReceiver.Phase.OFF || !receiver.isListener(listener)) {
             detach();
             return;
         }
@@ -233,7 +239,7 @@ final class CompanionSheet {
         if (preview != null) {
             Button accept = button(R.string.companion_import, true, () -> {
                 if (SystemClock.uptimeMillis() - confirmSince < TAP_GUARD_MILLIS) return;
-                boolean started = receiver.accept(pass -> app.enqueueIfIdle(PassCatcherApp.ImportRequest.fromCompanion(pass)));
+                boolean started = receiver.accept(preview, pass -> app.enqueueIfIdle(PassCatcherApp.ImportRequest.fromCompanion(pass)));
                 if (started) detach(); // Before the import shows its own dialogs.
                 else if (receiver.state().phase == CompanionReceiver.Phase.PASS) Toast.makeText(activity, R.string.companion_import_busy, Toast.LENGTH_LONG).show();
             });

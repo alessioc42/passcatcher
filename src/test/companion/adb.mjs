@@ -20,7 +20,7 @@ export async function prepare() {
   const props = await shell('getprop ro.kernel.qemu; getprop sys.boot_completed');
   assert.match(props, /^1\s+1/, 'This test only runs on a booted emulator');
   await adb('emu', 'redir', 'add', 'tcp:47837:47837').catch(() => {}); // Fails if it already exists.
-  await shell('input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; logcat -c; '
+  await shell(`am force-stop ${PACKAGE}; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; logcat -c; `
     + 'for s in window_animation_scale transition_animation_scale animator_duration_scale; do settings put global $s 0; done');
 }
 

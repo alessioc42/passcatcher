@@ -365,11 +365,11 @@ public final class PassCatcherApp extends Application {
         }
     }
 
-    /** Nothing is running, waiting, undecided or showing an error. */
+    /** Nothing is running, waiting, undecided, showing an error or still to be announced. */
     boolean isImportIdle() {
         synchronized (importLock) {
             return !importBusy && pendingConfirmation == null && pendingHandoff == null
-                    && pendingQueue.isEmpty() && lastErrorOutcome == null;
+                    && pendingQueue.isEmpty() && lastErrorOutcome == null && savedNotifications.isEmpty();
         }
     }
 

@@ -134,15 +134,30 @@ final class CompanionReceiver implements CompanionProtocol.Host {
 
     // ---- Called by the UI on the main thread ----
 
-    /** The listener is called on the main thread whenever {@link #state()} may have changed. */
+    /**
+     * The listener is called on the main thread whenever {@link #state()} may have changed. There is
+     * one at a time: the app can have a window in two tasks. A replaced listener is called once more.
+     */
     synchronized void setListener(Runnable next) {
+        Runnable replaced = listener;
         listener = next;
         published = null;
+        if (replaced != null && replaced != next) main.schedule(replaced, 0);
     }
 
-    /** Only has an effect if this listener is still the current one. */
-    synchronized void clearListener(Runnable old) {
-        if (listener == old) listener = null;
+    synchronized boolean isListener(Runnable candidate) {
+        return candidate != null && listener == candidate;
+    }
+
+    synchronized boolean hasListener() {
+        return listener != null;
+    }
+
+    /** Only has an effect, and returns true, if this listener is still the current one. */
+    synchronized boolean clearListener(Runnable old) {
+        if (listener != old) return false;
+        listener = null;
+        return true;
     }
 
     synchronized boolean isOpen() {
@@ -244,11 +259,11 @@ final class CompanionReceiver implements CompanionProtocol.Host {
         update();
     }
 
-    /** Hands the waiting pass to the importer. If that refuses, the pass keeps waiting. */
-    boolean accept(Predicate<CompanionProtocol.Incoming> importer) {
+    /** Hands the pass the user saw to the importer. If that refuses, the pass keeps waiting. */
+    boolean accept(CompanionPreview shown, Predicate<CompanionProtocol.Incoming> importer) {
         CompanionProtocol.Incoming pass;
         synchronized (this) {
-            if (pending == null || preview == null) return false;
+            if (pending == null || preview == null || preview != shown) return false;
             if (clock.getAsLong() >= pendingDeadline) {
                 decline();
                 return false;
