@@ -49,6 +49,10 @@ final class CompanionSheet {
         render();
     }
 
+    boolean isShowing() {
+        return dialog != null;
+    }
+
     /** Removes the window but leaves the receiver as it is, for example during a rotation. */
     void detach() {
         receiver.clearListener(listener);
@@ -101,8 +105,9 @@ final class CompanionSheet {
             return;
         }
         boolean isPass = state.phase == CompanionReceiver.Phase.PASS;
-        if (isPass && !confirming) confirmSince = SystemClock.uptimeMillis();
-        confirming = isPass;
+        boolean canImport = isPass && state.preview != null;
+        if (canImport && !confirming) confirmSince = SystemClock.uptimeMillis();
+        confirming = canImport;
         dialog.setCanceledOnTouchOutside(!isPass);
         Window w = dialog.getWindow();
         if (w != null) {

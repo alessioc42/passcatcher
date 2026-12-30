@@ -84,6 +84,16 @@ sys.stdout.buffer.write(out.getvalue())`], { maxBuffer: 1 << 25 });
   assert.match(await shell('dumpsys activity activities | grep -m1 topResumedActivity'), /PassDetailActivity/, 'link opened');
   await shell('input keyevent KEYCODE_BACK');
   await see(/^Large Ticket$/);
+
+  // Now one that asks first. The pass must stay away until that question is settled, also after a rotation.
+  await shell(`am start -W -a android.intent.action.VIEW -n ${PACKAGE}/dev.alessioc42.passcatcher.MainActivity -d 'https://unknown-host.example/pass'`);
+  await see(/unknown-host\.example/);
+  await shell('settings put system accelerometer_rotation 0; settings put system user_rotation 1');
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.ok(!texts(await see(/unknown-host\.example/)).includes('Large Ticket'));
+  await shell('settings put system user_rotation 0');
+  await tap(/^Cancel$/i);
+  await see(/^Large Ticket$/);
   await tap(/^Decline$/);
   await see(/^Waiting for a pass/);
 });

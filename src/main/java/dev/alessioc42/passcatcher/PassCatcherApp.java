@@ -365,6 +365,14 @@ public final class PassCatcherApp extends Application {
         }
     }
 
+    /** Nothing is running, waiting, undecided or showing an error. */
+    boolean isImportIdle() {
+        synchronized (importLock) {
+            return !importBusy && pendingConfirmation == null && pendingHandoff == null
+                    && pendingQueue.isEmpty() && lastErrorOutcome == null;
+        }
+    }
+
     /** Starts the request only if nothing else is running, waiting or undecided. */
     boolean enqueueIfIdle(ImportRequest request) {
         synchronized (importLock) {
@@ -398,6 +406,7 @@ public final class PassCatcherApp extends Application {
             lastErrorOutcome = null;
             retryableRequest = null;
             advanceQueueLocked();
+            dispatchStateLocked();
         }
     }
 

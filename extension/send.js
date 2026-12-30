@@ -65,8 +65,8 @@ function render() {
   const sendable = item !== null && (item.kind === 'text' || item.bytes !== undefined || item.url !== null || item.typed);
   ui.send.hidden = !(current === 'idle' || current === 'pick');
   ui.send.disabled = ui.send.hidden || !sendable || phones.length === 0;
-  ui.retry.hidden = !(current === 'error' && (reason === 'unrecognized' || reason === 'protocol') && item);
-  ui.again.hidden = !(current === 'sent' && item);
+  ui.retry.hidden = !(current === 'error' && (reason === 'unrecognized' || reason === 'protocol') && item && phones.length);
+  ui.again.hidden = !(current === 'sent' && item && phones.length);
   ui.cancel.hidden = !working;
 
   ui['pair-link'].hidden = !phonesLoaded;

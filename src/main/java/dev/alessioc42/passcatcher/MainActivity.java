@@ -61,7 +61,6 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
     private ForwardingSheet forwardingSheet;
     private SetupSheet setupSheet;
     private CompanionSheet companionSheet;
-    private boolean companionDeferred;
     private boolean externalLaunch;
 
     // Keep private drafts across rotation without putting their contents into saved state.
@@ -78,16 +77,27 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
         String action = intent.getAction();
         externalLaunch = Intent.ACTION_VIEW.equals(action) || Intent.ACTION_SEND.equals(action);
         if (externalLaunch && setupSheet != null) setupSheet.dismiss();
-        if (externalLaunch) deferCompanion();
     }
 
-    /** Makes room for an import from another app. A pass that waits for the user comes back afterwards. */
+    /** Makes room for an import from another app. {@link #restoreCompanion} brings back a waiting pass. */
     private void deferCompanion() {
         CompanionReceiver companion = app.getCompanion();
         if (companion.state().phase == CompanionReceiver.Phase.PASS) companion.pause();
         else companion.close();
         if (companionSheet != null) companionSheet.detach();
-        companionDeferred = true;
+    }
+
+    /** Shows the receive sheet again if it is still open, but not on top of another import. */
+    private void restoreCompanion() {
+        CompanionReceiver companion = app.getCompanion();
+        if (!companion.isOpen()) return;
+        boolean showing = companionSheet != null && companionSheet.isShowing();
+        if (!showing && (!app.isImportIdle() || (forwardingSheet != null && forwardingSheet.isShowing()))) {
+            companion.pause(); // Never listen without a visible sheet.
+            return;
+        }
+        if (!showing) showCompanionSheet();
+        companion.resume();
     }
 
     @Override protected void onDestroy() {
@@ -137,10 +147,7 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
     @Override
     protected void onStart() {
         super.onStart();
-        if (app.getCompanion().isOpen() && !companionDeferred) {
-            showCompanionSheet();
-            app.getCompanion().resume();
-        }
+        restoreCompanion();
     }
 
     private void showCompanionSheet() {
@@ -150,7 +157,6 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
 
     private void openReceiver() {
         if (setupSheet != null) setupSheet.dismiss();
-        companionDeferred = false;
         app.dismissError();
         app.getCompanion().open();
         showCompanionSheet();
@@ -199,7 +205,6 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
     @Override
     protected void onStop() {
         if (!isChangingConfigurations()) app.getCompanion().pause();
-        companionDeferred = false;
         if (activeConfirmationDialog != null && activeConfirmationDialog.isShowing()) {
             dismissingDialogForStop = true;
             activeConfirmationDialog.dismiss();
@@ -890,6 +895,7 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
             openReceiver();
             return;
         }
+        if (Intent.ACTION_VIEW.equals(action) || Intent.ACTION_SEND.equals(action)) deferCompanion();
         if (Intent.ACTION_VIEW.equals(action) && intent.getData() != null) {
             Uri uri = intent.getData();
             String scheme = uri.getScheme();
@@ -1024,7 +1030,10 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
             }
         }
 
-        if (state.completedOutcomes.isEmpty()) return;
+        if (state.completedOutcomes.isEmpty()) {
+            restoreCompanion();
+            return;
+        }
 
         int savedImportCount = 0;
         PassCatcherApp.CompletedImport singleSaved = null;
@@ -1067,7 +1076,7 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
                                 firstId != null ? getString(R.string.fwd_open_pass) : null,
                                 firstId != null ? () -> openDetail(firstId) : null,
                                 getString(R.string.fwd_close),
-                                null);
+                                this::restoreCompanion);
                         return;
                     }
                     Toast.makeText(this, reason, Toast.LENGTH_LONG).show();
@@ -1085,6 +1094,7 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
                 Toast.makeText(this,
                         getResources().getQuantityString(R.plurals.imported_batch_summary, savedImportCount, savedImportCount),
                         Toast.LENGTH_SHORT).show();
+                restoreCompanion();
             }
         }
     }
@@ -1097,7 +1107,7 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
                 app.detachImportListener(this);
             }
             boolean more = app.acknowledgeHandoff(saved);
-            if (!more && saved.passThrough && saved.externalIntent) finish();
+            if (!more && saved.passThrough && saved.externalIntent && !app.getCompanion().isOpen()) finish();
             return;
         }
         getForwardingSheet().showIssue(false,

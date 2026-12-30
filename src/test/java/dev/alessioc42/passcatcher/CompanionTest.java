@@ -681,6 +681,14 @@ final class CompanionTest {
             return receiver.state();
         }
 
+        /** Time passes, but timers on the main thread do not. */
+        void sleep(long millis) {
+            synchronized (scheduled) {
+                for (Object[] s : scheduled) s[0] = (Long) s[0] + millis;
+            }
+            now.addAndGet(millis);
+        }
+
         int waitingTasks() {
             synchronized (scheduled) {
                 return scheduled.size();
@@ -862,6 +870,29 @@ final class CompanionTest {
             r.resume();
             eq(CompanionReceiver.Phase.TIMED_OUT, rig.advance(CompanionReceiver.WINDOW_MILLIS + 4000).phase, "timed out again");
             eq(0, rig.waitingTasks(), "idle after the time limit");
+
+            // After sleep the main thread's timer lags behind the clock. An old check must not stop new ones.
+            r.startAgain();
+            rig.settle();
+            check(r.offer(new CompanionProtocol.Incoming("x", ticket, null, null)), "offer before sleep");
+            rig.settle();
+            r.decline();
+            r.pause();
+            rig.sleep(10 * 60_000L);
+            r.close();
+            r.open();
+            eq(listening, rig.state().phase, "listening after sleep");
+            rig.networks = new ArrayList<>();
+            eq(CompanionReceiver.Phase.NO_NETWORK, rig.advance(4000).phase, "network checks go on after sleep");
+            rig.networks = Arrays.asList(Rig.candidate("127.0.0.1"));
+            rig.advance(4000);
+            check(r.offer(new CompanionProtocol.Incoming("x", ticket, null, null)), "offer before a nap");
+            rig.settle();
+            r.pause();
+            rig.sleep(CompanionReceiver.WINDOW_MILLIS - 10_000);
+            r.resume();
+            eq(CompanionReceiver.Phase.PASS, rig.state().phase, "still waiting");
+            eq(CompanionReceiver.Phase.TIMED_OUT, rig.advance(12_000).phase, "pass and code expire on time although the timer slept");
 
             // One code, several browsers at once: exactly one is paired.
             r.startAgain();

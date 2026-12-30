@@ -99,7 +99,7 @@ final class CompanionReceiver implements CompanionProtocol.Host {
     private boolean loadFailed;
     private boolean timedOut;
     private boolean blocked;
-    private long checkAt = Long.MAX_VALUE;
+    private long latestCheck;
     private long deadline;
     private String code;
     private byte[] boot;
@@ -486,20 +486,19 @@ final class CompanionReceiver implements CompanionProtocol.Host {
 
     /** Looks at the network while listening, and at the clock while a pass waits. Otherwise stays idle. */
     private void scheduleCheck() {
-        long now = clock.getAsLong();
-        long next;
-        if (open && pending != null) next = Math.max(now, pendingDeadline);
-        else if (open && visible && loaded && !timedOut) next = now + CHECK_MILLIS;
+        // Every change plans anew. The main thread's timer stands still while the phone sleeps, so an
+        // older check may come far too late and must not count as planned.
+        long id = ++latestCheck;
+        long delay;
+        if (open && pending != null) delay = Math.max(0, pendingDeadline - clock.getAsLong());
+        else if (open && visible && loaded && !timedOut) delay = CHECK_MILLIS;
         else return;
-        if (next >= checkAt) return; // An earlier check is on its way.
-        checkAt = next;
-        main.schedule(() -> check(next), next - now);
+        main.schedule(() -> check(id), delay);
     }
 
-    private void check(long time) {
+    private void check(long id) {
         synchronized (this) {
-            if (checkAt != time) return; // Replaced by an earlier one.
-            checkAt = Long.MAX_VALUE;
+            if (latestCheck != id) return;
         }
         worker.execute(this::reconcile);
     }
