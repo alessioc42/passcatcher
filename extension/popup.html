@@ -13,7 +13,7 @@
   <header>
     <button id="back" type="button" class="icon" data-i18n-label="back" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
     <img src="icons/icon-48.png" alt="" width="28" height="28">
-    <h1 id="heading"></h1>
+    <h1 id="heading" tabindex="-1"></h1>
     <button id="manage" type="button" class="icon" data-i18n-label="managePhones" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg></button>
   </header>
 
@@ -46,7 +46,7 @@
 
     <div id="address-row" class="field" hidden>
       <label for="address" id="address-label"></label>
-      <input id="address" type="text" inputmode="url" autocomplete="off" spellcheck="false">
+      <input id="address" type="text" inputmode="url" autocomplete="off" spellcheck="false" aria-describedby="address-error">
       <p id="address-error" class="field-error" role="alert" hidden data-i18n="errorAddress"></p>
     </div>
 
@@ -65,6 +65,7 @@
   </main>
 
   <main id="phones-view" hidden>
+    <p id="phones-error" role="alert" data-state="error" data-i18n="errorStorage" hidden></p>
     <ul id="phone-list" hidden></ul>
     <button id="pair-another" type="button" data-i18n="pairAnother" hidden></button>
     <form id="pair-form" novalidate>

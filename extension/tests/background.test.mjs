@@ -15,7 +15,6 @@ globalThis.chrome = {
     id: 'self',
     onConnect: event('connect'),
     onInstalled: event('installed'),
-    onStartup: event('startup'),
     getPlatformInfo: async () => ({}),
   },
   storage: {
@@ -89,20 +88,23 @@ function connect(name = 'popup') {
 }
 
 /** What is waiting to be sent. Afterwards there is nothing. */
-function received() {
+async function received() {
   const port = connect();
   const { items } = port.state;
   for (const { id } of items) port.tell({ do: 'remove', id });
+  await settle();
   port.close();
   return items.map(({ kind, host, filename, downloaded, state }) => ({ kind, host, filename, downloaded, state }));
 }
 
 await settle();
+const unseen = { badge: badge.text, keeping: stored.keeping };
 const firstPort = connect();
 firstPort.close();
 const keptMarker = 'keeping' in stored;
 
 test('says so once if the browser has stopped the script while a pass was waiting', () => {
+  assert.deepEqual(unseen, { badge: '!', keeping: true }, 'until the user has seen it, even if the script stops again');
   assert.equal(firstPort.state.notice, 'lost');
   assert.equal(keptMarker, false);
   const port = connect();
@@ -110,12 +112,12 @@ test('says so once if the browser has stopped the script while a pass was waitin
   port.close();
 });
 
-afterEach(() => { received(); }); // Also stops the timers.
+afterEach(received); // Also stops the timers.
 
 beforeEach(async () => {
   await settle();
   for (const key of Object.keys(stored)) delete stored[key];
-  received();
+  await received();
   popups = 0;
   downloads.clear();
 });
@@ -131,7 +133,7 @@ test('a pass download opens the popup once, however often it is reported', async
   assert.equal(badge.text, '1');
   // Nothing about the pass is stored.
   assert.deepEqual(stored, { downloads: [[1, 'done']], keeping: true });
-  assert.deepEqual(received(), [{ kind: 'file', host: 'example.com', filename: 'a.pkpass', downloaded: true, state: 'idle' }]);
+  assert.deepEqual(await received(), [{ kind: 'file', host: 'example.com', filename: 'a.pkpass', downloaded: true, state: 'idle' }]);
   assert.equal(badge.text, '');
   await settle();
   assert.deepEqual(stored, { downloads: [[1, 'done']] });
@@ -143,7 +145,7 @@ test('a recognised type waits for the filename, so the popup can show it', async
   assert.equal(popups, 0);
   downloads.set(9, { ...download, filename: '/tmp/d.pkpass' });
   await events.changed({ id: 9, filename: { current: '/tmp/d.pkpass' } });
-  assert.deepEqual(received().map((pass) => pass.filename), ['d.pkpass']);
+  assert.deepEqual((await received()).map((pass) => pass.filename), ['d.pkpass']);
 });
 
 test('a filename that arrives later still counts', async () => {
@@ -152,7 +154,7 @@ test('a filename that arrives later still counts', async () => {
   downloads.set(2, item(2, { filename: '/tmp/b.pkpass' }));
   await events.changed({ id: 2, filename: { current: '/tmp/b.pkpass' } });
   await events.changed({ id: 2, state: { current: 'complete' } });
-  assert.equal(received().length, 1);
+  assert.equal((await received()).length, 1);
 });
 
 test('old, interrupted, own, unrelated and unseen downloads are ignored', async () => {
@@ -182,7 +184,7 @@ test('context menu', async () => {
   popupBroken = false;
   assert.equal(popups, 1, 'at once, while the click is still being handled');
   events.menu({ menuItemId: 'send-link', linkUrl: 'javascript:void 0' });
-  assert.deepEqual(received(), [{ kind: 'text', host: 'example.com', filename: null, downloaded: false, state: 'idle' }]);
+  assert.deepEqual(await received(), [{ kind: 'text', host: 'example.com', filename: null, downloaded: false, state: 'idle' }]);
 });
 
 test('an open popup shows new passes itself, a tab for choosing files does not count', async () => {
@@ -216,13 +218,46 @@ test('the popup comes back once access is allowed, if the question had closed it
   phones.length = 0;
 });
 
-test('unknown commands and files that are no pass are ignored', () => {
+test('a window that is closing does not stop anything', async () => {
+  const closing = connect();
+  closing.postMessage = () => { throw new Error('disconnected'); };
+  const other = connect('tab');
+  events.menu({ menuItemId: 'send-link', linkUrl: 'https://example.com/1' });
+  assert.equal(other.state.items.length, 1);
+  assert.equal(badge.text, '1');
+  assert.equal(popups, 1);
+  other.close();
+  closing.close();
+});
+
+test('commands wait for a change of the phones, and links only go to the phone on screen', async () => {
+  phones.push({ id: 'p', name: 'Phone', address: '192.168.1.2:47837', createdAt: 0 });
+  const popup = connect();
+  popup.tell({ do: 'rename', phoneId: 'p', name: 'Phone' }); // Reads the phones, which takes a moment.
+  popup.tell({ do: 'link', text: 'https://example.com/a.pkpass', phoneId: 'p' });
+  popup.tell({ do: 'link', text: 'https://example.com/b.pkpass', phoneId: 'removed meanwhile' });
+  const seen = [];
+  const { postMessage } = popup;
+  popup.postMessage = (state) => { postMessage(state); if (state.select) seen.push(state.select); };
+  await settle();
+  assert.deepEqual(popup.state.items.map((entry) => entry.state), ['asking', 'idle']);
+  assert.deepEqual(seen, popup.state.items.map((entry) => entry.id), 'the window learns what it has added');
+  popup.tell({ do: 'denied', origin: 'https://example.com/*' });
+  await settle();
+  assert.deepEqual(popup.state.items.map((entry) => entry.reason), ['denied', '']);
+  popup.close();
+  phones.length = 0;
+});
+
+test('unknown commands and files that are no pass are ignored', async () => {
   const port = connect('tab');
   port.tell({ do: 'constructor' });
   port.tell({ do: 'nonsense' });
   port.tell({ do: 'file', id: null, filename: 'a.pkpass', data: btoa('hello') });
+  await settle();
   assert.equal(port.state.items.length, 0);
   port.tell({ do: 'file', id: null, filename: 'a.pkpass', data: btoa('PK\x03\x04') });
+  await settle();
   assert.deepEqual(port.state.items.map((entry) => [entry.filename, entry.ready]), [['a.pkpass', true]]);
   port.close();
 });

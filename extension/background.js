@@ -23,11 +23,16 @@ const KEEP_ALIVE_MILLIS = 20_000;
 // ---- State shown in the popup ----
 
 const windows = new Set();
+/** The window in which Send was last clicked. */
+let sender;
 /** `{state: 'idle' | 'pairing' | 'paired' | 'error', reason, name}` */
 let pairing = { state: 'idle', reason: '' };
 /** What became of a pass that is no longer there: `expired` or `lost`. */
 let notice = null;
 let storageFailed = false;
+/** Whether the marker of an earlier run has been read, and what it says now. */
+let started = false;
+let marked;
 /** Items that a window has already shown as sent. */
 let shownAsSent = new Set();
 let keepAlive;
@@ -41,24 +46,40 @@ const transfers = new Transfers({
   expired: () => { notice = 'expired'; },
 });
 
+/** `select` is the item that this window has just added. */
+function post(port, select) {
+  try {
+    port.postMessage({ ...transfers.snapshot(), pairing, notice, storageFailed, select });
+  } catch {
+    windows.delete(port); // It is closing.
+  }
+}
+
+const popupIsOpen = () => [...windows].some((port) => port.name === 'popup');
+
 function publish() {
-  const state = { ...transfers.snapshot(), pairing, notice, storageFailed };
-  for (const port of windows) port.postMessage(state);
+  for (const port of windows) post(port);
 
   if (transfers.size > 0 && !keepAlive) {
     keepAlive = setInterval(() => api.runtime.getPlatformInfo(), KEEP_ALIVE_MILLIS);
-    api.storage.session.set({ keeping: true });
   } else if (transfers.size === 0 && keepAlive) {
     clearInterval(keepAlive);
     keepAlive = undefined;
-    api.storage.session.remove('keeping');
+  }
+  // The marker stays until the user has seen that something was lost, even if this script stops before that.
+  const mark = transfers.unsent > 0 || notice === 'lost';
+  if (started && mark !== marked) {
+    marked = mark;
+    if (mark) api.storage.session.set({ keeping: true });
+    else api.storage.session.remove('keeping');
   }
 
-  const states = state.items.map((item) => item.state);
-  const sent = state.items.filter((item) => item.state === 'sent').map((item) => item.id);
-  shownAsSent = new Set(sent.filter((id) => windows.size > 0 || shownAsSent.has(id)));
+  const { items } = transfers.snapshot();
+  const states = items.map((item) => item.state);
+  const sent = items.filter((item) => item.state === 'sent').map((item) => item.id);
+  shownAsSent = new Set(sent.filter((id) => popupIsOpen() || shownAsSent.has(id)));
   const open = states.filter((entry) => entry !== 'sent').length;
-  if (states.some((entry) => entry === 'pick' || entry === 'error')) badge('!', '#b91c1c');
+  if (notice === 'lost' || states.some((entry) => entry === 'pick' || entry === 'error')) badge('!', '#b91c1c');
   else if (open > 0) badge(String(open), '#4f46e5');
   else badge(sent.length > shownAsSent.size ? '✓' : '', '#15803d');
 }
@@ -74,7 +95,7 @@ function badge(text, color) {
 
 /** Browsers may refuse, for example without a focused window. Then the badge has to do. */
 function showPopup() {
-  if ([...windows].some((port) => port.name === 'popup')) return;
+  if (popupIsOpen()) return;
   try {
     Promise.resolve(api.action.openPopup()).catch(() => {});
   } catch {
@@ -89,6 +110,9 @@ function receive(handoff) {
 }
 
 // ---- Commands from the popup ----
+
+/** Changes of the phones happen one after another, and commands wait for them: "Retry" needs the new address. */
+let phoneWork = Promise.resolve();
 
 async function pairPhone({ address, code, name }) {
   if (pairing.state === 'pairing') return;
@@ -106,46 +130,58 @@ async function pairPhone({ address, code, name }) {
     }
     const phone = truncateUtf8(reply.phoneName.trim(), NAME_BYTES) || t('defaultPhoneName');
     await pairings.add({ name: phone, address, key: reply.key });
+    api.storage.session.remove('draft');
     pairing = { state: 'paired', reason: '', name: phone };
-    await transfers.loadPhones(true);
+    await changePhones(() => {}, true);
   } catch (error) {
     set('error', error instanceof CompanionError ? error.reason : 'storage');
   }
 }
 
-async function changePhones(work) {
-  try {
-    await work;
-    storageFailed = false;
-    await transfers.loadPhones();
-  } catch {
-    storageFailed = true;
-    publish();
-  }
+function changePhones(work, paired = false) {
+  phoneWork = phoneWork.then(async () => {
+    try {
+      await work();
+      storageFailed = false;
+      await transfers.loadPhones(paired);
+    } catch {
+      storageFailed = true;
+      publish();
+    }
+  });
+  return phoneWork;
+}
+
+/** Adds something that the window at `port` shows from now on. */
+function addFrom(port, add) {
+  notice = null;
+  const id = add();
+  if (id !== null) post(port, id);
+  return id;
 }
 
 const commands = {
-  start: ({ id }) => transfers.start(id),
+  start: ({ id, phoneId }, port) => {
+    sender = port;
+    return transfers.start(id, phoneId);
+  },
   granted: () => transfers.accessGranted(),
-  denied: ({ id }) => transfers.accessDenied(id),
+  denied: ({ origin }) => transfers.accessDenied(origin),
   cancel: ({ id }) => transfers.cancel(id),
   retry: ({ id }) => transfers.retry(id),
   again: ({ id }) => transfers.again(id),
   remove: ({ id }) => transfers.remove(id),
   choosePhone: ({ id, phoneId }) => transfers.choosePhone(id, phoneId),
-  link: ({ text, phoneId }) => {
-    notice = null;
-    const id = transfers.add(typedHandoff(text));
-    if (phoneId) transfers.choosePhone(id, phoneId);
-    return transfers.start(id);
+  link: ({ text, phoneId }, port) => {
+    sender = port;
+    return transfers.start(addFrom(port, () => transfers.add(typedHandoff(text))), phoneId);
   },
   // Chromium cannot pass bytes between pages of an extension, only text.
-  file: ({ id, filename, data }) => {
-    notice = null;
+  file: ({ id, filename, data }, port) => {
     const text = atob(data);
     const bytes = new Uint8Array(text.length);
     for (let i = 0; i < text.length; i += 1) bytes[i] = text.charCodeAt(i);
-    transfers.addFile(id, bytes, filename);
+    addFrom(port, () => transfers.addFile(id, bytes, filename));
   },
   pair: pairPhone,
   forgetPairing: () => {
@@ -155,16 +191,18 @@ const commands = {
   },
   address: ({ phoneId, address }) => {
     const valid = parseAddress(address);
-    return valid && changePhones(pairings.updateAddress(phoneId, valid));
+    return valid && changePhones(() => pairings.updateAddress(phoneId, valid));
   },
-  rename: ({ phoneId, name }) => changePhones(pairings.rename(phoneId, name)),
-  removePhone: ({ phoneId }) => changePhones(pairings.remove(phoneId)),
+  rename: ({ phoneId, name }) => changePhones(() => pairings.rename(phoneId, name)),
+  removePhone: ({ phoneId }) => changePhones(() => pairings.remove(phoneId)),
 };
 
 api.runtime.onConnect.addListener((port) => {
   windows.add(port);
   port.onMessage.addListener((message) => {
-    if (Object.hasOwn(commands, message.do)) commands[message.do](message);
+    if (!Object.hasOwn(commands, message.do)) return;
+    // Not part of the queue itself: a download or pairing must not hold up everything else.
+    phoneWork.then(() => { commands[message.do](message, port); });
   });
   port.onDisconnect.addListener(() => {
     windows.delete(port);
@@ -172,6 +210,7 @@ api.runtime.onConnect.addListener((port) => {
     // What the last window has shown need not be shown again.
     notice = null;
     if (pairing.state === 'paired' || pairing.state === 'error') pairing = { state: 'idle', reason: '' };
+    publish();
   });
   publish();
 });
@@ -180,7 +219,7 @@ api.runtime.onConnect.addListener((port) => {
 // reported to anyone then: the pass stays as it is, and the popup offers Send and the file again.
 api.permissions.onAdded.addListener(async () => {
   const asked = transfers.snapshot().items.some((item) => item.state === 'asking');
-  if (asked && windows.size === 0) showPopup();
+  if (asked && !windows.has(sender)) showPopup();
   await transfers.accessGranted();
 });
 
@@ -253,16 +292,17 @@ api.contextMenus.onClicked.addListener((info) => {
   if (handoff) receive(handoff);
 });
 
+// Browsers remember the entry when they restart. Creating it keeps Chromium's worker running for a while, so it is
+// only done here.
 api.runtime.onInstalled.addListener(() => inOrder(createMenu));
-api.runtime.onStartup.addListener(() => inOrder(createMenu));
 
 // ---- Start of the background script ----
 
 // If a pass was being kept, the browser has stopped the script in spite of everything, for example after a crash.
 api.storage.session.get('keeping').then(({ keeping }) => {
-  if (!keeping || transfers.size > 0) return;
-  notice = 'lost';
-  api.storage.session.remove('keeping');
+  started = true;
+  marked = keeping === true;
+  if (marked && transfers.size === 0) notice = 'lost';
   publish();
 });
-changePhones();
+changePhones(() => {});

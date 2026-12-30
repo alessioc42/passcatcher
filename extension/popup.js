@@ -14,12 +14,15 @@ const $ = (id) => document.getElementById(id);
 const fileFor = new URLSearchParams(location.search).get('file');
 const isTab = fileFor !== null;
 
-let port;
+/** Null while the background is not connected. */
+let port = null;
+let unsent = [];
 let state = null;
 /** The item on screen. Null means the form for something new. */
 let selectedId = null;
 let known = new Set();
-let composing = isTab && !fileFor;
+/** The user asked for the empty form. */
+let composing = false;
 let phonesView = false;
 /** Whether the pairing form is shown below the phones. Without a phone it always is. */
 let pairingAnother = false;
@@ -27,7 +30,11 @@ let pairingAnother = false;
 let fileProblem = null;
 let phoneIdForLink = null;
 
-const tell = (what, more = {}) => port.postMessage({ do: what, ...more });
+function tell(what, more = {}) {
+  const message = { do: what, ...more };
+  if (port) port.postMessage(message);
+  else unsent.push(message);
+}
 
 function connect() {
   port = api.runtime.connect({ name: isTab ? 'tab' : 'popup' });
@@ -36,28 +43,34 @@ function connect() {
     render();
   });
   // The background may have been restarted.
-  port.onDisconnect.addListener(() => setTimeout(connect, 200));
+  port.onDisconnect.addListener(() => {
+    port = null;
+    setTimeout(connect, 200);
+  });
+  for (const message of unsent.splice(0)) port.postMessage(message);
 }
 
 function takeState(next) {
   const first = state === null;
   const wasPairing = state?.pairing.state === 'pairing';
   state = next;
-  const added = next.items.filter((item) => !known.has(item.id));
-  known = new Set(next.items.map((item) => item.id));
-  if (first && fileFor) {
-    selectedId = Number(fileFor);
-    composing = !next.items.some((item) => item.id === selectedId); // It may have expired.
-  } else if (added.length && !(first && isTab)) {
-    selectedId = added.at(-1).id;
-    composing = false;
+  const ids = next.items.map((item) => item.id);
+  const fresh = ids.some((id) => !known.has(id));
+  known = new Set(ids);
+  const before = selectedId;
+  if (next.select) selectedId = next.select;
+  else if (first && fileFor) selectedId = Number(fileFor);
+  // What the user is looking at never changes by itself. The tab only shows what it was opened for or has added.
+  if (!ids.includes(selectedId)) {
+    const typing = $('link').value !== '' || (composing && !fresh);
+    selectedId = isTab || typing ? null : ids.at(-1) ?? null;
   }
-  if (!next.items.some((item) => item.id === selectedId)) selectedId = composing ? null : next.items.at(-1)?.id ?? null;
+  if (selectedId !== null) composing = false;
+  if (selectedId !== before) fileProblem = null;
   if (wasPairing && next.pairing.state === 'paired') {
     phonesView = pairingAnother = false;
     $('code').value = '';
     $('pair-address').value = '';
-    api.storage.session.remove('draft');
   }
 }
 
@@ -73,12 +86,12 @@ function sendStatus(item) {
       too_large: () => t('pickTooLarge'), not_zip: () => t('pickNotPass'), unreadable: () => t('pickUnreadable'),
     }[fileProblem]()];
   }
-  if (!item) {
+  if (!item && !composing) {
     if (state.pairing.state === 'paired') return ['paired', '', t('pairDone', state.pairing.name)];
     if (state.notice === 'expired') return ['idle', 'expired', t('statusExpired')];
     if (state.notice === 'lost') return ['idle', 'lost', t('statusLost')];
-    return ['idle', '', t('statusChoose')];
   }
+  if (!item) return ['idle', '', t('statusChoose')];
   const phone = state.phones.find(({ id }) => id === item.phoneId)?.name ?? '';
   const { reason } = item;
   const texts = {
@@ -159,6 +172,7 @@ function shortStatus(item) {
 }
 
 function render() {
+  const focused = document.activeElement;
   const pairView = phonesView || noPhone();
   $('send-view').hidden = pairView;
   $('phones-view').hidden = !pairView;
@@ -167,7 +181,13 @@ function render() {
   $('heading').textContent = !pairView ? t('heading') : noPhone() ? t('pairHeading') : t('managePhones');
   if (pairView) renderPhonesView();
   else renderSendView();
+  // Keyboard users would otherwise be sent back to the top of the page when their button goes away.
+  if (focused && !focused.getClientRects().length) $('heading').focus();
 }
+
+/** The phone that Send would use. */
+const shownPhone = (item) => state.phones.find(({ id }) => id === (item ? item.phoneId : phoneIdForLink))
+  ?? (item ? undefined : state.phones.at(-1));
 
 function renderSendView() {
   const item = selected();
@@ -182,15 +202,15 @@ function renderSendView() {
   $('item-detail').textContent = item?.host ? t('fromSite', item.host) : '';
   show($('status'), sendStatus(item));
 
-  $('link-row').hidden = item !== undefined || (isTab && !composing);
+  $('link-row').hidden = item !== undefined;
   // Asking counts as well: the user may have said no while the popup was closed.
   $('source').hidden = !isTab || (busy && current !== 'asking');
   $('choose').hidden = isTab || !(item === undefined || current === 'pick' || current === 'asking');
 
-  const phoneId = item ? item.phoneId : phoneIdForLink ?? state.phones.at(-1)?.id;
-  const phone = state.phones.find(({ id }) => id === phoneId);
+  const phone = shownPhone(item);
   $('phones').hidden = state.phones.length < 2 || current === 'sent';
-  renderChoices($('phones'), state.phones.map((entry) => choice('phone', entry.id, entry.name, entry.address, entry.id === phoneId)));
+  renderChoices($('phones'), state.phones.map((entry) => choice('phone', entry.id, entry.name, entry.address, entry.id === phone?.id)));
+  $('phones').disabled = current === 'sending';
   $('target').hidden = state.phones.length !== 1 || current === 'sent' || current === 'waiting';
   $('target').textContent = phone ? t('sendsTo', phone.name) : '';
 
@@ -214,6 +234,7 @@ function renderSendView() {
 }
 
 function renderPhonesView() {
+  $('phones-error').hidden = !state.storageFailed;
   show($('pair-status'), problem ? ['error', problem.reason, problem.text] : pairStatus());
   $('pair').disabled = state.pairing.state === 'pairing';
   $('pair-form').hidden = !(noPhone() || pairingAnother);
@@ -235,21 +256,25 @@ $('send').addEventListener('click', () => {
   // Nothing may be awaited before this: browsers only ask while the click is being handled. The answer also
   // reaches the background, because the browser's question may close the popup.
   const answer = origin ? api.permissions.request({ origins: [origin] }) : null;
+  const phoneId = shownPhone(item).id;
+  fileProblem = null;
   if (item) {
-    fileProblem = null;
-    tell('start', { id: item.id });
+    tell('start', { id: item.id, phoneId });
   } else {
-    composing = false;
-    tell('link', { text: $('link').value, phoneId: phoneIdForLink });
+    tell('link', { text: $('link').value, phoneId });
     $('link').value = '';
   }
   answer?.then((granted) => {
     if (granted) tell('granted');
-    else tell('denied', { id: item?.id ?? selectedId });
-  }, () => tell('denied', { id: item?.id ?? selectedId }));
+    else tell('denied', { origin });
+  }, () => tell('denied', { origin }));
 });
 for (const name of ['cancel', 'retry', 'again', 'remove']) {
-  $(name).addEventListener('click', () => tell(name, { id: selectedId }));
+  $(name).addEventListener('click', () => {
+    fileProblem = null;
+    tell(name, { id: selectedId });
+    render();
+  });
 }
 $('link').addEventListener('input', render);
 $('link').addEventListener('keydown', (event) => {
@@ -297,13 +322,14 @@ $('choose').addEventListener('click', async () => {
 
 async function takeFile(file) {
   if (!file || !isTab) return;
+  const id = selectedId; // It may change while the file is read.
   fileProblem = null;
   if (file.size > MAX_ARCHIVE_BYTES) {
     fileProblem = 'too_large';
   } else {
     try {
       const header = new Uint8Array(await file.slice(0, 4).arrayBuffer());
-      if (looksLikeZip(header)) tell('file', { id: selectedId, filename: baseName(file.name), data: await base64(file) });
+      if (looksLikeZip(header)) tell('file', { id, filename: baseName(file.name), data: await base64(file) });
       else fileProblem = 'not_zip';
     } catch {
       fileProblem = 'unreadable';
@@ -404,11 +430,17 @@ function phoneEntry(phone) {
     if (next) tell('rename', { phoneId: phone.id, name: next });
     else input.value = phone.name;
   });
+  const wrong = Object.assign(document.createElement('p'), {
+    id: `address-error-${phone.id}`, className: 'field-error', role: 'alert', textContent: t('errorAddress'), hidden: true,
+  });
   const address = field(`address-${phone.id}`, t('pairAddressLabel'), phone.address, (input) => {
     const next = parseAddress(input.value);
     input.setAttribute('aria-invalid', String(!next));
+    wrong.hidden = next !== null;
     if (next) tell('address', { phoneId: phone.id, address: next });
   });
+  address.querySelector('input').setAttribute('aria-describedby', wrong.id);
+  address.append(wrong);
   const since = Object.assign(document.createElement('p'), {
     className: 'muted', textContent: t('phoneSince', new Date(phone.createdAt).toLocaleDateString()),
   });

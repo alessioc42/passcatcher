@@ -372,8 +372,9 @@ class Chromium extends Browser {
   engine = 'chromium';
   sessions = new Map();
 
-  static async launch({ binary, directory, extension, downloads, hosts, language }) {
+  static async launch({ binary, directory, extension, downloads, hosts, language, watchBackground }) {
     const browser = new Chromium();
+    browser.watched = watchBackground ? ['page', 'service_worker'] : ['page'];
     const profile = join(directory, 'profile');
     await mkdir(join(profile, 'Default'), { recursive: true });
     await writeFile(join(profile, 'Default/Preferences'), JSON.stringify({
@@ -398,13 +399,13 @@ class Chromium extends Browser {
       const all = await browser.cdp.send('Target.getTargets');
       return all.targetInfos.some((info) => info.url === `${browser.base}background.js`) && all;
     }, 'the extension to start');
-    for (const info of targetInfos) if (info.type !== 'browser') await browser.session(info.targetId);
+    for (const info of targetInfos) if (browser.watched.includes(info.type)) await browser.session(info.targetId);
     return browser;
   }
 
   event(method, params, session) {
-    // Every page and worker is attached as soon as it appears, so that its console is seen.
-    if (method === 'Target.targetCreated' && ['page', 'service_worker'].includes(params.targetInfo.type)) {
+    // Every watched page and worker is attached as soon as it appears, so that its console is seen.
+    if (method === 'Target.targetCreated' && this.watched.includes(params.targetInfo.type)) {
       this.session(params.targetInfo.targetId).catch(() => {});
     } else if (method === 'Target.targetDestroyed') {
       this.sessions.delete(params.targetId);
@@ -473,11 +474,8 @@ class Chromium extends Browser {
     return this.inBackground(() => chrome.action.getBadgeText({}));
   }
 
-  /** Lets go of the background worker: it never stops while something is attached to it. */
-  async releaseBackground() {
-    const worker = await this.worker();
-    await this.cdp.send('Target.detachFromTarget', { sessionId: await this.session(worker) });
-    this.sessions.delete(worker);
+  async backgroundRuns() {
+    return await this.worker() !== undefined;
   }
 
   async tabs() {
@@ -620,8 +618,8 @@ class Firefox extends Browser {
     }, this.id);
   }
 
-  async releaseBackground() {
-    // Nothing is ever attached to it.
+  backgroundRuns() {
+    return this.window.eval((id) => WebExtensionPolicy.getByID(id).extension.backgroundState === 'running', this.id);
   }
 
   async logInBackground(text) {
@@ -721,9 +719,10 @@ const collectFirefoxConsole = `() => {
 
 /**
  * Starts a headless browser with the unpacked extension in `extension`, in a temporary profile that
- * `close()` deletes. `hosts` are names that resolve to this computer.
+ * `close()` deletes. `hosts` are names that resolve to this computer. Chromium's background worker may never stop
+ * once a debugger has been attached to it, so that can be left out with `watchBackground`.
  */
-export async function launch(engine, { extension, hosts = [], language = 'en-US' }) {
+export async function launch(engine, { extension, hosts = [], language = 'en-US', watchBackground = true }) {
   const directory = await mkdtemp(join(tmpdir(), `passcatcher-${engine}-`));
   const remove = () => rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   const downloads = join(directory, 'downloads');
@@ -731,7 +730,7 @@ export async function launch(engine, { extension, hosts = [], language = 'en-US'
   let browser;
   try {
     const Engine = engine === 'chromium' ? Chromium : Firefox;
-    browser = await Engine.launch({ binary: findBrowser(engine), directory, extension, downloads, hosts, language });
+    browser = await Engine.launch({ binary: findBrowser(engine), directory, extension, downloads, hosts, language, watchBackground });
   } catch (error) {
     await remove();
     throw error;

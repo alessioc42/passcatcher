@@ -69,7 +69,9 @@ test('refused access and failed downloads ask for the file', async () => {
   await rig.transfers.loadPhones();
   const id = rig.transfers.add(PASS);
   await rig.transfers.start(id);
-  rig.transfers.accessDenied(id);
+  rig.transfers.accessDenied('https://other.example/*');
+  assert.deepEqual(rig.states(), ['asking']);
+  rig.transfers.accessDenied('https://shop.example/*');
   assert.deepEqual(rig.states(), ['pick denied']);
   assert.ok(rig.item(id).origin, 'can be asked again');
 
@@ -164,6 +166,69 @@ test('a waiting pass never moves to another phone by itself', async (context) =>
   await rig.transfers.start(waiting);
   await flush();
   assert.equal(rig.sent.at(-1).address, 'two:1', 'only after another click');
+});
+
+test('another phone can be chosen while fetching and waiting, not while uploading', async (context) => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  context.after(() => mock.timers.reset());
+  const rig = setup({ phones: ['one', 'two'], answers: ['hang'] });
+  await rig.transfers.loadPhones();
+  let finish;
+  rig.fetching = new Promise((resolve) => { finish = resolve; });
+  const id = rig.transfers.add(PASS);
+  const started = rig.transfers.start(id, 'one');
+  await flush();
+  rig.transfers.choosePhone(id, 'two');
+  assert.deepEqual(rig.states(), ['fetching']);
+  assert.equal(rig.sent.length, 0);
+  finish();
+  await started;
+  assert.deepEqual([rig.sent.length, rig.sent[0].address, rig.sent[0].bytes], [1, 'two:1', ZIP]);
+  rig.transfers.choosePhone(id, 'one');
+  assert.equal(rig.item(id).phoneId, 'two');
+  rig.transfers.cancel(id);
+
+  const waiting = setup({ phones: ['one', 'two'], answers: [new CompanionError('unreachable'), 'hang', 'hang', 'received'] });
+  await waiting.transfers.loadPhones();
+  const text = waiting.transfers.add({ kind: 'text', text: 'x' });
+  await waiting.transfers.start(text, 'one');
+  await flush();
+  waiting.phones = waiting.phones.map((phone) => ({ ...phone, address: phone.address.replace(':1', ':2') }));
+  await waiting.transfers.loadPhones(); // A try at the new address that hangs.
+  waiting.phones = waiting.phones.map((phone) => ({ ...phone, address: phone.address.replace(':2', ':3') }));
+  await waiting.transfers.loadPhones();
+  waiting.transfers.choosePhone(text, 'two');
+  await flush();
+  assert.deepEqual(waiting.sent.map((what) => what.address), ['one:1', 'one:2', 'one:3', 'two:3']);
+  assert.deepEqual(waiting.sent.slice(1).map((what) => what.signal.aborted), [true, true, false]);
+  assert.equal(waiting.sent[0].transferId, waiting.sent[2].transferId);
+  assert.notEqual(waiting.sent[2].transferId, waiting.sent[3].transferId);
+  assert.deepEqual(waiting.states(), ['sent']);
+
+  // Its phone is gone: "Send again" does not silently pick the other one, and a new file is a new pass.
+  waiting.phones = waiting.phones.slice(0, 1);
+  await waiting.transfers.loadPhones();
+  waiting.transfers.again(text);
+  assert.deepEqual(waiting.states(), ['idle']);
+  assert.equal(waiting.sent.length, 4);
+  waiting.transfers.remove(text);
+});
+
+test('what was sent expires quietly and is not replaced by the next file', async (context) => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  context.after(() => mock.timers.reset());
+  const rig = setup({ answers: ['received'] });
+  await rig.transfers.loadPhones();
+  const first = rig.transfers.addFile(null, ZIP, 'a.pkpass');
+  await rig.transfers.start(first);
+  await flush();
+  assert.equal(rig.transfers.unsent, 0);
+  mock.timers.tick(KEEP_MILLIS);
+  assert.deepEqual([rig.transfers.size, rig.expired], [0, 0]);
+  const second = rig.transfers.addFile(null, ZIP, 'b.pkpass');
+  await rig.transfers.start(second);
+  await flush();
+  assert.notEqual(rig.transfers.addFile(second, ZIP, 'c.pkpass'), second);
 });
 
 test('a corrected address is tried at once', async () => {

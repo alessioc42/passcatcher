@@ -32,6 +32,11 @@ export class Transfers {
     return this.#items.length;
   }
 
+  /** How many have not been sent yet. */
+  get unsent() {
+    return this.#items.filter(({ state }) => state !== 'sent').length;
+  }
+
   // ---- What there is ----
 
   /** Everything a window needs to show. Never links or content, only their site and filename. */
@@ -94,8 +99,9 @@ export class Transfers {
       job: null,
     };
     item.expiry = setTimeout(() => {
+      const { state } = item;
       this.#drop(item);
-      this.expired();
+      if (state !== 'sent') this.expired();
       this.changed();
     }, KEEP_MILLIS);
     this.#items.push(item);
@@ -107,8 +113,8 @@ export class Transfers {
   addFile(id, bytes, filename) {
     if (!looksLikeZip(bytes) || bytes.length > MAX_ARCHIVE_BYTES) return null;
     const item = this.#find(id);
-    const busy = item && item.state !== 'asking' && BUSY.includes(item.state);
-    if (!item || item.kind !== 'file' || busy) return this.add({ kind: 'file', bytes, filename });
+    const open = ['idle', 'pick', 'asking', 'error'].includes(item?.state);
+    if (!open || item.kind !== 'file') return this.add({ kind: 'file', bytes, filename });
     Object.assign(item, { bytes, filename: filename ?? item.filename, url: null, origin: null });
     this.#rest(item);
     return id;
@@ -136,10 +142,13 @@ export class Transfers {
 
   // ---- Fetching ----
 
-  /** The user clicked Send. The window asks the browser for access to the site in the same click. */
-  async start(id) {
+  /**
+   * The user clicked Send, with `phoneId` on screen. The window asks the browser for access to the site in the
+   * same click.
+   */
+  async start(id, phoneId) {
     const item = this.#find(id);
-    const phone = item && this.#phoneFor(item);
+    const phone = item && (phoneId ? this.#phones.find((entry) => entry.id === phoneId) : this.#phoneFor(item));
     if (!phone || !['idle', 'pick', 'asking'].includes(item.state)) return;
     item.phoneId = phone.id; // From now on it never moves to another phone by itself.
     if (item.kind === 'text' || item.bytes) {
@@ -157,9 +166,10 @@ export class Transfers {
     await Promise.all(this.#items.filter(({ state }) => state === 'asking').map((item) => this.#continueWithAccess(item)));
   }
 
-  accessDenied(id) {
-    const item = this.#find(id);
-    if (item?.state === 'asking') this.#set(item, 'pick', 'denied');
+  accessDenied(origin) {
+    for (const item of this.#items) {
+      if (item.state === 'asking' && item.origin === origin) this.#set(item, 'pick', 'denied');
+    }
   }
 
   async #continueWithAccess(item) {
@@ -199,7 +209,9 @@ export class Transfers {
   /** A new transfer, because the phone ignores one that it already had. */
   again(id) {
     const item = this.#find(id);
-    if (item?.state === 'sent') this.#deliver(item, newTransferId());
+    if (item?.state !== 'sent') return;
+    if (item.phoneId) this.#deliver(item, newTransferId());
+    else this.#rest(item); // That phone was removed. The user first sees which one it would be now.
   }
 
   cancel(id) {
@@ -270,14 +282,17 @@ export class Transfers {
 
   choosePhone(id, phoneId) {
     const item = this.#find(id);
-    if (!item || !this.#phones.some((phone) => phone.id === phoneId)) return;
+    if (!item || item.state === 'sending' || !this.#phones.some((phone) => phone.id === phoneId)) return;
+    const moved = item.phoneId !== phoneId;
     item.phoneId = phoneId;
     this.changed();
-    this.#attempt(item);
+    // An attempt may be on its way to the other phone.
+    if (moved && item.state === 'waiting') this.#deliver(item, newTransferId());
   }
 
   /** Reads the phones again after a change. `paired` is true if one has just been added. */
   async loadPhones(paired = false) {
+    const before = new Map(this.#phones.map(({ id, address }) => [id, address]));
     this.#phones = await this.listPhones();
     this.#phonesLoaded = true;
     for (const item of this.#items) {
@@ -290,8 +305,8 @@ export class Transfers {
         }
       } else if (paired && !BUSY.includes(item.state)) {
         item.phoneId = null; // The phone that was just paired is the one the user wants.
-      } else if (item.state === 'waiting') {
-        this.#attempt(item); // Its address may have changed.
+      } else if (item.state === 'waiting' && before.get(item.phoneId) !== this.#phoneFor(item).address) {
+        this.#deliver(item, item.transferId); // An attempt at the old address would only time out.
       }
     }
     this.changed();

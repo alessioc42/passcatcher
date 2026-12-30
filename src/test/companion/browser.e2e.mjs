@@ -478,6 +478,36 @@ function suite(engine) {
       assert.equal(seen.text, text);
     });
 
+    test('the tab for choosing a file stays with its pass, whatever else happens', async () => {
+      const first = await sendLink(`/wall-${SECRET}.pkpass`);
+      await expectStatus(first, 'pick', 'not_zip');
+      const tab = await fileTab(first);
+      await chooseFile(tab, 'notes.txt', Buffer.from('not a pass'));
+      await expectStatus(tab, 'pick', 'not_zip');
+      assert.equal(await tab.text('#item-name'), `wall-${SECRET}.pkpass`);
+
+      // Another pass is downloaded meanwhile.
+      await download(await browser.blank(), `/ending-${SECRET}.pkpass`);
+      const popup = await browser.popup();
+      await tab.waitFor(() => document.querySelectorAll('#items input').length === 2, [], 'both passes');
+      const chosen = makePass();
+      await chooseFile(tab, 'mine.pkpass', chosen);
+      await expectStatus(tab, 'idle');
+      const [mine, other] = await choices(tab);
+      assert.equal(mine, 'mine.pkpass');
+      assert.match(other, /^ending-/); // The browser may have added a number.
+      const before = await offers();
+      await tab.click('#send');
+      await expectStatus(tab, 'sent');
+      assert.equal((await received(before)).sha256, sha256(chosen));
+
+      // Discarding it shows the empty form, not the other pass.
+      await tab.click('#remove');
+      await expectStatus(tab, 'idle');
+      assert.equal(await visible(tab, 'link'), true);
+      if (await browser.findPopup()) await expectStatus(popup, 'idle');
+    });
+
     test('a waiting pass never moves to another phone', async () => {
       const other = await startPhone();
       try {
@@ -627,41 +657,47 @@ function suite(engine) {
     }
   });
 
-  // Browsers stop a background that was idle for 30 seconds. Chromium only looks every 30 seconds. Runs next to the tests above, in browsers of its own.
-  test(`${engine} keeps a pass waiting without any window`, { timeout: 120_000 }, async () => {
+  // Browsers stop a background that was idle for 30 seconds. Chromium only looks every 30 seconds. The pass is not
+  // being sent, because the requests for that could keep the background running as well. Runs next to the tests
+  // above, in browsers of its own.
+  test(`${engine} keeps a pass without any window`, { timeout: 120_000 }, async () => {
     const directory = await mkdtemp(join(tmpdir(), 'passcatcher-e2e-'));
-    const issuer = await startIssuer(directory);
     const phone = await startPhone();
-    const idle = engine === 'chromium' ? await launch(engine, { extension: join(BUILD, engine) }) : null;
-    const browser = await launch(engine, { extension: await withAccess(engine, directory), hosts: HOSTS });
+    // Creating the menu entry after the installation also keeps Chromium's worker running for minutes.
+    const withoutMenu = join(directory, 'extension');
+    await cp(join(BUILD, engine), withoutMenu, { recursive: true });
+    const script = await readFile(join(withoutMenu, 'background.js'), 'utf8');
+    const line = 'api.runtime.onInstalled.addListener(() => inOrder(createMenu));';
+    assert.ok(script.includes(line));
+    await writeFile(join(withoutMenu, 'background.js'), script.replace(line, ''));
+    const [browser, idle] = await Promise.all([0, 1].map(() => launch(engine, {
+      extension: withoutMenu, watchBackground: false,
+    })));
     try {
-      const popup = await browser.openPopup();
-      await pairWith(popup, phone.address, (await phone.ask('code')).code);
-      await expectStatus(popup, 'paired');
-      const path = `/ending-${SECRET}.pkpass`;
-      await popup.fill('#link', issuer.url(path));
-      await phone.ask('stop');
-      await popup.click('#send');
-      await expectStatus(popup, 'waiting', 'unreachable');
-      await browser.closePopup();
-      await browser.releaseBackground();
-      await idle?.releaseBackground();
+      const tab = await browser.open(`${browser.base}popup.html?file=`);
+      await pairWith(tab, phone.address, (await phone.ask('code')).code);
+      await expectStatus(tab, 'paired');
+      const pass = makePass();
+      const path = join(directory, 'kept.pkpass');
+      await writeFile(path, pass);
+      await tab.setFiles('#file', [path]);
+      await until(() => visible(tab, 'item'), 'the file to be taken');
+      await tab.close();
       await sleep(62_000);
       // The control: with nothing to keep, the same extension has been stopped by now.
-      if (idle) assert.equal(await idle.worker(), undefined, 'this browser stops idle workers');
-      assert.equal((await phone.ask('port')).offers, 0);
-      await phone.ask('start');
-      const seen = await until(async () => {
-        const answer = await phone.ask('port');
-        return answer.offers > 0 && answer;
-      }, 'the pass to arrive');
-      assert.equal(seen.sha256, sha256(issuer.passAt(path)));
-      assert.equal(issuer.fetches(path), 1);
+      assert.equal(await idle.backgroundRuns(), false, 'this browser stops an idle background');
+      assert.equal(await browser.backgroundRuns(), true);
+
+      const again = await browser.openPopup();
+      await expectStatus(again, 'idle');
+      assert.equal(await again.text('#item-name'), 'kept.pkpass');
+      await again.click('#send');
+      await expectStatus(again, 'sent');
+      assert.equal((await phone.ask('port')).sha256, sha256(pass));
     } finally {
       await browser.close();
-      await idle?.close();
+      await idle.close();
       phone.stop();
-      issuer.stop();
       await rm(directory, { recursive: true, force: true });
     }
   });

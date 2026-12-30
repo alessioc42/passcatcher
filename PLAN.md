@@ -315,12 +315,12 @@ Everything happens in the popup of the toolbar button: pairing, sending, waiting
 
 - The background fetches, waits and sends. It keeps passes and links in memory only, and drops them after 15 minutes. Windows get names and states, never links or content.
 - The button shows how many passes wait, `!` for a problem, and `✓` once something was sent while the popup was closed.
-- Browsers stop an idle background after 30 seconds. While a pass is kept, the background calls an extension API every 20 seconds, which prevents that. Tested for a minute without any window in both browsers. If the browser stops it anyway, the next popup says that the pass was lost.
+- Browsers stop an idle background after 30 seconds. While a pass is kept, the background calls an extension API every 20 seconds, which prevents that. Tested for a minute without any window in both browsers, and once for 7 minutes. If the browser stops it anyway, the next popup says that the pass was lost.
 - `storage.session` (memory only) holds the numbers of downloads already seen, whether a pass is being kept, and the phone address while it is being typed in. It never holds anything about a pass.
 
 **Only choosing a file opens a tab,** because Firefox closes the popup when a file dialog opens. Files can also be dropped there.
 
-**Chromium closes the popup to ask for access to a site.** After Allow the background goes on, and the popup comes back. After Deny nobody is told, so the popup offers **Send** and the file the next time it opens.
+**Chromium closes the popup to ask for access to a site.** After Allow the background goes on, and the popup comes back. After Deny nobody is told, so the popup offers **Send** and the file the next time it opens. Headless Chromium cannot answer that question, so this was tried by hand on a virtual screen.
 
 While waiting, the background tries the saved address every 2 seconds. Several passes can wait at the same time. Each stays with the phone it was meant for.
 
@@ -421,7 +421,8 @@ Also reviewed by Gemini 4 Neon (`high`), round after round until nothing substan
 | 3 | Two windows of the app: one could stop the receiver of the other or import a pass other than the one on screen |
 | 4 | Two windows again: one that closed took the waiting pass with it, and in split screen one could stop listening under the other's sheet. Testing this showed that the sheet and questions could also appear in the wrong window |
 | 5, 6 | The first fix for questions in the wrong window was too broad and has been replaced |
+| 7 (popup) | Choosing another phone during a download lost the pass, a new download could take the place of the pass in the file tab, a corrected address was not used at once, and the notice about a lost pass could get lost itself |
 
-Not adopted: a separate parser that reads only the title and issuer (a second parser is a second risk), and a token for the launcher shortcut (it only opens the sheet).
+Not adopted: a separate parser that reads only the title and issuer (a second parser is a second risk), and a token for the launcher shortcut (it only opens the sheet), and a hard limit when ten passes are already on their way (it would silently drop one that the user has sent).
 
 Not yet verified by anyone: real Wi-Fi, hotspots, VPNs, sleep and GrapheneOS on a physical phone, and local network prompts on Windows and macOS.

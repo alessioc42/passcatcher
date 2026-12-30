@@ -171,3 +171,6 @@ ul { display: flex; flex-direction: column; gap: 1rem; margin: 0; padding: 0; li
 li { display: flex; flex-direction: column; gap: 0.5rem; }
 li + li { padding-top: 1rem; border-top: 1px solid var(--border); }
 li button { align-self: flex-start; }
+
+/* Only focused by code, when the button that was used goes away. */
+#heading:focus { outline: none; }
