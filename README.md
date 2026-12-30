@@ -125,6 +125,8 @@ Requires JDK 11+, Android SDK (`android-36`, build-tools `36.1.0`), and Python 3
 ./test-android.sh --require-device  # Android instrumentation tests (10/10)
 ./test-companion.sh              # Browser companion: protocol, attacks and extension (needs Node)
 ./test-companion.sh --emulator   # Companion against the installed dev app on an emulator
+./test-companion-browser.sh      # Built extension in headless Chromium and Firefox (needs both and openssl)
+./test-companion-browser.sh --emulator  # From both browsers into the installed dev app on an emulator
 ./scripts/verify_reproducible.sh # Clean-build SHA-256 reproducibility check
 ./scripts/release.sh             # Full release gate (requires external release keystore)
 ```

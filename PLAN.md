@@ -334,10 +334,11 @@ If the phone's address has changed, the user edits it in place. The PSK identifi
 | Man in the middle | A test proxy that swaps keys, alters bytes, replays messages or uses a wrong code must fail. A used or expired code must fail | Same script |
 | Confirmation screen | Passes whose only name is a barcode text, confirmation code, order number or primary field show just the type. Nothing is saved or fetched before **Import** | `PassCatcherTest`, `PassCatcherTestRunner` |
 | Lost messages | Drop each response in turn. Neither side may be left with a pairing that blocks sending, and nothing is imported twice | Same script |
-| Fake issuer | Local site with login cookie, `SameSite=Strict`, redirect to another host, single-use link and an HTML login page | Browser tests |
-| Browser | Pair and send with the packed extension in Chromium and Firefox | Local script, optional in CI |
+| Fake issuer | Local site with login cookie, `SameSite=Strict`, redirect to another host, single-use link and an HTML login page | `test-companion-browser.sh` |
+| Browser | The built extension in headless Chromium and Firefox: pair, catch a download, send, wait, cancel, two phones, permission prompt | `test-companion-browser.sh` |
 | Instrumentation | Pairing storage with an isolated key alias, sheet lifecycle, rotation, `enqueueIfIdle`, import and Tutu paths, import, decline and timeout of a waiting pass | `PassCatcherTestRunner` |
 | **App end to end** | `protocol.js` against the installed app, driven through its real UI: pair, send, rotate, import, decline, background, restart, remove | `test-companion.sh --emulator` |
+| **Complete path** | A real browser catches a download and sends it to the installed app, which confirms and imports it | `test-companion-browser.sh --emulator` |
 | Physical phone | Wi-Fi, hotspot, VPN lockdown, screen off, network toggle, GrapheneOS | Manual checklist |
 
 **Emulator first.** Almost everything above runs on the emulator. `adb emu redir add tcp:47837:47837` forwards a port on the computer to the emulator's network address. This was checked on the API 36 image: 16 MiB arrived intact on `eth0` (`10.0.2.15`). `wlan0` was not reachable this way, so tests bind to `eth0`. The browser then connects to `127.0.0.1`. The server accepts any IPv4 address as `Host`, which still blocks DNS rebinding, so no test switch is needed.
@@ -388,6 +389,8 @@ Each phase ends in something testable. Phase 1 can stop the project cheaply.
 
 ## 11. Review record
 
+### The plan
+
 Reviewed by Gemini 4 Neon (`high`) on 2026-12-30. Verdict: ready after listed fixes, no redesign needed. All four blockers and eight major findings were checked and are addressed above, with these differences:
 
 | Suggestion | Decision |
@@ -398,6 +401,16 @@ Reviewed by Gemini 4 Neon (`high`) on 2026-12-30. Verdict: ready after listed fi
 | Clear an old import error when a transfer arrives | **Clear it when the receive sheet opens**, so an error never disappears without a user action |
 | Remember transfer IDs to prevent duplicates | **Adopted, plus a new ID for "Send again".** Otherwise a failed or declined import could not be repeated |
 
-Not yet reviewed: the pairing in section 4.3 and the confirmation screen in section 5.3.
+### The implementation
 
-Not yet verified by anyone: everything listed as unproven in section 3, `SameSite=Strict` cookies when the send page fetches a pass, and local network prompts on Windows and macOS.
+Also reviewed by Gemini 4 Neon (`high`), round after round until nothing substantial was left. No round found a way to read, forge or replay a pass, or to import one without consent under normal use. The real findings were about Android life cycles:
+
+| Round | Main findings, all fixed |
+|---|---|
+| 1 | Endless polling with a closed sheet, a leaked activity, a waiting transfer that moved to a newly paired phone, dialogs on top of each other |
+| 2 | Timers that stand still while the phone sleeps, a waiting pass lost or shown at the wrong time after a rotation |
+| 3 | Two windows of the app: one could stop the receiver of the other or import a pass other than the one on screen |
+
+Not adopted: a separate parser that reads only the title and issuer (a second parser is a second risk), and a token for the launcher shortcut (it only opens the sheet).
+
+Not yet verified by anyone: real Wi-Fi, hotspots, VPNs, sleep and GrapheneOS on a physical phone, and local network prompts on Windows and macOS.

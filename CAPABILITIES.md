@@ -62,7 +62,7 @@ The optional receiver accepts passes from a paired browser extension on the same
 - **Confirmation:** the phone shows the sender, title, issuer and number of passes, never a barcode, number or seat. The issuer is what the pass states and is not verified.
 - **Storage:** paired secrets are encrypted with a separate Android Keystore key. The browser stores its copy as a key that scripts cannot export. Malware with access to the browser profile can still use it.
 - **Limits:** 16 MiB per file, 8 paired browsers, one waiting pass. IPv4 only. No support for proxies or for networks that isolate devices from each other.
-- **Verified on:** an Android 16 emulator with a forwarded port. Real Wi-Fi, hotspots, VPNs and GrapheneOS have not been tested yet.
+- **Verified on:** an Android 16 emulator with a forwarded port, including the complete path from headless Chromium and Firefox. Real Wi-Fi, hotspots, VPNs and GrapheneOS have not been tested yet.
 
 ## 7. Verification
 

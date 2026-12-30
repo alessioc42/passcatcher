@@ -50,8 +50,11 @@ export async function tap(pattern) {
 }
 
 /** Opens the receive sheet the way the launcher shortcut does. */
+export const startReceiver = () => shell(`am start -W -n ${ACTIVITY} -a dev.alessioc42.passcatcher.action.RECEIVE`);
+
+/** Opens it and makes it listen where the emulator forwards to. */
 export async function openReceiver() {
-  await shell(`am start -W -n ${ACTIVITY} -a dev.alessioc42.passcatcher.action.RECEIVE`);
+  await startReceiver();
   const address = await see(/^10\.0\.2\.\d+(:\d+)?$/);
   if (!address.text.startsWith(GUEST)) await tap(new RegExp(`Try ${GUEST.replaceAll('.', '\\.')}`));
   assert.equal((await see(new RegExp(`^${GUEST.replaceAll('.', '\\.')}`))).text, GUEST, 'preferred port');

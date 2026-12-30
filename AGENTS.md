@@ -29,6 +29,10 @@ Run from the repository root:
 ./test-companion.sh
 # The same protocol.js against the installed dev app on an emulator (build and install the dev APK first)
 ./test-companion.sh --emulator
+# The built extension in headless Chromium and Firefox against the Java receiver (needs both and openssl)
+./test-companion-browser.sh
+# From both real browsers into the installed dev app on an emulator
+./test-companion-browser.sh --emulator
 
 # Build the extension: build/extension/{chromium,firefox}/ and reproducible ZIPs in dist/extension/
 python3 scripts/build_extension.py
@@ -105,7 +109,7 @@ All app code lives in `src/main/java/dev/alessioc42/passcatcher/`:
   - `CompanionPairings.java`: paired browsers, encrypted under the Keystore alias `passcatcher_companion_v1`.
   - `CompanionReceiver.java`: app-scoped lifecycle. Decides when the phone listens and holds the one waiting pass.
   - `CompanionPreview.java`, `CompanionNetworks.java`: what the confirmation may show, and which local address to use.
-  - `CompanionSheet.java`: receive, pairing and confirmation UI in `MainActivity`.
+  - `CompanionSheet.java`: receive, pairing and confirmation UI in `MainActivity`. The app can have windows in two tasks: only the sheet that is the receiver's current listener may pause or close it.
 
 ### Tests & Scripts
 - `src/test/java/dev/alessioc42/passcatcher/PassCatcherTest.java`: standalone host unit tests (no JUnit JAR). Note: `test.sh` compiles an explicit list of Java sources — **if you add a new pure-Java class used by tests, add it to `javac` in `test.sh`.**
