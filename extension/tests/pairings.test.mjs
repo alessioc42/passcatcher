@@ -52,13 +52,12 @@ test('add, list, change and remove', async () => {
   assert.deepEqual((await pairings.list()).map((phone) => phone.name), ['One', 'Two']);
 
   await pairings.updateAddress(first.id, '10.0.0.1:47837');
-  await pairings.rename(second.id, 'Renamed');
   const [a, b] = await pairings.list();
-  assert.deepEqual([a.address, a.name, b.name], ['10.0.0.1:47837', 'One', 'Renamed']);
+  assert.deepEqual([a.address, a.name, b.name], ['10.0.0.1:47837', 'One', 'Two']);
   assert.equal(a.key, key);
   assert.equal(a.createdAt, first.createdAt);
 
   await pairings.remove(first.id);
-  await pairings.rename(first.id, 'Back again');
+  await pairings.updateAddress(first.id, '10.0.0.2:47837');
   assert.deepEqual((await pairings.list()).map((phone) => phone.id), [second.id]);
 });

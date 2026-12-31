@@ -50,7 +50,6 @@ function change(id, field, value) {
 }
 
 export const updateAddress = (id, address) => change(id, 'address', address);
-export const rename = (id, name) => change(id, 'name', name);
 export const remove = async (id) => {
   await transact('readwrite', (store) => store.delete(id));
 };

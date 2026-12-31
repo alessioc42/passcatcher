@@ -12,14 +12,14 @@ import { HOSTS, startIssuer } from './issuer.mjs';
 
 const fixture = (name) => readFile(new URL(`../resources/fixtures/${name}`, import.meta.url));
 const texts = (node) => node.all.map((n) => n.text).filter(Boolean);
-const status = (page, state) => page.waitFor((wanted) => document.getElementById('status').dataset.state === wanted,
+const status = (page, state) => page.waitFor((wanted) => document.getElementById('message').dataset.state === wanted,
   [state], `status ${state}`, 20_000);
 
 before(prepare);
 
 for (const engine of ['chromium', 'firefox']) {
   describe(engine, { timeout: 100_000 }, () => {
-    const name = `Real ${engine} ${process.pid}`;
+    const name = `${engine === 'chromium' ? 'Chromium' : 'Firefox'} on Linux`; // As the extension calls itself.
     let directory;
     let issuer;
     let browser;
@@ -34,7 +34,7 @@ for (const engine of ['chromium', 'firefox']) {
       const manifest = JSON.parse(await readFile(join(extension, 'manifest.json'), 'utf8'));
       manifest.host_permissions = ['https://issuer.test/*'];
       await writeFile(join(extension, 'manifest.json'), JSON.stringify(manifest));
-      browser = await launch(engine, { extension, hosts: HOSTS });
+      browser = await launch(engine, { extension, hosts: HOSTS, publicSites: [issuer.address] });
     });
 
     after(async () => {
@@ -45,23 +45,22 @@ for (const engine of ['chromium', 'firefox']) {
 
     test('pair, download, send, confirm, import', async () => {
       await openReceiver();
-      const popup = await browser.openPopup();
-      await popup.fill('#pair-address', PHONE);
-      await popup.fill('#code', await newCode());
-      await popup.fill('#browser-name', name);
-      await popup.click('#pair');
-      await status(popup, 'paired');
+      const setup = await browser.viewer();
+      await setup.fill('#pair-address', PHONE);
+      await setup.fill('#code', await newCode());
+      await setup.click('#pair');
+      await status(setup, 'paired');
       await see(new RegExp(`^${name} is paired\\.$`));
 
-      await browser.closePopup();
+      await browser.closePages(); // Or the next viewer could be mistaken for this one, which closes itself.
       issuer.offer('/get', await fixture('sample_event_ticket.pkpass'));
       const site = await browser.open(issuer.url('/site'));
       await site.eval((href) => {
         document.body.replaceChildren(Object.assign(document.createElement('a'), { id: 'get', href, textContent: 'Add to wallet' }));
       }, issuer.url('/get'));
       await site.click('#get');
-      const opened = await browser.popup(); // By itself.
-      await status(opened, 'idle');
+      const opened = await browser.viewer(); // By itself.
+      await status(opened, 'ready');
       await opened.click('#send');
       await status(opened, 'sent');
 
@@ -73,19 +72,14 @@ for (const engine of ['chromium', 'firefox']) {
     });
 
     test('a pass waits in the browser until the phone listens again', async () => {
-      const page = await browser.findPopup() || await browser.openPopup();
-      await page.click('#other');
-      await page.fill('#link', (await fixture('google_wallet_event.url')).toString().trim());
-      await page.click('#send');
+      const page = await browser.viewer();
+      await page.click('#again');
       await status(page, 'waiting'); // The import closed the receive sheet.
-      await browser.closePopup();
       await shell('input keyevent KEYCODE_BACK');
       await startReceiver(); // Its address may be gone before anyone can read it: the browser is quick.
       await see(/^Import this pass\?$/);
-      await status(await browser.openPopup(), 'sent');
-      await tap(/^Import$/);
-      await see(/^Saved in PassCatcher$/);
-      await see(/^Fixture Cinema Night$/);
+      await status(page, 'sent');
+      await tap(/^Decline$/);
     });
 
     test('a removed browser is told so', async () => {
@@ -93,10 +87,10 @@ for (const engine of ['chromium', 'firefox']) {
       await openReceiver();
       await tap(new RegExp(`^Remove ${name}$`));
       await until(async () => !texts(await see(/./)).includes(name), 'the browser to leave the list');
-      const page = await browser.findPopup() || await browser.openPopup();
+      const page = await browser.viewer();
       await page.click('#again');
       await status(page, 'error');
-      assert.equal(await page.eval(() => document.getElementById('status').dataset.reason), 'unrecognized');
+      assert.equal(await page.eval(() => document.getElementById('message').dataset.reason), 'unrecognized');
       await tap(/^Close$/);
     });
   });

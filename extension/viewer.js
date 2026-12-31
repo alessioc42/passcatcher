@@ -1,0 +1,490 @@
+// The page in which a pass opens. It shows one pass, gets the file if needed and sends it to the phone. It also has
+// the setup and the settings. background.js opens it and hands over the pass.
+
+import { api } from './lib/api.js';
+import { baseName, looksLikeZip } from './lib/detect.js';
+import { browserAndSystem, formatCode, truncateUtf8 } from './lib/format.js';
+import { hostOf, isInline, originPattern } from './lib/handoff.js';
+import { localize, t } from './lib/i18n.js';
+import * as pairings from './lib/pairings.js';
+import { CompanionError, MAX_ARCHIVE_BYTES, normalizeCode, pair, parseAddress, send, setRequest } from './lib/protocol.js';
+import { readDownload, readUrl } from './lib/source.js';
+import { isDark, summarize } from './lib/summary.js';
+import { Transfer } from './lib/transfer.js';
+
+const NAME_BYTES = 64;
+const FETCH_TIMEOUT_MILLIS = 60_000;
+const ALL_SITES = ['https://*/*', 'http://*/*'];
+const $ = (id) => document.getElementById(id);
+
+/** Only Firefox can open passes before they become downloads, only Chromium can read finished ones. */
+const opensDirectly = api.webRequest?.filterResponseData !== undefined;
+
+let phones = [];
+let phonesFailed = false;
+let phoneId = null;
+/** `{allSites, files}`: what the user has allowed for good. */
+let access = { allSites: false, files: false };
+
+/**
+ * The pass on screen, or null. `stage` is `ask` (the site has to be allowed), `opening`, `ready` or `problem` (the
+ * user has to choose the file), `reason` tells more. A link has a `text` instead of a file.
+ */
+let pass = null;
+let transfer = null;
+let settingsOpen = false;
+let pairingAnother = false;
+/** `{state: '' | 'pairing' | 'error', reason, text}` */
+let pairing = { state: '' };
+/** Said once on the start page: a phone was connected or a file was not a pass. */
+let notice = null;
+
+// ------------------------------------------------------------------------------------------- the pass
+
+/** Shows a pass in place of the one before. */
+function open(next) {
+  pass?.abort?.abort();
+  transfer?.stop();
+  if (pass?.logo) URL.revokeObjectURL(pass.logo);
+  pass = { host: hostOf(next.url ?? next.text), ...next, summary: null, logo: null, abort: null, stage: 'opening', reason: '' };
+  transfer = new Transfer({ send, changed: render });
+  settingsOpen = pairingAnother = false;
+  notice = null;
+  if (next.text) setStage(pass, 'ready');
+  else if (next.bytes) take(pass, next.bytes);
+  else load(pass);
+}
+
+function setStage(of, stage, reason = '') {
+  if (of !== pass) return; // Another one has opened meanwhile.
+  Object.assign(pass, { stage, reason });
+  render();
+}
+
+const allowed = (origin) => api.permissions.contains({ origins: [origin] }).catch(() => false);
+
+/** Gets the file in the best way there is. Asks the user only if there is no other. */
+async function load(of) {
+  const origin = originPattern(of.url);
+  const onDisk = of.download !== undefined && access.files;
+  if (!onDisk && !isInline(of.url)) {
+    if (!origin) return setStage(of, 'problem', 'fetch');
+    if (!await allowed(origin)) return setStage(of, 'ask');
+  }
+  if (of.abort || of !== pass) return undefined; // The click and the browser both report a yes.
+  of.abort = new AbortController();
+  setStage(of, 'opening');
+  try {
+    const signal = AbortSignal.any([of.abort.signal, AbortSignal.timeout(FETCH_TIMEOUT_MILLIS)]);
+    const { bytes, filename } = onDisk ? await readDownload(of.download, signal) : await readUrl(of.url, signal);
+    of.filename = filename ?? of.filename;
+    return await take(of, bytes);
+  } catch (error) {
+    return setStage(of, 'problem', error.reason ?? 'fetch');
+  }
+}
+
+async function take(of, bytes) {
+  if (!looksLikeZip(bytes)) return setStage(of, 'problem', 'not_zip');
+  if (bytes.length > MAX_ARCHIVE_BYTES) return setStage(of, 'problem', 'too_large');
+  const summary = await summarize(bytes);
+  if (of !== pass) return undefined;
+  if (summary.logo) of.logo = URL.createObjectURL(new Blob([summary.logo], { type: 'image/png' }));
+  Object.assign(of, { bytes, summary });
+  return setStage(of, 'ready');
+}
+
+/** Nothing may be awaited before the browser is asked: it only asks while the click is being handled. */
+async function allow(origins) {
+  await api.permissions.request({ origins }).catch(() => false);
+  await accessChanged();
+}
+
+/** Also called when something is allowed or taken back in the browser's own settings. */
+async function accessChanged() {
+  await loadAccess();
+  if (pass?.stage === 'ask') await load(pass);
+  render();
+}
+
+async function loadAccess() {
+  access = {
+    allSites: await api.permissions.contains({ origins: ALL_SITES }).catch(() => false),
+    files: !opensDirectly && await api.extension.isAllowedFileSchemeAccess() && await allowed('file:///*'),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------- texts
+
+const phone = () => phones.find(({ id }) => id === phoneId) ?? phones.at(-1);
+
+/** `[state, reason, text]` */
+function message() {
+  if (phonesFailed) return ['error', 'storage', t('errorStorage')];
+  if (settingsOpen || (pairingAnother && phones.length)) return ['', '', ''];
+  if (!pass) return notice ?? ['', '', phones.length ? t('homeText') : t('setupText')];
+  if (pass.stage === 'opening') return ['opening', '', t('opening')];
+  if (pass.stage === 'ask') return ['ask', '', t('askText', pass.host)];
+  if (pass.stage === 'problem') {
+    const { reason } = pass;
+    if (reason === 'too_large') return ['problem', reason, t('problemTooLarge')];
+    if (pass.chosen || pass.bytes) return ['problem', reason, reason === 'not_zip' ? t('problemNotPass') : t('problemUnreadable')];
+    if (pass.download === undefined) return ['problem', reason, t('problemLink')];
+    if (opensDirectly && originPattern(pass.url)) return ['problem', reason, t('problemAgain')];
+    if (access.files && reason === 'not_zip') return ['problem', reason, t('problemNotPass')];
+    return ['problem', reason, t('problemOnce')];
+  }
+  if (!phones.length) return ['ready', '', t('readyNoPhone')];
+  const { state, reason } = transfer;
+  const texts = {
+    idle: () => '',
+    sending: () => t('sending', phone().name),
+    waiting: () => (reason === 'busy' ? t('waitingBusy') : t('waiting')),
+    sent: () => t('sent', phone().name),
+    error: () => ({
+      unrecognized: () => t('errorUnrecognized'),
+      too_large: () => t('problemTooLarge'),
+      unsupported: () => t('errorUnsupported'),
+    }[reason] ?? (() => t('errorProtocol')))(),
+  };
+  return [state === 'idle' ? 'ready' : state, reason, texts[state]()];
+}
+
+function linkTitle({ host }) {
+  if (/(^|\.)pay\.google\.com$/.test(host)) return t('linkFrom', 'Google Wallet');
+  if (/(^|\.)samsung\.com$/.test(host)) return t('linkFrom', 'Samsung Wallet');
+  if (/(^|\.)huawei\.com$/.test(host)) return t('linkFrom', 'Huawei Wallet');
+  return t('linkTitle');
+}
+
+/** Setting the same text again would make screen readers repeat it. */
+function show(element, [state, reason, text]) {
+  element.dataset.state = state;
+  element.dataset.reason = reason;
+  if (element.textContent !== text) element.textContent = text;
+}
+
+// ------------------------------------------------------------------------------------------- rendering
+
+function render() {
+  const focused = document.activeElement;
+  const pairView = !phonesFailed && (phones.length === 0 || pairingAnother);
+  const stage = pass?.stage;
+  const state = transfer?.state;
+  const passView = pass !== null && !settingsOpen && !(pairingAnother && phones.length);
+
+  $('heading').textContent = settingsOpen && !pairView ? t('settings')
+    : passView ? '' : pairView ? t('setupHeading') : t('homeHeading');
+  $('heading').hidden = $('heading').textContent === '';
+  $('settings-open').hidden = settingsOpen || pairView;
+  $('settings-close').hidden = !(settingsOpen || (pairingAnother && phones.length));
+
+  $('card').hidden = !passView;
+  if (passView) renderCard();
+  show($('message'), message());
+
+  $('pass').hidden = !passView;
+  const ready = stage === 'ready' && phones.length > 0;
+  const choosing = ready && phones.length > 1 && (state === 'idle' || state === 'waiting' || state === 'error');
+  $('phone-row').hidden = !choosing;
+  if (choosing) renderPhoneChoice();
+  $('allow').hidden = stage !== 'ask';
+  $('allow-all').hidden = stage !== 'ask' || !opensDirectly; // Chromium has something better, see renderAccess().
+  $('allow').textContent = pass?.host ? t('allowSite', pass.host) : '';
+  $('send').hidden = !(ready && state === 'idle');
+  $('send').textContent = ready ? t('sendTo', phone().name) : '';
+  $('retry').hidden = !(ready && state === 'error' && transfer.reason !== 'too_large' && transfer.reason !== 'unsupported');
+  $('reconnect').hidden = !(ready && transfer.reason === 'unrecognized');
+  $('again').hidden = !(ready && state === 'sent');
+  $('stop').hidden = !(ready && transfer.busy);
+  $('choose').hidden = !(stage === 'problem' || stage === 'ask');
+  // The address is only interesting when the phone does not answer.
+  $('address-row').hidden = !(ready && ((state === 'waiting' && transfer.reason === 'unreachable') || transfer.reason === 'protocol'));
+  const { dataset } = $('address');
+  if (phone() && (dataset.phone !== phone().id || dataset.saved !== phone().address)) {
+    $('address').value = phone().address;
+    Object.assign(dataset, { phone: phone().id, saved: phone().address });
+    markAddress(true);
+  }
+
+  $('home').hidden = pass !== null || settingsOpen || pairView;
+  // A pass comes first. The phone is needed once it has opened.
+  $('pair-form').hidden = !pairView || (passView && stage !== 'ready');
+  $('pair').disabled = pairing.state === 'pairing';
+  show($('pair-status'), [pairing.state, pairing.reason ?? '', pairing.text ?? '']);
+  $('phones').hidden = !settingsOpen || pairView;
+  if (!$('phones').hidden) renderPhones();
+  renderAccess(settingsOpen, pairView, stage);
+
+  // Keyboard users would otherwise be sent back to the top of the page when their button goes away.
+  if (focused && focused !== document.body && !focused.getClientRects().length) {
+    ($('heading').hidden ? $('card') : $('heading')).focus();
+  }
+}
+
+function renderCard() {
+  const { summary } = pass;
+  const date = summary?.date?.toLocaleString(document.documentElement.lang, { dateStyle: 'medium', timeStyle: 'short' });
+  const more = summary?.count > 1 ? t('morePasses', summary.count) : null;
+  $('card-issuer').textContent = summary?.issuer ?? '';
+  $('card-title').textContent = summary?.title ?? (pass.text ? linkTitle(pass) : pass.filename ?? t('unnamedPass'));
+  $('card-detail').textContent = [more, date, pass.host && t('fromSite', pass.host)].filter(Boolean).join(' · ');
+  $('card').style.setProperty('--pass', summary?.colour ?? '');
+  $('card').dataset.tone = summary?.colour ? (isDark(summary.colour) ? 'dark' : 'light') : '';
+  $('card-logo').hidden = !pass.logo;
+  if (pass.logo && $('card-logo').src !== pass.logo) $('card-logo').src = pass.logo;
+}
+
+function renderPhoneChoice() {
+  const box = $('phone');
+  const options = phones.map(({ id, name }) => new Option(name, id, false, id === phone().id));
+  const same = box.options.length === options.length
+    && options.every((option, i) => option.value === box.options[i].value && option.text === box.options[i].text);
+  if (!same) box.replaceChildren(...options);
+  box.value = phone().id;
+}
+
+/** What saves the user from being asked for each pass. Also shown on the start page until it is done. */
+function renderAccess(inSettings, pairView, stage) {
+  const done = opensDirectly ? access.allSites : access.files;
+  const helps = !opensDirectly && (stage === 'ask' || (stage === 'problem' && pass.download !== undefined && pass.reason !== 'too_large'));
+  $('access').hidden = pairView ? !helps : !(inSettings || (!done && (!pass || helps)));
+  $('access-text').textContent = opensDirectly
+    ? (done ? t('accessSitesOn') : t('accessSitesOff'))
+    : (done ? t('accessFilesOn') : t('accessFilesOff'));
+  $('access-sites').hidden = !opensDirectly || done;
+  $('access-files').hidden = opensDirectly || done;
+}
+
+function renderPhones() {
+  const list = $('phone-list');
+  const shape = JSON.stringify(phones.map(({ id, name, address }) => [id, name, address]));
+  if (list.dataset.shape === shape) return;
+  list.dataset.shape = shape;
+  list.replaceChildren(...phones.map((entry) => {
+    const item = document.createElement('li');
+    const text = document.createElement('div');
+    text.append(Object.assign(document.createElement('strong'), { textContent: entry.name }),
+      Object.assign(document.createElement('span'), { className: 'muted', textContent: entry.address }));
+    // Removing takes two clicks, so that one slip does not lose a phone.
+    const remove = Object.assign(document.createElement('button'), { type: 'button', textContent: t('remove') });
+    let armed = false;
+    const arm = (value) => {
+      armed = value;
+      remove.textContent = value ? t('removeConfirm') : t('remove');
+      remove.classList.toggle('danger', value);
+    };
+    remove.addEventListener('blur', () => arm(false));
+    remove.addEventListener('click', () => (armed ? changePhones(() => pairings.remove(entry.id)) : arm(true)));
+    item.append(text, remove);
+    return item;
+  }));
+}
+
+// ---------------------------------------------------------------------------------------------- sending
+
+const content = () => (pass.text ? { text: pass.text } : { bytes: pass.bytes, filename: pass.filename });
+
+$('allow').addEventListener('click', () => allow([originPattern(pass.url)]));
+$('allow-all').addEventListener('click', () => allow(ALL_SITES));
+$('access-sites').addEventListener('click', () => allow(ALL_SITES));
+$('send').addEventListener('click', () => transfer.start(content(), phone()));
+$('again').addEventListener('click', () => transfer.start(content(), phone()));
+$('retry').addEventListener('click', () => transfer.resume(content(), phone()));
+$('stop').addEventListener('click', () => transfer.stop());
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) transfer?.wake();
+});
+$('phone').addEventListener('change', () => {
+  phoneId = $('phone').value;
+  // An attempt may be on its way to the other phone, and what went wrong was about that one.
+  if (transfer.busy) transfer.start(content(), phone());
+  else transfer.stop();
+  render();
+});
+
+function markAddress(valid) {
+  $('address').setAttribute('aria-invalid', String(!valid));
+  $('address-error').hidden = valid;
+}
+$('address').addEventListener('change', async () => {
+  const address = parseAddress($('address').value);
+  markAddress(address !== null);
+  if (!address || address === phone().address) return;
+  await changePhones(() => pairings.updateAddress(phone().id, address));
+  if (transfer.busy) transfer.resume(content(), phone());
+});
+$('address').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') $('address').blur();
+});
+
+// Only the user can change this, on the browser's page about the extension. The extension then starts again.
+$('access-files').addEventListener('click', async () => {
+  await api.storage.local.set({ switching: true });
+  await api.tabs.create({ url: `chrome://extensions/?id=${api.runtime.id}` });
+});
+
+// ---------------------------------------------------------------------------------------------- files
+
+async function takeFile(file) {
+  if (!file) return;
+  const filename = baseName(file.name);
+  let problem = file.size > MAX_ARCHIVE_BYTES ? 'too_large' : null;
+  const bytes = problem ? null : await file.arrayBuffer().then((buffer) => new Uint8Array(buffer), () => null);
+  if (!problem && !bytes) problem = 'unreadable';
+  if (!problem && !looksLikeZip(bytes)) problem = 'not_zip';
+  if (!problem) {
+    open({ kind: 'file', filename, bytes, host: pass?.download === undefined ? null : pass.host });
+  } else if (pass && pass.stage !== 'ready') {
+    pass.chosen = true;
+    setStage(pass, 'problem', problem);
+  } else {
+    open({ kind: 'file', filename, chosen: true });
+    setStage(pass, 'problem', problem);
+  }
+}
+
+for (const button of document.querySelectorAll('.choose')) button.addEventListener('click', () => $('file').click());
+$('file').addEventListener('change', async () => {
+  await takeFile($('file').files[0]);
+  $('file').value = ''; // So that choosing the same file again is noticed.
+});
+
+const carriesFile = (event) => event.dataTransfer?.types.includes('Files');
+document.addEventListener('dragover', (event) => {
+  if (!carriesFile(event)) return;
+  event.preventDefault();
+  document.body.classList.add('dragging');
+});
+document.addEventListener('dragleave', (event) => {
+  if (!event.relatedTarget) document.body.classList.remove('dragging');
+});
+document.addEventListener('drop', (event) => {
+  if (!carriesFile(event)) return;
+  event.preventDefault(); // Otherwise the browser would open the file.
+  document.body.classList.remove('dragging');
+  takeFile(event.dataTransfer.files[0]);
+});
+
+// --------------------------------------------------------------------------------------------- phones
+
+async function loadPhones() {
+  try {
+    phones = await pairings.list();
+    phonesFailed = false;
+  } catch {
+    phonesFailed = true;
+  }
+}
+
+async function changePhones(work) {
+  await work().catch(() => { phonesFailed = true; });
+  const before = phone();
+  await loadPhones();
+  // What was on its way must not go to another phone by itself.
+  if (before && !phones.some(({ id }) => id === before.id)) transfer?.stop();
+  render();
+}
+
+function startPairing() {
+  pairingAnother = true;
+  settingsOpen = false;
+  pairing = { state: '' };
+  render();
+  $('pair-address').focus();
+}
+$('pair-another').addEventListener('click', startPairing);
+$('reconnect').addEventListener('click', startPairing);
+$('settings-open').addEventListener('click', () => {
+  settingsOpen = true;
+  render();
+});
+$('settings-close').addEventListener('click', () => {
+  settingsOpen = pairingAnother = false;
+  pairing = { state: '' };
+  render();
+});
+
+const PAIRING_ERRORS = {
+  unreachable: () => t('pairUnreachable'),
+  unrecognized: () => t('pairUnrecognized'),
+  busy: () => t('pairBusy'),
+  full: () => t('pairFull'),
+  storage: () => t('errorStorage'),
+};
+
+function failPairing(reason, text) {
+  pairing = { state: 'error', reason, text };
+  render();
+}
+
+$('pair-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (pairing.state === 'pairing') return;
+  const address = parseAddress($('pair-address').value);
+  const code = normalizeCode($('code').value);
+  $('pair-address').setAttribute('aria-invalid', String(!address));
+  $('code').setAttribute('aria-invalid', String(address !== null && !code));
+  if (!address) {
+    $('pair-address').focus();
+    failPairing('invalid_address', t('errorAddress'));
+    return;
+  }
+  if (!code) {
+    $('code').focus();
+    failPairing('invalid_code', t('errorCode'));
+    return;
+  }
+  pairing = { state: 'pairing', text: t('pairWorking') };
+  render();
+  const { browser, system } = browserAndSystem(navigator);
+  const browserName = truncateUtf8(system ? t('defaultBrowserName', browser, system) : browser, NAME_BYTES);
+  try {
+    const reply = await pair({ address, code, browserName });
+    if (reply.result !== 'paired') throw new CompanionError(reply.result);
+    const name = truncateUtf8(reply.phoneName.trim(), NAME_BYTES) || t('defaultPhoneName');
+    // Pairing the same phone again replaces it: the phone would not recognise the old key.
+    const old = phones.filter((entry) => entry.name === name && entry.address === address);
+    const added = await pairings.add({ name, address, key: reply.key });
+    for (const { id } of old) await pairings.remove(id);
+    phoneId = added.id;
+    pairing = { state: '' };
+    pairingAnother = false;
+    $('code').value = $('pair-address').value = '';
+    transfer?.stop();
+    if (!pass) notice = ['paired', '', t('pairDone', name)];
+    await loadPhones();
+    render();
+  } catch (error) {
+    const reason = error instanceof CompanionError ? error.reason : 'storage';
+    failPairing(reason, (PAIRING_ERRORS[reason] ?? (() => t('pairProtocol')))());
+  }
+});
+$('code').addEventListener('input', () => {
+  const code = $('code');
+  const formatted = formatCode(code.value, code.selectionStart ?? code.value.length);
+  if (formatted.value === code.value) return;
+  code.value = formatted.value;
+  code.setSelectionRange(formatted.caret, formatted.caret);
+});
+
+// ---------------------------------------------------------------------------------------------- start
+
+if (opensDirectly) { // See there for the reason.
+  setRequest(async (url, options) => (await api.runtime.getBackgroundPage()).fetchFromBackground(url, options));
+}
+const { id: tabId } = await api.tabs.getCurrent();
+api.runtime.onMessage.addListener((request, sender, answer) => {
+  if (request.do === 'show' || request.do === 'focus') answer({ tabId });
+  if (request.do === 'show') open(request.pass);
+  // There is one viewer. The newest one stays.
+  if (request.do === 'ready' && request.since > performance.timeOrigin) api.tabs.remove(tabId);
+});
+api.permissions.onAdded.addListener(accessChanged);
+api.permissions.onRemoved.addListener(accessChanged);
+
+localize();
+await Promise.all([loadPhones(), loadAccess()]);
+const waiting = await api.runtime.sendMessage({ do: 'ready', since: performance.timeOrigin }).catch(() => null);
+if (waiting?.pass) open(waiting.pass);
+render();

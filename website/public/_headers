@@ -3,8 +3,6 @@
   X-Robots-Tag: noindex
 /test-interactions/files/event.pkpass
   Content-Type: application/vnd.apple.pkpass
-/test-interactions/files/slow.pkpass
-  Content-Type: application/vnd.apple.pkpass
 /test-interactions/files/broken.pkpass
   Content-Type: application/vnd.apple.pkpass
 /test-interactions/files/bundle.pkpasses
@@ -13,11 +11,3 @@
   Content-Type: application/vnd.apple.order
 /test-interactions/files/train.espass
   Content-Type: application/vnd.espass-espass+zip
-/test-interactions/files/ticket
-  Content-Type: application/vnd.apple.pkpass
-  Content-Disposition: attachment; filename="ticket.pkpass"
-/test-interactions/files/download
-  Content-Type: application/octet-stream
-  Content-Disposition: attachment; filename="event.pkpass"
-/test-interactions/files/members.pkpass
-  Content-Type: text/html

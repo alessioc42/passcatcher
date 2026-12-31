@@ -183,7 +183,7 @@ class Page {
   /** A real click with the mouse, so that the page sees a user gesture. */
   async click(selector) {
     await this.front();
-    // The popup may still be changing its size, so the place must stay the same for a moment.
+    // The page may still be changing, so the place must stay the same for a moment.
     const point = await this.waitFor(async (css) => {
       const find = () => {
         const element = document.querySelector(css);
@@ -308,10 +308,10 @@ class FirefoxPage extends Page {
       .flatMap((value) => [{ type: 'keyDown', value }, { type: 'keyUp', value }]) });
   }
 
-  /** The protocol may not set files on extension pages, so this clicks the field and answers the file dialog. */
-  async setFiles(selector, [file]) {
+  /** The protocol may not set files on extension pages, so this clicks the button and answers the file dialog. */
+  async setFiles(selector, [file], button) {
     await this.chrome.eval(mockFilePicker, file);
-    await this.click(selector);
+    await this.click(button);
     await this.chrome.waitFor(() => window.filePicked, [], 'the file dialog');
   }
 
@@ -357,14 +357,18 @@ class Browser {
     return this.messages;
   }
 
-  /** The page of the popup, which opens by itself or with openPopup(). */
-  popup() {
-    return until(() => this.findPopup(), 'the popup');
+  /** The page of the viewer, which the extension opens by itself. */
+  viewer() {
+    return until(async () => {
+      const [tab] = await this.pagesAt(`${this.base}viewer.html`);
+      if (!tab) return false;
+      const page = await this.attach(tab.id);
+      return await page.eval(() => document.getElementById('heading')?.textContent || document.getElementById('card')?.hidden === false) && page;
+    }, 'the viewer');
   }
 
-  /** Leaves one new, empty tab and no popup. */
+  /** Leaves one new, empty tab. */
   async closePages() {
-    await this.closePopup();
     const old = await this.tabs();
     await this.blank(); // First, or the browser would quit with its last tab.
     for (const { id } of old) await this.closeTab(id).catch(() => {}); // It may be closing already.
@@ -379,10 +383,10 @@ const unpackedId = (path) => [...createHash('sha256').update(path).digest('hex')
 class Chromium extends Browser {
   engine = 'chromium';
   sessions = new Map();
+  watched = ['page', 'service_worker'];
 
-  static async launch({ binary, directory, extension, downloads, hosts, language, watchBackground }) {
+  static async launch({ binary, directory, extension, downloads, hosts, language }) {
     const browser = new Chromium();
-    browser.watched = watchBackground ? ['page', 'service_worker'] : ['page'];
     const profile = join(directory, 'profile');
     await mkdir(join(profile, 'Default'), { recursive: true });
     await writeFile(join(profile, 'Default/Preferences'), JSON.stringify({
@@ -460,30 +464,9 @@ class Chromium extends Browser {
     return this.inBackground((message) => console.log(message), text);
   }
 
-  async findPopup() {
-    const tab = (await this.tabs()).find(({ url }) => url === `${this.base}popup.html`);
-    return tab && this.attach(tab.id);
-  }
-
-  async openPopup() {
-    // The worker is listed a moment before it has its APIs.
-    await until(() => this.inBackground(() => chrome.action.openPopup().then(() => true)), 'the popup to open');
-    return this.popup();
-  }
-
-  async closePopup() {
-    const popup = await this.findPopup();
-    if (!popup) return;
-    await popup.close();
-    await until(async () => !await this.findPopup(), 'the popup to close');
-  }
-
-  badge() {
-    return this.inBackground(() => chrome.action.getBadgeText({}));
-  }
-
-  async backgroundRuns() {
-    return await this.worker() !== undefined;
+  /** A click on the button in the toolbar. */
+  clickButton() {
+    return this.inBackground(() => { chrome.action.onClicked.dispatch({}); });
   }
 
   async tabs() {
@@ -513,7 +496,7 @@ class Chromium extends Browser {
 class Firefox extends Browser {
   engine = 'firefox';
 
-  static async launch({ binary, directory, extension, downloads, hosts, language }) {
+  static async launch({ binary, directory, extension, downloads, hosts, language, publicSites }) {
     const browser = new Firefox();
     const profile = join(directory, 'profile');
     await mkdir(profile, { recursive: true });
@@ -529,6 +512,8 @@ class Firefox extends Browser {
       'pdfjs.disabled': true,
       // Test profile only: the two made-up names of the fake issuer are this computer.
       'network.dns.localDomains': hosts.join(','),
+      // These addresses count as the internet, so that the protection of the local network applies.
+      'network.lna.address_space.public.override': publicSites.join(','),
       'network.trr.mode': 5,
       'network.proxy.type': 0,
       // Prints console calls of pages and of the background script, which never reach the parent process.
@@ -584,7 +569,6 @@ class Firefox extends Browser {
     const { contexts } = await browser.bidi.send('browsingContext.getTree', { 'moz:scope': 'chrome' });
     browser.window = new FirefoxPage(browser.bidi, contexts[0].context);
     await browser.window.eval(collectFirefoxConsole);
-    await browser.window.eval(knowPopup);
     browser.id = id;
     await browser.bidi.send('webExtension.install', { extensionData: { type: 'path', path: extension } });
     return browser;
@@ -595,43 +579,8 @@ class Firefox extends Browser {
     return [...this.messages, ...await this.window.eval(() => window.collected)];
   }
 
-  async findPopup() {
-    const open = await this.window.eval(() => {
-      const popup = document.querySelector('.webextension-popup-browser');
-      return popup?.closest('panel').state === 'open' && popup.currentURI.spec.endsWith('/popup.html');
-    });
-    return open && this.attach('popup');
-  }
-
-  async openPopup() {
-    await this.window.eval((id) => {
-      const { extension } = WebExtensionPolicy.getByID(id);
-      return ChromeUtils.importESModule('resource://gre/modules/ExtensionParent.sys.mjs')
-        .ExtensionParent.apiManager.global.browserActionFor(extension).openPopup(window, true).then(() => true);
-    }, this.id);
-    return this.popup();
-  }
-
-  async closePopup() {
-    await this.window.eval(() => document.querySelector('.webextension-popup-browser')?.closest('panel').hidePopup());
-    await until(() => this.window.eval(() => !document.querySelector('.webextension-popup-browser')), 'the popup to close');
-  }
-
-  badge() {
-    // The button itself is hidden in the extensions menu at first, and draws no badge there.
-    return this.window.eval((id) => {
-      const { extension } = WebExtensionPolicy.getByID(id);
-      return ChromeUtils.importESModule('resource://gre/modules/ExtensionParent.sys.mjs')
-        .ExtensionParent.apiManager.global.browserActionFor(extension).action.getContextData(gBrowser.selectedTab).badgeText;
-    }, this.id);
-  }
-
-  backgroundRuns() {
-    return this.window.eval((id) => WebExtensionPolicy.getByID(id).extension.backgroundState === 'running', this.id);
-  }
-
   async logInBackground(text) {
-    await (await this.popup()).eval(async (message) => {
+    await (await this.viewer()).eval(async (message) => {
       (await browser.runtime.getBackgroundPage()).console.log(message);
     }, text);
   }
@@ -706,14 +655,6 @@ const mockFilePicker = `(path) => {
   registrar.registerFactory(id, 'test file picker', contract, { createInstance: (iid) => picker.QueryInterface(iid) });
 }`;
 
-/** Runs in the browser window of Firefox: the protocol only knows tabs, so this adds the popup as "popup". */
-const knowPopup = `() => {
-  const { NavigableManager } = ChromeUtils.importESModule('chrome://remote/content/shared/NavigableManager.sys.mjs');
-  const original = NavigableManager.getBrowsingContextById.bind(NavigableManager);
-  NavigableManager.getBrowsingContextById = (id) => (id === 'popup'
-    ? document.querySelector('.webextension-popup-browser')?.browsingContext ?? null : original(id));
-}`;
-
 /** Runs in the browser window of Firefox: keeps the errors and warnings of all processes. */
 const collectFirefoxConsole = `() => {
   window.collected = [];
@@ -727,10 +668,10 @@ const collectFirefoxConsole = `() => {
 
 /**
  * Starts a headless browser with the unpacked extension in `extension`, in a temporary profile that
- * `close()` deletes. `hosts` are names that resolve to this computer. Chromium's background worker may never stop
- * once a debugger has been attached to it, so that can be left out with `watchBackground`.
+ * `close()` deletes. `hosts` are names that resolve to this computer. Firefox treats the `publicSites`, given as
+ * address and port, as if they were on the internet.
  */
-export async function launch(engine, { extension, hosts = [], language = 'en-US', watchBackground = true }) {
+export async function launch(engine, { extension, hosts = [], language = 'en-US', publicSites = [] }) {
   const directory = await mkdtemp(join(tmpdir(), `passcatcher-${engine}-`));
   const remove = () => rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   const downloads = join(directory, 'downloads');
@@ -738,7 +679,7 @@ export async function launch(engine, { extension, hosts = [], language = 'en-US'
   let browser;
   try {
     const Engine = engine === 'chromium' ? Chromium : Firefox;
-    browser = await Engine.launch({ binary: findBrowser(engine), directory, extension, downloads, hosts, language, watchBackground });
+    browser = await Engine.launch({ binary: findBrowser(engine), directory, extension, downloads, hosts, language, publicSites });
   } catch (error) {
     await remove();
     throw error;

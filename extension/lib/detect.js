@@ -43,6 +43,15 @@ export function isPassDownload({ mime, url, finalUrl, filename } = {}) {
   return PASS_TYPES.has(type) || PASS_ENDING.test(baseName(filename) ?? '') || isPassFileUrl(url) || isPassFileUrl(finalUrl);
 }
 
+/**
+ * For the answer to a navigation: whether it is a pass that would be downloaded. A site that answers a pass address
+ * with a page, for example to sign in, wants that page to be seen.
+ */
+export function isPassResponse({ status, type, disposition, url }) {
+  if (status !== 200 || /^\s*(?:text\/html|application\/xhtml)/i.test(type ?? '')) return false;
+  return isPassDownload({ mime: type, url, filename: filenameFrom(disposition, null) });
+}
+
 /** The server's filename if it sent one, else the last element of the URL path. May return null. */
 export function filenameFrom(contentDisposition, url) {
   const header = String(contentDisposition ?? '');

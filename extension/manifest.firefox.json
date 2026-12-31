@@ -1,4 +1,8 @@
 {
+  "permissions": [
+    "downloads", "contextMenus", "storage", "scripting",
+    "webRequest", "webRequestBlocking", "webRequestFilterResponse"
+  ],
   "background": {
     "scripts": ["background.js"],
     "type": "module"

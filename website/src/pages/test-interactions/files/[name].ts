@@ -1,4 +1,4 @@
-// The files of the test page, taken from the test fixtures of the app. sw.js adds the cases that need a server.
+// The files of the test page, taken from the test fixtures of the app. functions/ has the cases that need a server.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { APIRoute } from 'astro';
@@ -13,13 +13,8 @@ const files: Record<string, [string, () => Uint8Array]> = {
   'bundle.pkpasses': ['application/vnd.apple.pkpasses', () => fixture('sample_bundle.pkpasses')],
   'order.order': ['application/vnd.apple.order', () => fixture('sample_apple.order')],
   'train.espass': ['application/vnd.espass-espass+zip', () => fixture('sample_train.espass')],
-  ticket: [PASS, event],
-  download: ['application/octet-stream', event],
-  'slow.pkpass': [PASS, event],
   'tickets.zip': ['application/zip', event],
   'broken.pkpass': [PASS, () => new TextEncoder().encode('This is not a pass.\n')],
-  // What a site sends to anyone but the visitor who is signed in.
-  'members.pkpass': ['text/html', () => new TextEncoder().encode('<!doctype html><title>Sign in</title><p>Please sign in.</p>\n')],
 };
 
 export const getStaticPaths = () => Object.keys(files).map((name) => ({ params: { name } }));

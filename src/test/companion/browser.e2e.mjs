@@ -5,15 +5,14 @@
 // - Chromium's permission question cannot be answered without a screen. The unmodified build is tested up to
 //   the question there. Firefox's is answered with Deny and Allow.
 // - German is checked in Chromium only: Firefox needs a language pack for it.
-// - The right-click menu, drag and drop, and a popup that closes because the user clicks elsewhere. The tests
-//   close it themselves.
+// - The right-click menu, drag and drop, and in Firefox the button in the toolbar.
 
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { cp, mkdtemp, readFile, rm, stat, truncate, writeFile } from 'node:fs/promises';
 import { createServer as createSocketServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 import { after, afterEach, before, describe, test } from 'node:test';
 
 import { findBrowser, launch, sleep, until } from './browser.mjs';
@@ -21,39 +20,31 @@ import { HOSTS, MiB, SECRET, makePass, startIssuer } from './issuer.mjs';
 import { startPhone } from './phone.mjs';
 
 const BUILD = process.env.PASSCATCHER_EXTENSION_BUILD;
+const EVENT = new URL('../resources/fixtures/sample_event_ticket.pkpass', import.meta.url);
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 // ------------------------------------------------------------------------------------------ page helpers
 
-const status = (page, id = 'status') => page.eval((element) => ({ ...document.getElementById(element).dataset }), id);
-
-async function expectStatus(page, state, reason = '', id = 'status') {
+async function expectStatus(page, state, reason = '', id = 'message') {
   let last;
   await until(async () => {
-    last = await status(page, id);
+    last = await page.eval((element) => ({ ...document.getElementById(element).dataset }), id);
     return last.state === state && last.reason === reason;
   }, `status ${state} ${reason}`, 20_000).catch((error) => {
     throw new Error(`${error.message}, it is ${JSON.stringify(last)}`);
   });
 }
 
-const visible = (page, id) => page.eval((elementId) => document.getElementById(elementId).getClientRects().length > 0, id);
+/** The buttons and fields that the user can see, by id. */
+const controls = (page) => page.eval(() => [...document.querySelectorAll('main button, main input, main select')]
+  .filter((element) => element.id && element.getClientRects().length).map((element) => element.id));
 
 async function pairWith(page, address, code) {
   await page.fill('#pair-address', address);
   await page.fill('#code', code);
   await page.click('#pair');
 }
-
-/** Discards everything that waits in the background, from inside the popup. */
-const discardAll = (page) => page.eval(() => new Promise((resolve) => {
-  const port = (globalThis.browser ?? chrome).runtime.connect({ name: 'tab' });
-  port.onMessage.addListener((state) => {
-    if (!state.items.length) resolve(port.disconnect());
-    else port.postMessage({ do: 'remove', id: state.items[0].id });
-  });
-}));
 
 /** What the extension has stored, read from inside one of its pages. */
 const stored = (page) => page.eval(async () => {
@@ -86,7 +77,7 @@ const stored = (page) => page.eval(async () => {
  * nothing about a pass may be written by the extension.
  */
 async function checkConsole(browser, expected) {
-  const extensionPage = await browser.popup();
+  const extensionPage = await browser.viewer();
   // Canaries: an empty result would prove nothing if a console were not collected.
   await extensionPage.eval(() => {
     console.log('canary-page');
@@ -101,7 +92,9 @@ async function checkConsole(browser, expected) {
 
   // Firefox also reports problems of its own components here. Those that name none of ours are left out.
   const related = [browser.base, ...HOSTS, '127.0.0.1'];
-  const ours = messages.filter((message) => !message.text.includes('canary-uncaught')
+  // Firefox's own code reports this when background.js asks for a viewer and there is none, although it is caught.
+  const nobody = (message) => message.category === 'chrome javascript' && message.text === 'uncaught exception: Object { message }';
+  const ours = messages.filter((message) => !message.text.includes('canary-uncaught') && !nobody(message)
     && (browser.engine === 'chromium' || !message.url || related.some((part) => `${message.url} ${message.text}`.includes(part))));
   const deliberate = (message) => message.kind === 'browser'
     && expected.some((pattern) => pattern.test(`${message.url} ${message.text}`));
@@ -124,7 +117,7 @@ async function withAccess(engine, directory) {
   const copy = join(directory, 'extension');
   await cp(join(BUILD, engine), copy, { recursive: true });
   const manifest = JSON.parse(await readFile(join(copy, 'manifest.json'), 'utf8'));
-  // files.test stays without access.
+  // files.test stays without access, and Chromium has none to files.
   manifest.host_permissions = ['https://issuer.test/*'];
   await writeFile(join(copy, 'manifest.json'), JSON.stringify(manifest));
   return copy;
@@ -134,6 +127,8 @@ async function withAccess(engine, directory) {
 
 /** The tests of one browser run in order: the first one pairs, the others use that pairing. */
 function suite(engine) {
+  const firefox = engine === 'firefox';
+
   describe(engine, { concurrency: false, timeout: 90_000 }, () => {
     let directory;
     let issuer;
@@ -147,14 +142,10 @@ function suite(engine) {
       issuer = await startIssuer(directory);
       phone = await startPhone();
       testExtension = await withAccess(engine, directory);
-      browser = await launch(engine, { extension: testExtension, hosts: HOSTS });
+      browser = await launch(engine, { extension: testExtension, hosts: HOSTS, publicSites: [issuer.address] });
     });
 
-    afterEach(async () => {
-      if (!browser) return;
-      await discardAll(await browser.findPopup() || await browser.openPopup());
-      await browser.closePages();
-    });
+    afterEach(() => browser?.closePages());
 
     after(async () => {
       await browser?.close();
@@ -175,135 +166,80 @@ function suite(engine) {
       return seen;
     }
 
-    /** The tab in which files are chosen, opened from the popup, which closes. */
-    async function fileTab(popup) {
-      const known = new Set((await browser.tabs()).map((tab) => tab.id));
-      // Its page goes away during the click, which may look like an error.
-      const problem = await popup.click('#choose').then(() => null, (error) => error);
-      const tab = await browser.newPage(`${browser.base}popup.html?file=`, known).catch((error) => {
-        throw new Error(`${error.message}, the click: ${problem?.message ?? 'worked'}`);
-      });
-      await tab.waitFor(() => document.getElementById('source').getClientRects().length, [], 'the file field');
-      await until(async () => !await browser.findPopup(), 'the popup to close');
-      return tab;
+    /** Clicks Send and checks that exactly these bytes arrive. */
+    async function deliver(viewer, bytes, note) {
+      const before = await offers();
+      await expectStatus(viewer, 'ready');
+      await viewer.click('#send');
+      await expectStatus(viewer, 'sent');
+      assert.equal((await received(before)).sha256, sha256(bytes), note);
     }
 
-    async function chooseFile(tab, name, bytes) {
+    async function chooseFile(viewer, name, bytes) {
       const path = join(directory, name);
-      await writeFile(path, bytes);
-      await tab.setFiles('#file', [path]);
-    }
-
-    /** The popup with a link that is ready to be sent. The phone gets it as text. */
-    async function readyToSend() {
-      await browser.closePopup();
-      const popup = await browser.openPopup();
-      if (await visible(popup, 'other')) await popup.click('#other');
-      const text = `https://wallet.example/save/${SECRET}?token=${randomBytes(8).toString('hex')}`;
-      await popup.fill('#link', text);
-      return { popup, text };
-    }
-
-    async function sendLink(path) {
-      const popup = await browser.openPopup();
-      await popup.fill('#link', issuer.url(path));
-      await popup.click('#send');
-      return popup;
-    }
-
-    async function downloadedFile(name) {
-      const path = join(browser.downloads, name);
-      await until(() => stat(path), `the download ${name}`);
-      return path;
-    }
-
-    /** Clicks a link on the issuer's site, like a user who downloads something. */
-    async function download(site, path) {
-      await browser.closePopup();
-      await site.goto(issuer.url('/site'));
-      await site.eval((href) => {
-        const link = Object.assign(document.createElement('a'), { id: 'get', href, textContent: 'Add to wallet' });
-        document.body.replaceChildren(link);
-      }, issuer.url(path));
-      await site.click('#get');
+      if (bytes) await writeFile(path, bytes);
+      await viewer.setFiles('#file', [path], '.choose:not([hidden] *, [hidden])');
     }
 
     /**
-     * Downloads something that has no address to fetch it from again: `post` answers a form, the others are made
-     * in the page. `revoked` is deleted by the page at once.
+     * Gets a pass like a user, from a new tab with the site of the issuer. `link` and `post` ask the server, the
+     * others are made in the page, and `revoked` is deleted there at once.
      */
-    async function awkwardDownload(from, site, kind, path, bytes) {
-      await from.closePopup();
-      await site.goto(issuer.url('/site'));
-      await site.eval((how, action, base64) => {
-        const button = Object.assign(document.createElement('button'), { id: 'get', textContent: 'Get' });
-        if (how === 'post') {
-          const form = Object.assign(document.createElement('form'), { method: 'post', action });
+    async function get(from, kind, path, bytes) {
+      for (const { id } of await from.pagesAt(`${from.base}viewer.html`)) await from.closeTab(id);
+      const site = await from.open(issuer.url('/site'));
+      await site.eval((how, href, base64) => {
+        const button = Object.assign(document.createElement('button'), { id: 'get', textContent: 'Add to wallet' });
+        if (how === 'link') {
+          document.body.replaceChildren(Object.assign(document.createElement('a'), { id: 'get', href, textContent: 'Add to wallet' }));
+        } else if (how === 'post') {
+          const form = Object.assign(document.createElement('form'), { method: 'post', action: href });
           form.append(button);
           document.body.replaceChildren(form);
-          return;
+        } else {
+          document.body.replaceChildren(button);
+          button.onclick = () => {
+            const file = new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))]);
+            const made = how === 'data' ? `data:application/octet-stream;base64,${base64}` : URL.createObjectURL(file);
+            Object.assign(document.createElement('a'), { href: made, download: href.split('/').pop() }).click();
+            if (how === 'revoked') URL.revokeObjectURL(made);
+          };
         }
-        document.body.replaceChildren(button);
-        button.onclick = () => {
-          const text = atob(base64);
-          const file = new Blob([Uint8Array.from(text, (c) => c.charCodeAt(0))]);
-          const href = how === 'data' ? `data:application/octet-stream;base64,${base64}` : URL.createObjectURL(file);
-          Object.assign(document.createElement('a'), { href, download: action.split('/').pop() }).click();
-          if (how === 'revoked') URL.revokeObjectURL(href);
-        };
-      }, kind, issuer.url(path), bytes.toString('base64'));
+      }, kind, issuer.url(path), bytes?.toString('base64') ?? '');
       await site.click('#get');
-      const popup = await from.popup();
-      await popup.waitFor(() => document.getElementById('status')?.dataset.state, [], 'the popup to show something');
-      return popup;
+      return site;
     }
 
-    /** Downloads a pass and returns the popup that opens for it. */
-    async function catchDownload(site, path) {
-      await download(site, path);
-      const popup = await browser.popup();
-      await popup.waitFor(() => document.getElementById('status')?.dataset.state, [], 'the popup to show something');
-      return popup;
+    /** The same, and returns the viewer that opens for it. */
+    async function open(kind, path, bytes, from = browser) {
+      await get(from, kind, path, bytes);
+      const viewer = await from.viewer();
+      await until(() => viewer.eval(() => !document.getElementById('card').hidden), 'the pass to show');
+      return viewer;
     }
 
-    async function completedDownloads(page, count) {
-      let seen = [];
-      await until(async () => {
-        seen = await page.eval(async () => (await (globalThis.browser ?? chrome).downloads.search({}))
-          .map((item) => `${new URL(item.url).pathname} ${item.state} ${item.error ?? ''}`));
-        return seen.length >= count && seen.every((line) => line.includes(' complete '));
-      }, `${count} finished downloads`).catch((error) => {
-        throw new Error(`${error.message}, there are: ${seen.join(', ')}`);
-      });
-    }
-
-    const choices = (page) => page.eval(() => [...document.querySelectorAll('#items .choice-name')].map((node) => node.textContent));
-
-    test('pairs in the popup and keeps only a non-extractable key', async () => {
-      let popup = await browser.openPopup();
+    test('starts with the setup and keeps only a non-extractable key', async () => {
+      const viewer = await browser.viewer(); // Opened by the installation.
+      assert.equal(await viewer.text('#heading'), 'Connect your phone');
+      assert.deepEqual(await controls(viewer), ['pair-address', 'code', 'pair']);
       const { code } = await phone.ask('code');
-      assert.equal(await visible(popup, 'send'), false, 'nothing can be sent without a phone');
 
-      await pairWith(popup, phone.address, 'nonsense');
-      await expectStatus(popup, 'error', 'invalid_code', 'pair-status');
+      await pairWith(viewer, phone.address, 'nonsense');
+      await expectStatus(viewer, 'error', 'invalid_code', 'pair-status');
       expected.push(new RegExp(`127\\.0\\.0\\.1:${phone.port}/pcc1/`));
       const wrong = [...code].map((c) => (c === '-' ? c : c === '7' ? '8' : '7')).join('');
-      await pairWith(popup, phone.address, wrong);
-      await expectStatus(popup, 'error', 'unrecognized', 'pair-status');
+      await pairWith(viewer, phone.address, wrong);
+      await expectStatus(viewer, 'error', 'unrecognized', 'pair-status');
       assert.equal((await phone.ask('port')).pairings, 0);
 
-      // Looking something up elsewhere closes the popup.
-      await browser.closePopup();
-      popup = await browser.openPopup();
-      await popup.waitFor((address) => document.getElementById('pair-address').value === address, [phone.address], 'the address to be kept');
-      await popup.fill('#code', code);
-      await popup.click('#pair');
-      await expectStatus(popup, 'paired');
+      await viewer.fill('#code', code);
+      await viewer.click('#pair');
+      await expectStatus(viewer, 'paired');
       assert.equal((await phone.ask('port')).pairings, 1);
-      await popup.click('#manage');
-      assert.equal(await popup.eval(() => document.querySelector('#phone-list [id^="address-"]').value), phone.address);
+      await viewer.click('#settings-open');
+      assert.equal(await viewer.eval(() => document.querySelector('#phone-list .muted').textContent), phone.address);
 
-      const data = await stored(popup);
+      const data = await stored(viewer);
       assert.deepEqual(data.databases, ['passcatcher-companion']);
       assert.deepEqual(data.stores, ['phones']);
       assert.equal(data.phones.length, 1);
@@ -315,431 +251,328 @@ function suite(engine) {
       assert.deepEqual(data.web, [0, 0]);
     });
 
-    test('the popup opens for each pass download and lists them, none for a ZIP or PDF', async () => {
-      const site = await browser.blank();
-      let popup = await catchDownload(site, '/get');
-      await expectStatus(popup, 'idle');
-      assert.equal(await popup.text('#item-detail'), 'From issuer.test');
-      await download(site, `/other-${SECRET}.zip`);
-      await download(site, `/other-${SECRET}.pdf`);
-      // Download events are handled one after another: with the next pass, the others have been judged.
-      popup = await catchDownload(site, `/ending-${SECRET}.pkpass`);
-      await completedDownloads(popup, 4);
-      assert.equal((await choices(popup)).length, 2);
-      assert.equal((await choices(popup))[1], `ending-${SECRET}.pkpass`);
-      assert.equal((await browser.tabs()).filter(({ url }) => url.startsWith(`${browser.base}popup.html?`)).length, 0, 'no tabs');
-      await until(async () => await browser.badge() === '2', 'the badge to count');
-
-      // The new one is selected. Sending one does not touch the other.
-      for (const path of [`/ending-${SECRET}.pkpass`, '/get']) {
-        const before = await offers();
-        if (path === '/get') await popup.click('#items label:first-of-type');
-        await expectStatus(popup, 'idle');
-        await popup.click('#send');
-        await expectStatus(popup, 'sent');
-        assert.equal((await received(before)).sha256, sha256(issuer.passAt(path)));
+    test('a pass opens by itself, with one thing to do, and is downloaded as well', async () => {
+      const event = await readFile(EVENT);
+      issuer.offer('/get', event);
+      const viewer = await open('link', '/get');
+      await expectStatus(viewer, 'ready');
+      assert.equal(await viewer.text('#card-title'), 'Winter Synth Live');
+      assert.match(await viewer.text('#card-detail'), /from issuer\.test$/);
+      assert.deepEqual((await controls(viewer)).filter((id) => !id.startsWith('access')), ['send']);
+      assert.match(await viewer.text('#send'), /^Send to ./);
+      await deliver(viewer, event);
+      assert.deepEqual((await controls(viewer)).filter((id) => !id.startsWith('access')), ['again']);
+      const file = await until(() => stat(join(browser.downloads, 'get.pkpass')).catch(() => stat(join(browser.downloads, 'get'))), 'the download');
+      assert.equal(file.size, event.length);
+      if (firefox) {
+        assert.equal(issuer.requests.filter(({ path }) => path === '/get').length, 1, 'the site is asked once');
+        // It opened in the tab of the site, and Back leads there.
+        await viewer.eval(() => { setTimeout(() => history.back()); });
+        await until(async () => (await browser.pagesAt(issuer.url('/site'))).length === 1, 'the site to come back');
       }
-      assert.equal(await browser.badge(), '');
-      assert.ok((await stat(join(browser.downloads, `ending-${SECRET}.pkpass`))).size, 'downloaded to the test folder');
     });
 
-    test('fetches passes behind a login with the cookies of the user', async () => {
-      const site = await browser.open(issuer.url('/login'));
+    test('a new pass takes the place of the one before, and other files do nothing', async () => {
+      await open('link', `/ending-${SECRET}.pkpass`);
+      const site = await browser.open(issuer.url('/site'));
+      const click = async (path) => {
+        await site.eval((href) => {
+          document.body.replaceChildren(Object.assign(document.createElement('a'), { id: 'get', href, textContent: 'x' }));
+        }, issuer.url(path));
+        await site.click('#get');
+      };
+      await click(`/other-${SECRET}.zip`);
+      if (!firefox) await click(`/other-${SECRET}.pdf`); // Firefox would show it in this tab.
+      const second = `/permission-second-${SECRET}.pkpass`;
+      await click(second);
+      await until(async () => {
+        const all = await browser.pagesAt(`${browser.base}viewer.html`);
+        return all.length === 1 && (await (await browser.attach(all[0].id)).text('#card-title')).startsWith('permission-second');
+      }, 'one viewer with the second pass');
+      await deliver(await browser.viewer(), issuer.passAt(second));
+    });
+
+    if (!firefox) {
+      test('the button in the toolbar opens the viewer once', async () => {
+        await browser.clickButton();
+        const viewer = await browser.viewer();
+        assert.equal(await viewer.text('#heading'), 'Ready for your next pass');
+        assert.deepEqual(await controls(viewer), ['choose-other', 'access-files']);
+        await browser.clickButton();
+        await sleep(300);
+        assert.equal((await browser.pagesAt(`${browser.base}viewer.html`)).length, 1);
+      });
+    }
+
+    test('gets passes behind a login with the cookies of the user', async () => {
+      await browser.open(issuer.url('/login'));
       for (const path of [`/strict-${SECRET}.pkpass`, `/session-${SECRET}.pkpass`]) {
-        const before = await offers();
-        const popup = await catchDownload(site, path);
-        await popup.click('#send');
-        await expectStatus(popup, 'sent');
-        assert.equal((await received(before)).sha256, sha256(issuer.passAt(path)), path);
-        assert.equal(issuer.fetches(path), 1);
+        const viewer = await open('link', path);
+        await deliver(viewer, issuer.passAt(path), path);
+        assert.equal(issuer.fetches(path), firefox ? 0 : 1);
       }
     });
 
-    test('asks for the file after a redirect to a host without access', async () => {
-      const before = await offers();
-      expected.push(new RegExp(`/target-${SECRET}\\.pkpass`));
-      const popup = await sendLink(`/moved-${SECRET}.pkpass`);
-      await expectStatus(popup, 'pick', 'fetch');
-      assert.equal(issuer.fetches(`/moved-${SECRET}.pkpass`), 1);
-      assert.equal(await offers(), before);
-      assert.equal(await visible(popup, 'choose'), true);
-      assert.equal(await visible(popup, 'send'), false);
-      assert.equal(await browser.badge(), '!');
-
-      // A caught download knows where the redirect ended, so the popup would ask for that host instead.
-      const caught = await catchDownload(await browser.blank(), `/moved-${SECRET}.pkpass`);
-      await expectStatus(caught, 'idle');
-      assert.match(await caught.text('#items label:last-of-type'), /files\.test/);
+    test('links that work once and answers to forms', async () => {
+      for (const [kind, path] of [['link', `/once-${SECRET}.pkpass`], ['post', `/post-${SECRET}.pkpass`]]) {
+        expected.push(new RegExp(path));
+        const viewer = await open(kind, path);
+        if (!firefox) {
+          // The browser used it up, so the extension gets something else and asks for the file, without trying again.
+          await expectStatus(viewer, 'problem', kind === 'link' ? 'not_zip' : 'fetch');
+          assert.deepEqual(await controls(viewer), ['choose', 'access-files']);
+          assert.equal(issuer.fetches(path), 1);
+          const file = join(browser.downloads, path.slice(1));
+          await until(() => stat(file), 'the download');
+          await viewer.setFiles('#file', [file]);
+        }
+        await deliver(viewer, issuer.passAt(path), path);
+        assert.equal(issuer.requests.filter((request) => request.path === path).length, firefox ? 1 : 2);
+      }
     });
 
-    test('never fetches a single-use link twice', async () => {
-      // Sent from a link: the bytes are kept, so sending again needs no second request.
-      const path = `/once-link-${SECRET}.pkpass`;
-      let before = await offers();
-      const popup = await sendLink(path);
-      await expectStatus(popup, 'sent');
-      assert.equal((await received(before)).sha256, sha256(issuer.passAt(path)));
-      before = await offers();
-      await popup.click('#again');
-      assert.equal((await received(before)).sha256, sha256(issuer.passAt(path)));
-      assert.equal(issuer.requests.filter((request) => request.path === path).length, 1);
-
-      // Caught download: the browser used the link up, so the extension gets a page and asks for the file.
-      const used = `/once-download-${SECRET}.pkpass`;
-      before = await offers();
-      const caught = await catchDownload(await browser.blank(), used);
-      await caught.click('#send');
-      await expectStatus(caught, 'pick', 'not_zip');
-      await completedDownloads(caught, 1);
-      assert.equal(issuer.fetches(used), 1);
-      assert.equal(await offers(), before);
-
-      // The downloaded file is what the user then chooses.
-      const tab = await fileTab(caught);
-      await expectStatus(tab, 'pick', 'not_zip');
-      await tab.setFiles('#file', [await downloadedFile(basename(used))]);
-      await expectStatus(tab, 'idle');
-      await tab.click('#send');
-      await expectStatus(tab, 'sent');
-      assert.equal((await received(before)).sha256, sha256(issuer.passAt(used)));
-      assert.equal(issuer.fetches(used), 1);
-    });
-
-    test('reads files that a page has made itself, as long as they exist', async () => {
-      const site = await browser.blank();
+    test('files that a page has made itself, as long as they exist', async () => {
       for (const kind of ['blob', 'data']) {
-        const before = await offers();
         const pass = makePass();
-        const popup = await awkwardDownload(browser, site, kind, `/made-${kind}-${SECRET}.pkpass`, pass);
-        await expectStatus(popup, 'idle');
-        await popup.click('#send');
-        await expectStatus(popup, 'sent');
-        assert.equal((await received(before)).sha256, sha256(pass), kind);
+        await deliver(await open(kind, `/made-${kind}-${SECRET}.pkpass`, pass), pass, kind);
       }
+      expected.push(/blob:https:\/\/issuer\.test/);
+      const viewer = await open('revoked', `/made-revoked-${SECRET}.pkpass`, makePass());
+      await expectStatus(viewer, 'problem', 'fetch');
+      assert.ok((await controls(viewer)).includes('choose'));
+    });
+
+    test('a page instead of a pass stays visible, and too large passes are refused', async () => {
+      await get(browser, 'link', `/wall-${SECRET}.pkpass`);
+      await until(async () => (await browser.pagesAt(issuer.url('/wall-'))).length === 1, 'the sign-in page');
       const before = await offers();
-      for (const kind of ['revoked', 'post']) {
-        expected.push(new RegExp(`/post-${SECRET}\\.pkpass|blob:https://issuer\\.test`));
-        const popup = await awkwardDownload(browser, site, kind, `/post-${SECRET}.pkpass`, makePass());
-        await popup.click('#send');
-        await expectStatus(popup, 'pick', 'fetch');
-        assert.equal(await visible(popup, 'choose'), true);
-        assert.equal(await visible(popup, 'file-hint'), false, 'this build cannot be given access to files');
-        await popup.click('#remove');
+      for (const name of ['huge', 'endless']) {
+        const viewer = await open('link', `/${name}-${SECRET}.pkpass`);
+        await expectStatus(viewer, 'problem', 'too_large');
+        assert.ok(!(await controls(viewer)).includes('send'));
       }
       assert.equal(await offers(), before);
     });
 
-    test('asks for the file when the site sends a login page, too much or an error', async () => {
-      const before = await offers();
-      expected.push(new RegExp(`/gone-${SECRET}\\.pkpass`));
-      for (const [name, reason] of [['wall', 'not_zip'], ['huge', 'too_large'], ['endless', 'too_large'], ['gone', 'fetch']]) {
-        const path = `/${name}-${SECRET}.pkpass`;
-        const popup = await sendLink(path);
-        await expectStatus(popup, 'pick', reason);
-        assert.equal(issuer.fetches(path), 1, name);
-        await popup.click('#remove');
-        await expectStatus(popup, 'idle');
-        await browser.closePopup();
-      }
-      assert.equal(await offers(), before);
-    });
-
-    test('goes on after the popup has closed and delivers once', async () => {
+    test('waits for the phone, delivers once, and nothing after Stop', async () => {
+      const path = `/permission-wait-${SECRET}.pkpass`;
+      const viewer = await open('link', path);
+      await expectStatus(viewer, 'ready');
       for (const [make, undo, reason] of [['stop', 'start', 'unreachable'], ['busy', 'free', 'busy']]) {
         const before = await offers();
-        const { popup, text } = await readyToSend();
         await phone.ask(make);
-        await popup.click('#send');
-        await expectStatus(popup, 'waiting', reason);
-        await browser.closePopup();
-        assert.equal(await browser.badge(), '1');
+        await viewer.click(make === 'stop' ? '#send' : '#again');
+        await expectStatus(viewer, 'waiting', reason);
         assert.equal(await offers(), before);
         await phone.ask(undo);
-        assert.equal((await received(before)).text, text);
-        await until(async () => await browser.badge() === '✓', 'the badge to say that it was sent');
-
-        const again = await browser.openPopup();
-        await expectStatus(again, 'sent');
-        assert.equal(await browser.badge(), '');
-        assert.equal(await visible(again, 'cancel'), false, 'nothing is left to retry');
-        await again.click('#again');
-        assert.equal((await received(before + 1)).text, text);
-        await expectStatus(again, 'sent');
+        assert.equal((await received(before)).sha256, sha256(issuer.passAt(path)));
+        await expectStatus(viewer, 'sent');
       }
-    });
-
-    test('delivers nothing after Cancel', async () => {
       const before = await offers();
-      const { popup } = await readyToSend();
       await phone.ask('stop');
-      await popup.click('#send');
-      await expectStatus(popup, 'waiting', 'unreachable');
-      await popup.click('#cancel');
-      await expectStatus(popup, 'idle', 'cancelled');
+      await viewer.click('#again');
+      await expectStatus(viewer, 'waiting', 'unreachable');
+      await viewer.click('#stop');
+      await expectStatus(viewer, 'ready');
       await phone.ask('start');
       // Nothing can be waited for here. It would retry every 2 seconds, so watch a little longer.
       await sleep(2600);
       assert.equal(await offers(), before);
-      await expectStatus(popup, 'idle', 'cancelled');
+
+      // Reloading the page keeps the pass.
+      await viewer.eval(() => { setTimeout(() => location.reload()); });
+      await sleep(300);
+      await deliver(await browser.viewer(), issuer.passAt(path), 'after reloading');
     });
 
     test('delivers once the address of the phone is corrected', async () => {
-      const before = await offers();
       const nobody = `127.0.0.1:${await freePort()}`;
       expected.push(new RegExp(`${nobody.replaceAll('.', '\\.')}/pcc1/`));
-      const first = await browser.openPopup();
-      await first.click('#manage');
-      await first.fill('#phone-list [id^="address-"]', nobody);
-      await first.click('#back');
-      const { popup, text } = await readyToSend();
-      await popup.click('#send');
-      await expectStatus(popup, 'waiting', 'unreachable');
-      await popup.fill('#address', 'nowhere');
-      assert.equal(await visible(popup, 'address-error'), true);
-      await popup.fill('#address', phone.address);
-      await expectStatus(popup, 'sent');
-      assert.equal((await received(before)).text, text);
-      assert.equal((await stored(popup)).phones[0].address, phone.address);
+      const path = `/permission-address-${SECRET}.pkpass`;
+      const viewer = await open('link', path);
+      const before = await offers();
+      await phone.ask('stop');
+      await viewer.click('#send');
+      await expectStatus(viewer, 'waiting', 'unreachable');
+      await viewer.fill('#address', nobody);
+      await until(async () => (await stored(viewer)).phones[0].address === nobody, 'the wrong address to be saved');
+      await phone.ask('start');
+      await sleep(2600);
+      await expectStatus(viewer, 'waiting', 'unreachable');
+      await viewer.fill('#address', 'nowhere');
+      assert.equal(await viewer.eval(() => document.getElementById('address-error').hidden), false);
+      await viewer.fill('#address', phone.address);
+      await expectStatus(viewer, 'sent');
+      assert.equal((await received(before)).sha256, sha256(issuer.passAt(path)));
+      assert.equal((await stored(viewer)).phones[0].address, phone.address);
     });
 
-    test('sends picked files up to 16 MiB and pasted links, and refuses other files', async () => {
-      const tab = await fileTab(await browser.openPopup());
-      let before = await offers();
-
-      await chooseFile(tab, `notes-${SECRET}.pkpass`, Buffer.from(`${SECRET} is not a ZIP`));
-      await expectStatus(tab, 'pick', 'not_zip');
-      const large = join(directory, `too-large-${SECRET}.pkpass`);
-      await writeFile(large, makePass());
-      await truncate(large, 16 * MiB + 1);
-      await tab.setFiles('#file', [large]);
-      await expectStatus(tab, 'pick', 'too_large');
-      assert.equal(await tab.eval(() => document.getElementById('send').disabled), true);
+    test('opens files up to 16 MiB and refuses other files', async () => {
+      const viewer = await browser.open(`${browser.base}viewer.html`);
+      const before = await offers();
+      await chooseFile(viewer, `notes-${SECRET}.pkpass`, Buffer.from(`${SECRET} is not a ZIP`));
+      await expectStatus(viewer, 'problem', 'not_zip');
+      const large = `too-large-${SECRET}.pkpass`;
+      await writeFile(join(directory, large), makePass());
+      await truncate(join(directory, large), 16 * MiB + 1);
+      await chooseFile(viewer, large);
+      await expectStatus(viewer, 'problem', 'too_large');
       assert.equal(await offers(), before);
 
       const signature = makePass().subarray(0, 4);
       const biggest = Buffer.concat([signature, randomBytes(16 * MiB - signature.length)]);
-      await chooseFile(tab, `biggest-${SECRET}.pkpass`, biggest);
-      await expectStatus(tab, 'idle');
-      await tab.click('#send');
-      await expectStatus(tab, 'sent');
-      let seen = await received(before);
-      assert.equal(seen.sha256, sha256(biggest));
-      assert.equal(seen.filename, `biggest-${SECRET}.pkpass`);
-
-      before = await offers();
-      const { popup, text } = await readyToSend();
-      await popup.click('#send');
-      await expectStatus(popup, 'sent');
-      seen = await received(before);
-      assert.equal(seen.text, text);
-    });
-
-    test('the tab for choosing a file stays with its pass, whatever else happens', async () => {
-      const first = await sendLink(`/wall-${SECRET}.pkpass`);
-      await expectStatus(first, 'pick', 'not_zip');
-      const tab = await fileTab(first);
-      await chooseFile(tab, 'notes.txt', Buffer.from('not a pass'));
-      await expectStatus(tab, 'pick', 'not_zip');
-      assert.equal(await tab.text('#item-name'), `wall-${SECRET}.pkpass`);
-
-      // Another pass is downloaded meanwhile.
-      await download(await browser.blank(), `/ending-${SECRET}.pkpass`);
-      const popup = await browser.popup();
-      await tab.waitFor(() => document.querySelectorAll('#items input').length === 2, [], 'both passes');
-      const chosen = makePass();
-      await chooseFile(tab, 'mine.pkpass', chosen);
-      await expectStatus(tab, 'idle');
-      const [mine, other] = await choices(tab);
-      assert.equal(mine, 'mine.pkpass');
-      assert.match(other, /^ending-/); // The browser may have added a number.
-      const before = await offers();
-      await tab.click('#send');
-      await expectStatus(tab, 'sent');
-      assert.equal((await received(before)).sha256, sha256(chosen));
-
-      // Discarding it shows the empty form, not the other pass.
-      await tab.click('#remove');
-      await expectStatus(tab, 'idle');
-      assert.equal(await visible(tab, 'link'), true);
-      if (await browser.findPopup()) await expectStatus(popup, 'idle');
+      await chooseFile(viewer, `biggest-${SECRET}.pkpass`, biggest);
+      await deliver(viewer, biggest);
+      assert.equal((await phone.ask('port')).filename, `biggest-${SECRET}.pkpass`);
     });
 
     test('a waiting pass never moves to another phone', async () => {
       const other = await startPhone();
       try {
         expected.push(new RegExp(`127\\.0\\.0\\.1:${other.port}/pcc1/`));
+        await browser.open(`${browser.base}viewer.html`);
+        let viewer = await browser.viewer();
+        await viewer.click('#settings-open');
+        await viewer.click('#pair-another');
+        await pairWith(viewer, other.address, (await other.ask('code')).code);
+        await expectStatus(viewer, 'paired');
+
         const before = await offers();
-        const { popup, text } = await readyToSend();
-        await phone.ask('stop');
-        await popup.click('#send');
-        await expectStatus(popup, 'waiting', 'unreachable');
-
-        // Usually a new phone is preselected, but not while something is on its way.
-        await popup.click('#manage');
-        await popup.click('#pair-another');
-        await pairWith(popup, other.address, (await other.ask('code')).code);
-        await popup.waitFor(() => document.querySelectorAll('#phones input').length === 2, [], 'both phones to be listed');
-        await expectStatus(popup, 'waiting', 'unreachable');
-        await phone.ask('start');
-        await expectStatus(popup, 'sent');
-        assert.equal((await received(before)).text, text);
-        assert.equal((await other.ask('port')).offers, 0);
-
-        // Removing the phone it is meant for ends the transfer.
-        const { popup: second } = await readyToSend();
+        viewer = await open('link', `/permission-phones-${SECRET}.pkpass`);
+        await expectStatus(viewer, 'ready');
+        assert.equal(await viewer.eval(() => document.getElementById('phone').options.length), 2);
         await other.ask('stop');
-        await second.click('#send');
-        await expectStatus(second, 'waiting', 'unreachable');
-        const { id } = (await stored(second)).phones.find((entry) => entry.address === other.address);
-        const remove = `li:has([id="name-${id}"]) button`;
-        await second.click('#manage');
-        await second.click(remove);
-        await second.click(remove);
-        await second.waitFor(() => document.querySelectorAll('#phone-list li').length === 1, [], 'the phone to go');
-        await second.click('#back');
-        await expectStatus(second, 'idle');
+        await viewer.click('#send'); // The phone that was connected last.
+        await expectStatus(viewer, 'waiting', 'unreachable');
+
+        const { id } = (await stored(viewer)).phones.find((entry) => entry.address === other.address);
+        await viewer.click('#settings-open');
+        const row = await viewer.eval((address) => [...document.querySelectorAll('#phone-list li')]
+          .findIndex((entry) => entry.textContent.includes(address)) + 1, other.address);
+        await viewer.click(`#phone-list li:nth-child(${row}) button`);
+        await viewer.click(`#phone-list li:nth-child(${row}) button`);
+        await until(async () => (await stored(viewer)).phones.every((entry) => entry.id !== id), 'the phone to go');
+        await viewer.click('#settings-close');
+        await expectStatus(viewer, 'ready');
         await sleep(2600); // Longer than one retry.
-        assert.equal(await offers(), before + 1);
-        await expectStatus(second, 'idle');
+        assert.equal(await offers(), before);
       } finally {
         other.stop();
       }
     });
 
-    test('says so when the phone has forgotten this browser', async () => {
-      const before = await offers();
-      const { popup } = await readyToSend();
+    test('says so when the phone has forgotten this browser, and connects again', async () => {
+      const path = `/permission-forgotten-${SECRET}.pkpass`;
+      const viewer = await open('link', path);
       await phone.ask('forget');
-      await popup.click('#send');
-      await expectStatus(popup, 'error', 'unrecognized');
-      assert.equal(await visible(popup, 'retry'), true);
-      assert.equal(await offers(), before);
-      assert.equal((await stored(popup)).phones.length, 1, 'the key is kept');
+      await viewer.click('#send');
+      await expectStatus(viewer, 'error', 'unrecognized');
+      assert.deepEqual((await controls(viewer)).filter((id) => !id.startsWith('access')), ['retry', 'reconnect']);
+      await viewer.click('#reconnect');
+      await pairWith(viewer, phone.address, (await phone.ask('code')).code);
+      await deliver(viewer, issuer.passAt(path));
+      assert.equal((await stored(viewer)).phones.length, 1, 'it takes the place of the old connection');
     });
 
     test('keeps nothing about a pass in storage or the console', async () => {
-      const { popup } = await readyToSend();
-      await popup.click('#send'); // Something is held while looking.
-      await expectStatus(popup, 'error', 'unrecognized');
-      const data = await stored(popup);
+      const viewer = await open('link', `/permission-storage-${SECRET}.pkpass`);
+      await expectStatus(viewer, 'ready');
+      const data = await stored(viewer);
       assert.deepEqual(data.local, {});
       assert.deepEqual(data.web, [0, 0]);
-      // Only the numbers of the downloads that have been looked at, and that there is something.
-      assert.deepEqual(Object.keys(data.session).sort(), ['downloads', 'keeping']);
-      assert.equal(data.session.keeping, true);
+      // Only the numbers of the downloads that have been looked at.
+      assert.deepEqual(Object.keys(data.session), ['downloads']);
       assert.doesNotMatch(JSON.stringify(data.session), new RegExp(`${SECRET}|issuer|wallet`));
       await checkConsole(browser, expected);
     });
 
-    test('unmodified build asks for the site only when Send is clicked', async () => {
-      const unmodified = await launch(engine, { extension: join(BUILD, engine), hosts: HOSTS });
+    test('unmodified build asks for the site only when that is clicked', async () => {
+      const unmodified = await launch(engine, { extension: join(BUILD, engine), hosts: HOSTS, publicSites: [issuer.address] });
       try {
-        const popup = await unmodified.openPopup();
-        await pairWith(popup, phone.address, (await phone.ask('code')).code);
-        await expectStatus(popup, 'paired');
-        const granted = (page) => page.eval(async () => (await (globalThis.browser ?? chrome).permissions.getAll()).origins);
-        const path = `/permission-${engine}-${SECRET}.pkpass`;
-        const before = await offers();
+        let viewer = await unmodified.viewer();
+        await pairWith(viewer, phone.address, (await phone.ask('code')).code);
+        await expectStatus(viewer, 'paired');
+        const granted = async (page) => (await page.eval(async () => (await (globalThis.browser ?? chrome).permissions.getAll()).origins)).sort();
+        if (!firefox) {
+          await switchFileAccess(unmodified, false);
+          viewer = await open('link', `/once-ask-${SECRET}.pkpass`, null, unmodified);
+          await expectStatus(viewer, 'ask');
+          assert.deepEqual(await controls(viewer), ['allow', 'choose', 'access-files']);
+          await viewer.click('#allow').catch(() => {}); // This question cannot be answered without a screen.
+          await sleep(300);
+          assert.equal(issuer.fetches(`/once-ask-${SECRET}.pkpass`), 0, 'nothing is fetched before the answer');
 
-        await popup.fill('#link', issuer.url(path));
-        const atFirst = engine === 'chromium' ? ['file:///*'] : [];
-        assert.deepEqual(await granted(popup), atFirst);
-        if (engine === 'chromium') {
-          // This browser closes the popup for its question, which cannot be answered without a screen.
-          await popup.click('#send').catch(() => {});
-          await until(async () => !await unmodified.findPopup(), 'the question to close the popup');
-          assert.equal(await unmodified.badge(), '1');
-          // The popup cannot open next to the question, but its page can be looked at in a tab.
-          const reopened = await unmodified.open(`${unmodified.base}popup.html`);
-          await expectStatus(reopened, 'asking');
-          for (const id of ['send', 'choose', 'cancel']) assert.equal(await visible(reopened, id), true, id);
-          assert.deepEqual(await granted(reopened), atFirst);
-          assert.equal(issuer.fetches(path), 0, 'nothing is fetched before the answer');
-          assert.equal(await offers(), before);
-        } else {
-          await popup.click('#send');
-          await expectStatus(popup, 'asking');
-          assert.equal(issuer.fetches(path), 0, 'nothing is fetched before the answer');
-          await unmodified.answerPermissionPrompt(false);
-          await expectStatus(popup, 'pick', 'denied');
-          assert.equal(issuer.fetches(path), 0);
-          assert.deepEqual(await granted(popup), []);
-
-          // Asked again, and this time the popup closes before the answer.
-          await popup.click('#send');
-          await expectStatus(popup, 'asking');
-          await unmodified.closePopup();
-          await unmodified.answerPermissionPrompt(true);
-          assert.equal((await received(before)).sha256, sha256(issuer.passAt(path)));
-          assert.equal(issuer.fetches(path), 1);
-          const again = await unmodified.popup(); // It has come back by itself.
-          await expectStatus(again, 'sent');
-          assert.deepEqual(await granted(again), ['https://issuer.test/*']);
+          // The user switches the access to files on. That starts the extension again.
+          for (const { id } of await unmodified.pagesAt(`${unmodified.base}viewer.html`)) await unmodified.closeTab(id);
+          await unmodified.open(`${unmodified.base}viewer.html`);
+          viewer = await unmodified.viewer();
+          await viewer.click('#access-files');
+          await until(async () => (await unmodified.tabs()).some(({ url }) => url.startsWith('chrome://extensions/?id=')), 'the setting');
+          await switchFileAccess(unmodified, true);
+          viewer = await unmodified.viewer(); // It has come back by itself.
+          await until(async () => (await controls(viewer)).join() === 'choose-other', 'nothing left to set up');
+          await checkConsole(unmodified, []);
+          return;
         }
+        const path = `/once-ask-${SECRET}.pkpass`;
+        viewer = await open('link', path, null, unmodified);
+        await expectStatus(viewer, 'ask');
+        assert.deepEqual(await controls(viewer), ['allow', 'allow-all', 'choose']);
+        await viewer.click('#allow');
+        await unmodified.answerPermissionPrompt(false);
+        await expectStatus(viewer, 'ask');
+        assert.equal(issuer.fetches(path), 0);
+        assert.deepEqual(await granted(viewer), []);
+
+        await viewer.click('#allow');
+        await unmodified.answerPermissionPrompt(true);
+        await expectStatus(viewer, 'problem', 'not_zip'); // The download has used it up.
+        assert.equal(issuer.fetches(path), 1);
+        assert.deepEqual(await granted(viewer), ['https://issuer.test/*']);
+        // From now on, passes of this site open directly.
+        const next = `/once-allowed-${SECRET}.pkpass`;
+        viewer = await open('link', next, null, unmodified);
+        await deliver(viewer, issuer.passAt(next));
+        assert.equal(issuer.requests.filter((request) => request.path === next).length, 1);
+
+        await viewer.click('#settings-open');
+        await viewer.click('#access-sites');
+        await unmodified.answerPermissionPrompt(true);
+        await until(async () => (await granted(viewer)).includes('https://*/*'), 'all sites to be allowed');
+        const moved = await open('link', `/moved-${SECRET}.pkpass`, null, unmodified);
+        await deliver(moved, issuer.passAt(`/target-${SECRET}.pkpass`));
         await checkConsole(unmodified, []);
       } finally {
         await unmodified.close();
       }
     });
 
-    if (engine === 'chromium') {
-      test('reads finished downloads from disk if the user allows it, and says how if not', async () => {
-        const reader = await launch(engine, { extension: join(BUILD, engine), hosts: HOSTS });
+    /** What the user does on the page about the extension. It starts the extension again. */
+    async function switchFileAccess(from, on) {
+      const settings = await from.open('chrome://extensions/');
+      await settings.eval(async (extensionId, fileAccess) => {
+        // Without this, a restarted unpacked extension stays disabled.
+        await chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true });
+        await chrome.developerPrivate.updateExtensionConfiguration({ extensionId, fileAccess });
+      }, new URL(from.base).host, on);
+      await until(() => from.inBackground(async (wanted) => await chrome.extension.isAllowedFileSchemeAccess() === wanted, on), 'the switch to work');
+      await settings.close();
+    }
+
+    if (!firefox) {
+      test('with access to files, every download is read from disk', async () => {
+        const reader = await launch(engine, { extension: join(BUILD, engine), hosts: HOSTS, publicSites: [issuer.address] });
         try {
-          let popup = await reader.openPopup();
-          await pairWith(popup, phone.address, (await phone.ask('code')).code);
-          await expectStatus(popup, 'paired');
-          const site = await reader.blank();
+          await pairWith(await reader.viewer(), phone.address, (await phone.ask('code')).code);
+          await expectStatus(await reader.viewer(), 'paired');
           for (const kind of ['link', 'post', 'blob', 'revoked', 'data']) {
-            const before = await offers();
             const path = `/${kind === 'link' ? 'once' : 'post'}-${kind}-disk-${SECRET}.pkpass`;
-            const pass = ['blob', 'revoked', 'data'].includes(kind) ? makePass() : issuer.passAt(path);
-            if (kind === 'link') {
-              await reader.closePopup();
-              await site.goto(issuer.url('/site'));
-              await site.eval((href) => {
-                document.body.replaceChildren(Object.assign(document.createElement('a'), { id: 'get', href, textContent: 'Get' }));
-              }, issuer.url(path));
-              await site.click('#get');
-              popup = await reader.popup();
-              await popup.waitFor(() => document.getElementById('status')?.dataset.state, [], 'the popup to show something');
-            } else popup = await awkwardDownload(reader, site, kind, path, pass);
-            await expectStatus(popup, 'idle');
-            await popup.click('#send'); // Would close the popup if it asked for access.
-            await expectStatus(popup, 'sent');
-            assert.equal((await received(before)).sha256, sha256(pass), kind);
+            const pass = ['link', 'post'].includes(kind) ? issuer.passAt(path) : makePass();
+            await deliver(await open(kind, path, pass, reader), pass, kind);
             assert.equal(issuer.fetches(path), 0, 'the site is not asked again');
           }
-
-          // The user switches it off. This restarts the extension.
-          const settings = await reader.open('chrome://extensions/');
-          const id = new URL(reader.base).host;
-          await settings.eval(async (extensionId) => {
-            // Without this, a restarted unpacked extension stays disabled.
-            await chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true });
-            await chrome.developerPrivate.updateExtensionConfiguration({ extensionId, fileAccess: false });
-          }, id);
-          await until(async () => {
-            const page = await reader.open(`${reader.base}popup.html`);
-            return page.eval(async () => !await chrome.extension.isAllowedFileSchemeAccess()).finally(() => page.close());
-          }, 'the switch to work');
-          popup = await awkwardDownload(reader, site, 'post', `/post-off-${SECRET}.pkpass`, makePass());
-          assert.equal(await visible(popup, 'file-hint'), false, 'the site may still have it');
-          await popup.close();
-          const tab = await reader.open(`${reader.base}popup.html`);
-          await tab.waitFor(() => document.getElementById('status')?.dataset.state === 'idle', [], 'the pass');
-          await tab.eval(() => new Promise((resolve) => {
-            const port = chrome.runtime.connect({ name: 'tab' });
-            port.onMessage.addListener(({ items: [item] }) => {
-              if (item.state === 'idle') port.postMessage({ do: 'start', id: item.id });
-              else if (item.state === 'asking') port.postMessage({ do: 'denied', origin: item.origin });
-              else if (item.state === 'pick') resolve(port.disconnect());
-            });
-          }));
-          await expectStatus(tab, 'pick', 'denied');
-          assert.equal(await visible(tab, 'file-hint'), true);
-          await tab.click('#file-access').catch(() => {});
-          await until(async () => (await reader.tabs()).some(({ url }) => url === `chrome://extensions/?id=${id}`), 'the settings');
+          const viewer = await open('link', `/huge-${SECRET}.pkpass`, null, reader);
+          await expectStatus(viewer, 'problem', 'too_large');
         } finally {
           await reader.close();
         }
@@ -749,22 +582,19 @@ function suite(engine) {
         const messages = JSON.parse(await readFile(join(BUILD, engine, '_locales/de/messages.json'), 'utf8'));
         const german = await launch(engine, { extension: testExtension, language: 'de' });
         try {
-          const popup = await german.openPopup();
-          const shown = await popup.waitFor(() => document.documentElement.lang && document.getElementById('heading').textContent && {
+          const viewer = await german.viewer();
+          const shown = await viewer.eval(() => ({
             lang: document.documentElement.lang,
-            title: document.title,
             heading: document.getElementById('heading').textContent,
             texts: [...document.querySelectorAll('[data-i18n]')].map((node) => [node.dataset.i18n, node.textContent]),
-            labels: [...document.querySelectorAll('[data-i18n-label]')].map((node) => [node.dataset.i18nLabel, node.ariaLabel]),
-          });
+          }));
           assert.equal(shown.lang, 'de');
-          assert.ok(shown.title);
-          assert.equal(shown.heading, messages.pairHeading.message);
-          assert.ok(shown.texts.length > 10 && shown.labels.length > 1);
-          for (const [key, text] of [...shown.texts, ...shown.labels]) assert.equal(text, messages[key].message, key);
+          assert.equal(shown.heading, messages.setupHeading.message);
+          assert.ok(shown.texts.length > 10);
+          for (const [key, text] of shown.texts) assert.equal(text, messages[key].message, key);
 
           // Texts that only code asks for.
-          const missing = await popup.eval((keys) => keys.filter((key) => {
+          const missing = await viewer.eval((keys) => keys.filter((key) => {
             const text = chrome.i18n.getMessage(key, ['x', 'y']);
             return !text || text.includes('$');
           }), Object.keys(messages));
@@ -773,51 +603,6 @@ function suite(engine) {
           await german.close();
         }
       });
-    }
-  });
-
-  // Browsers stop a background that was idle for 30 seconds. Chromium only looks every 30 seconds. The pass is not
-  // being sent, because the requests for that could keep the background running as well. Runs next to the tests
-  // above, in browsers of its own.
-  test(`${engine} keeps a pass without any window`, { timeout: 120_000 }, async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'passcatcher-e2e-'));
-    const phone = await startPhone();
-    // Creating the menu entry at the first start also keeps Chromium's worker running for minutes.
-    const withoutMenu = join(directory, 'extension');
-    await cp(join(BUILD, engine), withoutMenu, { recursive: true });
-    const script = await readFile(join(withoutMenu, 'background.js'), 'utf8');
-    const line = '\nensureMenu();\n';
-    assert.ok(script.includes(line));
-    await writeFile(join(withoutMenu, 'background.js'), script.replace(line, '\n'));
-    const [browser, idle] = await Promise.all([0, 1].map(() => launch(engine, {
-      extension: withoutMenu, watchBackground: false,
-    })));
-    try {
-      const tab = await browser.open(`${browser.base}popup.html?file=`);
-      await pairWith(tab, phone.address, (await phone.ask('code')).code);
-      await expectStatus(tab, 'paired');
-      const pass = makePass();
-      const path = join(directory, 'kept.pkpass');
-      await writeFile(path, pass);
-      await tab.setFiles('#file', [path]);
-      await until(() => visible(tab, 'item'), 'the file to be taken');
-      await tab.close();
-      await sleep(62_000);
-      // The control: with nothing to keep, the same extension has been stopped by now.
-      assert.equal(await idle.backgroundRuns(), false, 'this browser stops an idle background');
-      assert.equal(await browser.backgroundRuns(), true);
-
-      const again = await browser.openPopup();
-      await expectStatus(again, 'idle');
-      assert.equal(await again.text('#item-name'), 'kept.pkpass');
-      await again.click('#send');
-      await expectStatus(again, 'sent');
-      assert.equal((await phone.ask('port')).sha256, sha256(pass));
-    } finally {
-      await browser.close();
-      await idle.close();
-      phone.stop();
-      await rm(directory, { recursive: true, force: true });
     }
   });
 }

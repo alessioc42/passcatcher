@@ -12,29 +12,30 @@ export function linkHandoff(url) {
   return { kind: 'file', url, filename: filenameFrom(null, url) };
 }
 
-/** For something typed or pasted. What is no web link is sent as text, and the phone decides. */
-export const typedHandoff = (text) => linkHandoff(text.trim()) ?? { kind: 'text', text: text.trim() };
-
 /** Whether the URL contains the file itself. */
 export const isInline = (url) => scheme(url) === 'data';
 
 /** For blob: the URL of the site that made it. */
 export const siteOf = (url) => (scheme(url) === 'blob' ? url.slice('blob:'.length) : url);
 
-/**
- * For a caught download. `readable` says that the finished file can be read from disk, which beats everything
- * else: no question, no second request, and it works for links that are used up. Without that and without a
- * url the user has to pick the file.
- */
-export function downloadHandoff(item, readable = false) {
+/** For a caught download. Without a url only the file on disk is left. */
+export function downloadHandoff(item) {
   const url = item.finalUrl || item.url;
   return {
     kind: 'file',
     url: isWeb(siteOf(url)) || isInline(url) ? url : null,
     filename: baseName(item.filename),
-    downloaded: true,
-    download: readable ? item.id : null,
+    download: item.id,
   };
+}
+
+/** The site to name to the user, or null. */
+export function hostOf(url) {
+  try {
+    return new URL(siteOf(url)).hostname || null;
+  } catch {
+    return null;
+  }
 }
 
 /** The origin pattern to request before fetching, or null if there is no site to ask for. No port: Firefox ignores those. */

@@ -70,6 +70,7 @@ export async function startIssuer(directory) {
 
   return {
     requests,
+    address: `127.0.0.1:${server.address().port}`,
     passAt,
     /** Decides what a path delivers. */
     offer: (path, bytes) => passes.set(path, bytes),

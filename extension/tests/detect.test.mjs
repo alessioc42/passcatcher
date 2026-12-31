@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { baseName, filenameFrom, isPassDownload, isPassFileUrl, looksLikeZip } from '../lib/detect.js';
+import { baseName, filenameFrom, isPassDownload, isPassResponse, isPassFileUrl, looksLikeZip } from '../lib/detect.js';
 
 test('every listed content type matches, ignoring parameters and case', () => {
   for (const mime of ['application/vnd.apple.pkpass', 'application/vnd.apple.pkpasses', 'application/x-pkpass',
@@ -60,4 +60,15 @@ test('only ZIP signatures look like a pass', () => {
   assert.ok(looksLikeZip(new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0])));
   assert.ok(!looksLikeZip(new TextEncoder().encode('<!doctype html>')));
   assert.ok(!looksLikeZip(new Uint8Array([0x50, 0x4b])));
+});
+
+test('answers to a navigation are passes only if they would not show a page', () => {
+  const url = 'https://a.example/x.pkpass';
+  const pass = 'application/vnd.apple.pkpass';
+  assert.equal(isPassResponse({ status: 200, type: pass, disposition: '', url: 'https://a.example/get' }), true);
+  assert.equal(isPassResponse({ status: 200, type: 'application/octet-stream', disposition: '', url }), true);
+  assert.equal(isPassResponse({ status: 200, type: '', disposition: 'attachment; filename="x.pkpass"', url: 'https://a.example/' }), true);
+  assert.equal(isPassResponse({ status: 200, type: 'text/html; charset=utf-8', disposition: '', url }), false, 'a sign-in page');
+  assert.equal(isPassResponse({ status: 302, type: pass, disposition: '', url }), false);
+  assert.equal(isPassResponse({ status: 200, type: 'application/zip', disposition: '', url: 'https://a.example/x.zip' }), false);
 });

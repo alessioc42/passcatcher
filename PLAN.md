@@ -8,8 +8,8 @@ Status: revised after one external review and the owner's decisions (sections 10
 
 1. On the phone, the user opens **Receive from browser**. PassCatcher listens on the Wi-Fi address and shows it, for example `192.168.1.20:47837`.
 2. First time only: the user types that address and a one-time code from the phone into the extension.
-3. The browser downloads a pass, or the user right-clicks a link. The extension's popup opens. With one paired phone it offers that phone directly; with several it shows a list.
-4. If the phone is not reachable, the extension waits and sends once the user opens the receive screen. The popup can be closed meanwhile.
+3. The browser downloads a pass, or the user right-clicks a link. It opens in the extension's viewer, a page in a tab, with one button to send it. With several paired phones the user can change the phone there.
+4. If the phone is not reachable, the extension waits and sends once the user opens the receive screen. The tab must stay open for that.
 5. The phone shows who sent the pass, its title and its issuer, and asks **Import** or **Decline**.
 6. After **Import**, the pass runs through the existing import path, including Tutu forwarding.
 
@@ -261,12 +261,14 @@ Plain ES modules in `extension/`: no framework, bundler, polyfill or npm runtime
 ```text
 extension/
 ├── manifest.base.json, manifest.chromium.json, manifest.firefox.json
-├── background.js          download watcher, context menu, badge, pairing
-├── lib/transfers.js       fetch, wait, send; no browser-extension APIs
+├── background.js          notices passes, opens the viewer; Firefox: takes passes before they are downloaded
+├── viewer.html/.js/.css   the only page: setup, the pass, settings
+├── lib/source.js          gets the file from disk, the site or the page that made it
+├── lib/summary.js         reads title, issuer, date, colour and logo for the viewer
+├── lib/transfer.js        sends and waits; no browser-extension APIs
 ├── lib/protocol.js        PCC1 client, no browser-extension APIs
 ├── lib/pairings.js        IndexedDB, non-extractable PSK
 ├── lib/detect.js          content type and URL ending
-├── popup.html/.js/.css    the popup, and the tab for choosing a file
 ├── _locales/en, _locales/de
 └── tests/                 node --test
 ```
@@ -279,14 +281,15 @@ extension/
 | `contextMenus` | Install | **Send link to PassCatcher** |
 | `storage` | Install | Which downloads were already seen, in memory |
 | `scripting` | Install | Read a file that a page has made itself (`blob:`). Does nothing without access to that site |
-| `file:///*` | Install, Chromium only. Has no effect until the user turns on **Allow access to file URLs** | Read a caught download from disk |
-| `https://<issuer>/*`, `http://<issuer>/*` | Asked per site when the user clicks Send, only if the file cannot be read otherwise | Fetch the pass with the user's login |
+| `webRequest`, `webRequestBlocking`, `webRequestFilterResponse` | Install, Firefox only | Take a pass before it becomes a download. Does nothing without access to that site |
+| `file:///*` | Install, Chromium only. Has no effect until the user turns on **Allow access to file URLs** | Read a downloaded pass from disk |
+| `https://<issuer>/*`, `http://<issuer>/*` | Asked per site, or once for all sites, when the user clicks **Allow** | Open passes of that site |
 
-The manifest lists `"optional_host_permissions": ["https://*/*", "http://*/*"]` so that single sites can be requested later. It grants nothing at install, but the stores will ask for a justification. There is no permanent content script. The only code that ever runs in a page reads one `blob:` file after a click on **Send**, on a site the user has allowed.
+The manifest lists `"optional_host_permissions": ["https://*/*", "http://*/*"]`. It grants nothing at install, but the stores will ask for a justification. There is no permanent content script. The only code that ever runs in a page reads one `blob:` file, on a site the user has allowed.
 
-`file:///*` must be a required permission in Chromium, because it does not work as an optional one. Chromium's install warning stays the same: only "Manage your downloads". The background opens only the path of the download the user sends.
+`file:///*` must be a required permission in Chromium, because it does not work as an optional one. Chromium's install warning stays the same: only "Manage your downloads". The viewer opens only the path of the pass that was downloaded. Switching the access restarts the extension and closes the viewer, so the background opens it again.
 
-`permissions.request` needs a direct user click. The popup never calls it on load. It comes first in the **Send** click handler, before anything is awaited.
+`permissions.request` needs a direct user click and is the first thing its handler does. It is only called from a tab. In a popup the question went unnoticed, and Chromium closes the popup for it.
 
 Chromium uses `background.service_worker`, Firefox `background.scripts`. Minimum versions: Chromium 123, Firefox 140.
 
@@ -303,43 +306,38 @@ Generic types such as `application/zip` never match by themselves. The filename 
 
 What happens next:
 
-1. **Caught download:** the popup opens. The original download is never cancelled. After the click on **Send**, the extension gets the file in one of the ways below.
+1. **Pass on a website:** the viewer opens with it, in one of the ways below. There is always a file in the downloads folder as well.
 2. **Right-click on a link:** same if the URL ending matches. Any other link is sent as text, and the phone decides what to do with it, exactly as for a shared link. The extension needs no provider list.
-3. **Toolbar button:** opens the popup to paste a link or choose a file.
+3. **Toolbar button:** opens the viewer, to choose a file or change the settings.
 
-How the extension gets a caught download:
+How the extension gets a pass:
 
-| Download | Chromium with access to file URLs | Chromium without it, and Firefox |
-|---|---|---|
-| Ordinary link, redirect | From disk, no question | Asks for the site, fetches the URL once with cookies |
-| `data:` | From disk | From the URL, no question |
-| `blob:` that still exists | From disk | Asks for the site, reads it in the open page |
-| Single-use link, `POST`, deleted `blob:` | From disk | The user picks the file |
+| Pass | Chromium with access to file URLs | Chromium without it | Firefox on an allowed site |
+|---|---|---|---|
+| Ordinary link, redirect | From disk | Asks for the site, fetches the URL once with cookies | Directly, in the same tab |
+| Single-use link, `POST` | From disk | The user picks the file | Directly, in the same tab |
+| `data:` | From disk | From the URL | From the URL |
+| `blob:` that still exists | From disk | Asks for the site, reads it in the open page | Reads it in the open page |
+| Deleted `blob:` | From disk | The user picks the file | The user picks the file |
 
-Firefox has no way to read a finished download: it blocks `file:` for extensions, and `webRequest.filterResponseData` fails for responses that become downloads. Both were tried. In Chromium the popup points to the switch when the user has to pick a file.
+**Firefox opens passes like PDFs.** `webRequest.filterResponseData` fails for responses that become downloads. So the extension changes the content type of a pass to `text/html` and removes `Content-Disposition`. The browser then keeps the response, the extension takes its bytes and shows the viewer in place of the empty page. **Back** leads to the website. The extension saves the file itself. A page instead of a pass, for example to sign in, is left alone. On a site that is not allowed yet, the pass is an ordinary download first. After **Allow** the extension fetches it again, and if that fails, the next click on the website opens it directly.
 
-Every file must start with a ZIP signature, which catches login pages. If all of this fails, the popup asks the user to pick the file that was just downloaded. The website page `/test-interactions/` has every case with the expected result.
+**Chromium has no such API.** A redirect rule loses the content. Extensions can only register as file handlers on ChromeOS. Reading the finished download needs one switch, which the setup points to.
 
-The extension never repeats a fetch automatically, because some links work once.
+Every file must start with a ZIP signature, which catches login pages. The extension never repeats a fetch automatically, because some links work once. The website page `/test-interactions/` has every case with the expected result.
 
-### 6.3 Popup
+### 6.3 Viewer
 
-Everything happens in the popup of the toolbar button: pairing, sending, waiting and managing phones. It opens by itself when a pass is downloaded or a link is sent by right-click. Before Firefox 149 a popup only opens after a click, so there the number on the button has to do for downloads.
+**One page, one pass, one main button.** The first design was a popup with a list of passes. It was hard to follow, closed at every click elsewhere, and the browser's questions went unnoticed. A new pass now takes the place of the one before, which stays in the downloads folder. There is one viewer: a second one closes the first.
 
-**The popup only shows things. The background does the work.** Browsers close a popup as soon as the user clicks elsewhere, so nothing may depend on it:
+- The page shows what is needed now: connect the phone, allow the site, send, wait, done. Buttons say what they do, for example **Send to Pixel 9**.
+- It shows title, issuer, date, colour and logo of the pass. The file comes from anywhere, so sizes, entries and image dimensions are limited, texts never become HTML and colours are parsed. It shows no barcode.
+- The page fetches, waits and sends. Closing the tab ends that and forgets the pass. While waiting it tries the saved address every 2 seconds. Browsers slow this down in hidden tabs, so it also tries when the tab is seen again.
+- The background keeps the current pass in memory, so that reloading the page works. `storage.session` (memory only) holds the numbers of downloads already seen. `storage.local` only ever holds that the user went to switch the access to files.
 
-- The background fetches, waits and sends. It keeps passes and links in memory only, and drops them after 15 minutes. Windows get names and states, never links or content.
-- The button shows how many passes wait, `!` for a problem, and `✓` once something was sent while the popup was closed.
-- Browsers stop an idle background after 30 seconds. While a pass is kept, the background calls an extension API every 20 seconds, which prevents that. Tested for a minute without any window in both browsers, and once for 7 minutes. If the browser stops it anyway, the next popup says that the pass was lost.
-- `storage.session` (memory only) holds the numbers of downloads already seen, whether a pass is being kept, and the phone address while it is being typed in. It never holds anything about a pass.
+**Firefox: requests to the phone come from the background page.** Firefox's Local Network Access does not let a tab that came from a public website reach a local address, not even once it shows an extension page. The background page never was anywhere else. The browser tests declare the fake issuer public, because on one computer the difference would not show.
 
-**Only choosing a file opens a tab,** because Firefox closes the popup when a file dialog opens. Files can also be dropped there.
-
-**Chromium closes the popup to ask for access to a site.** After Allow the background goes on, and the popup comes back. After Deny nobody is told, so the popup offers **Send** and the file the next time it opens. Headless Chromium cannot answer that question, so this was tried by hand on a virtual screen.
-
-While waiting, the background tries the saved address every 2 seconds. Several passes can wait at the same time. Each stays with the phone it was meant for.
-
-If the phone answers but does not recognise the browser, the popup suggests pairing again and keeps the stored key, because that answer is unauthenticated.
+If the phone answers but does not recognise the browser, the viewer suggests connecting again and keeps the stored key, because that answer is unauthenticated. Connecting the same phone again replaces it.
 
 If the phone's address has changed, the user edits it in place. The PSK identifies the phone, so no new pairing is needed.
 
@@ -359,7 +357,7 @@ If the phone's address has changed, the user edits it in place. The PSK identifi
 | Confirmation screen | Passes whose only name is a barcode text, confirmation code, order number or primary field show just the type. Nothing is saved or fetched before **Import** | `PassCatcherTest`, `PassCatcherTestRunner` |
 | Lost messages | Drop each response in turn. Neither side may be left with a pairing that blocks sending, and nothing is imported twice | Same script |
 | Fake issuer | Local site with login cookie, `SameSite=Strict`, redirect to another host, single-use link and an HTML login page | `test-companion-browser.sh` |
-| Browser | The built extension in headless Chromium and Firefox, in the real popup: pair, catch a download, send, wait with the popup closed, cancel, two phones, permission prompt | `test-companion-browser.sh` |
+| Browser | The built extension in headless Chromium and Firefox: pair, open a pass in every way, send, wait, stop, two phones, permission prompt | `test-companion-browser.sh` |
 | Instrumentation | Pairing storage with an isolated key alias, sheet lifecycle, rotation, `enqueueIfIdle`, import and Tutu paths, import, decline and timeout of a waiting pass | `PassCatcherTestRunner` |
 | **App end to end** | `protocol.js` against the installed app, driven through its real UI: pair, send, rotate, import, decline, background, restart, remove | `test-companion.sh --emulator` |
 | **Complete path** | A real browser catches a download and sends it to the installed app, which confirms and imports it | `test-companion-browser.sh --emulator` |
@@ -380,7 +378,7 @@ Each phase ends in something testable. Phase 1 can stop the project cheaply.
 | **1. Spike** | Throwaway receiver in the dev build on the emulator, plus the probe extension | A 16 MiB transfer works from Chromium and Firefox into the app, twice in a row on the same port |
 | **2. Protocol** | `CompanionCrypto`, `CompanionProtocol`, `CompanionHttpServer`, `lib/protocol.js`, vectors | Interop and man-in-the-middle tests pass, and the protocol, including the new pairing, has had a separate security review |
 | **3. Phone feature** | Pairings, receiver, sheet, confirmation screen, import bridge, strings | Instrumentation passes. A scripted client can pair and import on a phone |
-| **4. Desktop extension** | Pairing, popup, detection, both packages | Full flow passes against the fake issuer in Chromium and Firefox. Manual check on three real issuer sites, one behind a login |
+| **4. Desktop extension** | Pairing, viewer, detection, both packages | Full flow passes against the fake issuer in Chromium and Firefox. Manual check on three real issuer sites, one behind a login |
 | **5. Phone extension** | Firefox for Android, see below | Separate go or no-go |
 | **6. Release** | Documentation, website FAQ, store listings, release scripts | Release gate passes. **The physical phone checklist in section 7 is done** |
 

@@ -85,14 +85,17 @@ Auto-forward pins Tutu's official signing certificate (`is.tutu.app`, legacy `is
 
 ## Browser Companion (unreleased)
 
-A browser extension on your computer catches a wallet pass and sends it to PassCatcher over your local network. There is no cloud service and no helper program. It is part of the development branch and not in a release yet.
+A browser extension opens wallet passes on your computer, like a PDF viewer, and sends them to PassCatcher over your local network. There is no cloud service and no helper program. It is part of the development branch and not in a release yet.
 
 1. In PassCatcher, tap the computer icon in the field, or open **⋮ → Receive from browser**. The app shows its address and a one-time code.
-2. Click the extension's button in the browser toolbar and enter both. You do this once per browser.
-3. Download a pass on the computer. The extension opens by itself, or shows a number on its button. Choose **Send**.
+2. The extension opens a page after you install it. Enter both there. You do this once per browser.
+3. Click a pass on any website. It opens in the extension. Choose **Send to** your phone.
 4. PassCatcher shows the title and issuer. The pass is saved only after you tap **Import**.
 
-In Chrome and other Chromium browsers, turn on **Allow access to file URLs** in the extension's details once. The extension then reads each downloaded pass directly. Without it, and in Firefox, it asks for access to the website and downloads the pass a second time. If the link works only once, you choose the downloaded file yourself.
+To open passes without further questions, do this once:
+
+- **Firefox:** choose **Allow all websites** in the extension. It then opens every pass directly, also from links that work only once. Otherwise it asks once per website.
+- **Chrome and other Chromium browsers:** turn on **Allow access to file URLs** in the extension's details. The extension then reads each downloaded pass. Otherwise it asks for access to the website and downloads the pass a second time. If the link works only once, you choose the downloaded file yourself.
 
 PassCatcher listens only while that screen is open, for at most 5 minutes. Both devices must be on the same Wi-Fi or hotspot. Guest networks and always-on VPNs often block the connection. See [the protocol](docs/companion-protocol.md) and [the limits](CAPABILITIES.md#6-browser-companion-unreleased).
 
@@ -143,4 +146,4 @@ The publisher increments the version code once per new version, runs the full re
 
 **Current status (`v1.9.3` / code `13`):** All 800 host assertions passed. Two clean release builds produced identical APKs, and all 9 instrumentation tests passed on an Android 16 (API 36) emulator. Physical GrapheneOS device instrumentation has not been run yet (`liveDeviceInstrumentation: false`).
 
-**Browser companion (unreleased):** 1315 host assertions, 64 protocol and extension tests, 36 tests in headless Chromium and Firefox, all 10 instrumentation tests and the complete path from both browsers into the app passed. Android tests ran on an API 36 emulator, not on a physical phone.
+**Browser companion (unreleased):** 1315 host assertions, 58 protocol and extension tests, 31 tests in headless Chromium and Firefox, all 10 instrumentation tests and the complete path from both browsers into the app passed. Android tests ran on an API 36 emulator, not on a physical phone.

@@ -3,148 +3,66 @@
     "message": "de"
   },
   "extDescription": {
-    "message": "Sende Wallet-Pässe direkt im lokalen Netzwerk an PassCatcher auf deinem Handy."
+    "message": "Öffnet Wallet-Pässe im Browser und sendet sie direkt im lokalen Netzwerk an PassCatcher auf deinem Handy."
   },
   "actionTitle": {
-    "message": "Pass an PassCatcher senden"
+    "message": "PassCatcher öffnen"
   },
   "menuSendLink": {
     "message": "Link an PassCatcher senden"
   },
-  "fileLabel": {
-    "message": "Pass-Datei"
+  "settings": {
+    "message": "Einstellungen"
   },
-  "dropHint": {
-    "message": "Wähle eine Datei aus oder ziehe sie auf diese Seite."
+  "done": {
+    "message": "Fertig"
   },
-  "linkLabel": {
-    "message": "Link"
+  "homeHeading": {
+    "message": "Bereit für deinen nächsten Pass"
   },
-  "phonesLegend": {
-    "message": "Handy"
+  "homeText": {
+    "message": "Klicke auf einer Website auf einen Pass. Er öffnet sich hier und du sendest ihn an dein Handy."
   },
-  "addressOf": {
-    "message": "Adresse von $phone$",
-    "placeholders": {
-      "phone": {
-        "content": "$1"
-      }
-    }
+  "chooseFile": {
+    "message": "Pass-Datei öffnen …"
   },
-  "unnamedPass": {
-    "message": "Pass-Datei"
+  "setupHeading": {
+    "message": "Handy verbinden"
   },
-  "fromSite": {
-    "message": "Von $site$",
-    "placeholders": {
-      "site": {
-        "content": "$1"
-      }
-    }
+  "setupText": {
+    "message": "Das machst du nur einmal. Computer und Handy müssen im selben WLAN sein."
   },
-  "send": {
-    "message": "Senden"
+  "pairStepOpen": {
+    "message": "Öffne PassCatcher auf deinem Handy."
   },
-  "retry": {
-    "message": "Erneut versuchen"
+  "pairStepTap": {
+    "message": "Tippe auf das Menü, dann auf „Vom Browser empfangen“ und „Browser koppeln“."
   },
-  "sendAgain": {
-    "message": "Noch einmal senden"
-  },
-  "cancel": {
-    "message": "Abbrechen"
-  },
-  "managePhones": {
-    "message": "Handys"
-  },
-  "statusChoose": {
-    "message": "Füge einen Link ein oder wähle eine Pass-Datei. Heruntergeladene Pässe erscheinen hier von selbst."
-  },
-  "statusReady": {
-    "message": "Bereit zum Senden."
-  },
-  "statusReadyFetch": {
-    "message": "Bereit zum Senden. Dein Browser fragt eventuell nach Zugriff auf die Website, um den Pass zu holen."
-  },
-  "statusFetching": {
-    "message": "Pass wird heruntergeladen …"
-  },
-  "statusSending": {
-    "message": "Wird an $phone$ gesendet …",
-    "placeholders": {
-      "phone": {
-        "content": "$1"
-      }
-    }
-  },
-  "statusWaiting": {
-    "message": "Warte auf das Handy. Öffne in PassCatcher „Vom Browser empfangen“. Du kannst dieses Fenster schließen."
-  },
-  "statusWaitingBusy": {
-    "message": "Warte. Das Handy ist noch mit etwas anderem beschäftigt."
-  },
-  "statusSent": {
-    "message": "Gesendet. Bestätige auf deinem Handy."
-  },
-  "statusCancelled": {
-    "message": "Senden abgebrochen."
-  },
-  "statusExpired": {
-    "message": "Nach 15 Minuten gelöscht. Wähle den Pass erneut aus."
-  },
-  "pickDownloaded": {
-    "message": "Der Browser lässt die Erweiterung diesen Download nicht lesen. Wähle die heruntergeladene Datei aus, meist liegt sie im Download-Ordner."
-  },
-  "pickLink": {
-    "message": "Dieser Link kann hier nicht geladen werden. Lade die Datei im Browser herunter und wähle sie dann aus."
-  },
-  "pickDenied": {
-    "message": "Ohne Zugriff auf die Website kann der Pass nicht geladen werden. Wähle stattdessen die heruntergeladene Datei aus."
-  },
-  "pickFetchFailed": {
-    "message": "Der Pass konnte nicht geladen werden. Häufige Gründe sind eine Anmeldeseite, ein nur einmal gültiger Link oder eine Weiterleitung auf eine andere Website. Wähle die heruntergeladene Datei aus."
-  },
-  "pickNotPassFetched": {
-    "message": "Die Website hat keine Pass-Datei geliefert. Oft ist es eine Anmeldeseite oder ein verbrauchter Link. Wähle die heruntergeladene Datei aus."
-  },
-  "pickNotPass": {
-    "message": "Diese Datei ist kein Pass. Wähle eine andere aus."
-  },
-  "pickUnreadable": {
-    "message": "Diese Datei konnte nicht gelesen werden. Wähle sie erneut aus."
-  },
-  "pickTooLarge": {
-    "message": "Diese Datei ist größer als 16 MB. Wähle eine andere aus."
-  },
-  "errorAddress": {
-    "message": "Gib die Adresse ein, die auf dem Handy angezeigt wird, zum Beispiel 192.168.1.20."
-  },
-  "errorUnrecognized": {
-    "message": "Das Handy hat diesen Browser nicht erkannt. Kopple erneut, falls das wieder passiert."
-  },
-  "errorProtocol": {
-    "message": "Unerwartete Antwort. Prüfe die Adresse und aktualisiere App und Erweiterung."
-  },
-  "errorTooLarge": {
-    "message": "Das ist zu groß zum Senden. Wähle etwas anderes aus."
-  },
-  "errorUnsupported": {
-    "message": "Das Handy kann das nicht öffnen. Wähle etwas anderes aus."
-  },
-  "errorStorage": {
-    "message": "Die Liste der gekoppelten Handys ist nicht verfügbar. Private Fenster können sie blockieren."
-  },
-  "pairWhere": {
-    "message": "Auf deinem Handy: PassCatcher > Menü > Vom Browser empfangen > Browser koppeln."
+  "pairStepType": {
+    "message": "Gib hier Adresse und Code ein, die dort stehen."
   },
   "pairAddressLabel": {
-    "message": "Adresse des Handys"
+    "message": "Adresse"
   },
   "codeLabel": {
-    "message": "Code (16 Zeichen)"
+    "message": "Code"
   },
-  "browserNameLabel": {
-    "message": "Name dieses Browsers"
+  "pairButton": {
+    "message": "Verbinden"
+  },
+  "pairWorking": {
+    "message": "Verbinde …"
+  },
+  "pairDone": {
+    "message": "Mit $phone$ verbunden. Klicke jetzt auf einer Website auf einen Pass, dann öffnet er sich hier.",
+    "placeholders": {
+      "phone": {
+        "content": "$1"
+      }
+    }
+  },
+  "defaultPhoneName": {
+    "message": "Handy"
   },
   "defaultBrowserName": {
     "message": "$browser$ unter $system$",
@@ -157,31 +75,162 @@
       }
     }
   },
-  "pairButton": {
-    "message": "Koppeln"
+  "phoneLabel": {
+    "message": "Handy"
   },
-  "pairWorking": {
-    "message": "Wird gekoppelt …"
+  "phonesHeading": {
+    "message": "Deine Handys"
   },
-  "pairDone": {
-    "message": "Mit $phone$ gekoppelt.",
+  "pairAnother": {
+    "message": "Weiteres Handy verbinden"
+  },
+  "reconnect": {
+    "message": "Handy neu verbinden"
+  },
+  "remove": {
+    "message": "Entfernen"
+  },
+  "removeConfirm": {
+    "message": "Zum Entfernen erneut klicken"
+  },
+  "unnamedPass": {
+    "message": "Pass"
+  },
+  "linkTitle": {
+    "message": "Link zu einem Pass"
+  },
+  "linkFrom": {
+    "message": "$name$-Pass",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "morePasses": {
+    "message": "$n$ Pässe",
+    "placeholders": {
+      "n": {
+        "content": "$1"
+      }
+    }
+  },
+  "fromSite": {
+    "message": "von $site$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "opening": {
+    "message": "Pass wird geöffnet …"
+  },
+  "askText": {
+    "message": "PassCatcher braucht deine Erlaubnis, um Pässe von $site$ zu öffnen. Dein Browser fragt dich dann noch einmal.",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "allowSite": {
+    "message": "$site$ erlauben",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "allowAll": {
+    "message": "Alle Websites erlauben"
+  },
+  "chooseDownloaded": {
+    "message": "Heruntergeladene Datei auswählen …"
+  },
+  "readyNoPhone": {
+    "message": "Dieser Pass ist bereit. Verbinde dein Handy, um ihn zu senden."
+  },
+  "sendTo": {
+    "message": "An $phone$ senden",
     "placeholders": {
       "phone": {
         "content": "$1"
       }
     }
   },
-  "defaultPhoneName": {
-    "message": "Handy"
+  "sending": {
+    "message": "Wird an $phone$ gesendet …",
+    "placeholders": {
+      "phone": {
+        "content": "$1"
+      }
+    }
+  },
+  "waiting": {
+    "message": "Nimm jetzt dein Handy: Öffne PassCatcher und tippe im Menü auf „Vom Browser empfangen“. Sobald das Handy antwortet, wird der Pass gesendet."
+  },
+  "waitingBusy": {
+    "message": "Dein Handy ist noch mit einem anderen Pass beschäftigt. Dieser folgt danach."
+  },
+  "sent": {
+    "message": "Gesendet. Tippe auf $phone$ auf „Importieren“. Du kannst diesen Tab schließen.",
+    "placeholders": {
+      "phone": {
+        "content": "$1"
+      }
+    }
+  },
+  "stop": {
+    "message": "Abbrechen"
+  },
+  "sendAgain": {
+    "message": "Noch einmal senden"
+  },
+  "retry": {
+    "message": "Erneut versuchen"
+  },
+  "addressChanged": {
+    "message": "Das Handy reagiert nicht? Prüfe seine Adresse"
+  },
+  "problemAgain": {
+    "message": "Die Website hat diesen Pass kein zweites Mal herausgegeben. Lade ihn dort noch einmal herunter: Die Website ist jetzt erlaubt, darum öffnet er sich hier direkt. Oder wähle die Datei aus, die du schon hast."
+  },
+  "problemOnce": {
+    "message": "Die Website hat diesen Pass kein zweites Mal herausgegeben. Wähle die Datei aus, die du gerade heruntergeladen hast."
+  },
+  "problemLink": {
+    "message": "Dieser Link hat nicht zu einem Pass geführt. Klicke ihn stattdessen auf der Website an oder wähle die Datei aus."
+  },
+  "problemNotPass": {
+    "message": "Diese Datei ist kein Pass."
+  },
+  "problemUnreadable": {
+    "message": "Diese Datei konnte nicht gelesen werden. Wähle sie erneut aus."
+  },
+  "problemTooLarge": {
+    "message": "Diese Datei ist größer als 16 MB. Das ist zu groß zum Senden."
+  },
+  "errorAddress": {
+    "message": "Gib die Adresse ein, die auf dem Handy steht, zum Beispiel 192.168.1.20."
   },
   "errorCode": {
     "message": "Der Code hat 16 Buchstaben und Ziffern. Prüfe ihn auf deinem Handy."
   },
-  "errorName": {
-    "message": "Gib einen Namen für diesen Browser ein."
+  "errorUnrecognized": {
+    "message": "Dein Handy kennt diesen Browser nicht mehr. Verbinde es neu."
+  },
+  "errorProtocol": {
+    "message": "Unerwartete Antwort. Prüfe die Adresse und aktualisiere App und Erweiterung."
+  },
+  "errorUnsupported": {
+    "message": "Dein Handy kann diesen Pass nicht öffnen."
+  },
+  "errorStorage": {
+    "message": "Die Liste der Handys ist nicht verfügbar. Private Fenster können sie blockieren."
   },
   "pairUnreachable": {
-    "message": "Keine Antwort. Sind Handy und Computer im selben WLAN und ist der Kopplungsbildschirm geöffnet? Gastnetzwerke und VPNs können die Verbindung blockieren."
+    "message": "Keine Antwort. Sind Handy und Computer im selben WLAN und zeigt das Handy den Code noch an? Gastnetzwerke und VPNs können die Verbindung blockieren."
   },
   "pairUnrecognized": {
     "message": "Das Handy hat den Code nicht angenommen. Er ist falsch, schon benutzt oder abgelaufen."
@@ -190,87 +239,27 @@
     "message": "Das Handy ist beschäftigt. Versuche es gleich noch einmal."
   },
   "pairFull": {
-    "message": "Auf dem Handy sind schon 8 Browser gekoppelt. Entferne einen in PassCatcher und versuche es erneut."
+    "message": "Das Handy kennt schon 8 Browser. Entferne einen in PassCatcher und versuche es erneut."
   },
   "pairProtocol": {
     "message": "Unerwartete Antwort. Prüfe die Adresse, hole einen neuen Code und aktualisiere App und Erweiterung."
   },
-  "phoneNameLabel": {
-    "message": "Name"
+  "accessHeading": {
+    "message": "Pässe ohne Nachfrage öffnen"
   },
-  "remove": {
-    "message": "Entfernen"
+  "accessSitesOff": {
+    "message": "Bisher wirst du für jede Website einmal gefragt. Erlaubst du alle Websites, öffnet sich jeder angeklickte Pass direkt hier. PassCatcher reagiert nur auf Pass-Dateien."
   },
-  "removeConfirm": {
-    "message": "Zum Entfernen erneut klicken"
+  "accessSitesOn": {
+    "message": "Alle Websites sind erlaubt. Ändern kannst du das in den Einstellungen deines Browsers bei den Berechtigungen dieser Erweiterung."
   },
-  "heading": {
-    "message": "An PassCatcher senden"
+  "accessFilesOff": {
+    "message": "Schalte für diese Erweiterung einmal „Zugriff auf Datei-URLs zulassen“ ein. Dann öffnet sich jeder heruntergeladene Pass direkt hier. PassCatcher liest nur heruntergeladene Pass-Dateien."
   },
-  "back": {
-    "message": "Zurück"
-  },
-  "itemsLegend": {
-    "message": "Pässe"
-  },
-  "discard": {
-    "message": "Verwerfen"
-  },
-  "chooseFile": {
-    "message": "Datei auswählen …"
-  },
-  "sendOther": {
-    "message": "Etwas anderes senden"
-  },
-  "sendsTo": {
-    "message": "Geht an $phone$.",
-    "placeholders": {
-      "phone": {
-        "content": "$1"
-      }
-    }
-  },
-  "shortSent": {
-    "message": "Gesendet"
-  },
-  "shortWaiting": {
-    "message": "Wartet auf das Handy"
-  },
-  "shortProblem": {
-    "message": "Braucht deine Hilfe"
-  },
-  "statusAsking": {
-    "message": "Der Pass liegt auf $site$. Erlaube den Zugriff, wenn dein Browser fragt, oder wähle die heruntergeladene Datei aus.",
-    "placeholders": {
-      "site": {
-        "content": "$1"
-      }
-    }
-  },
-  "statusLost": {
-    "message": "Der Browser hat den Pass gelöscht. Sende ihn erneut."
-  },
-  "phoneSince": {
-    "message": "Gekoppelt am $date$",
-    "placeholders": {
-      "date": {
-        "content": "$1"
-      }
-    }
-  },
-  "pairHeading": {
-    "message": "Handy koppeln"
-  },
-  "pairAnother": {
-    "message": "Weiteres Handy koppeln"
-  },
-  "fileAccessHint": {
-    "message": "Das lässt sich vermeiden. Schalte für diese Erweiterung einmal „Zugriff auf Datei-URLs zulassen“ ein. Dann liest sie heruntergeladene Pässe selbst. Lade diesen Pass danach erneut herunter."
+  "accessFilesOn": {
+    "message": "„Zugriff auf Datei-URLs zulassen“ ist an. Darum öffnet sich jeder heruntergeladene Pass direkt hier."
   },
   "fileAccessOpen": {
-    "message": "Einstellung öffnen"
-  },
-  "fileAccessSettings": {
-    "message": "Heruntergeladene Pässe lesen, ohne nach der Datei zu fragen …"
+    "message": "Browser-Einstellung öffnen"
   }
 }

@@ -1,167 +1,140 @@
 import assert from 'node:assert/strict';
-import { afterEach, beforeEach, test } from 'node:test';
+import { beforeEach, test } from 'node:test';
 
-const stored = {};
+const session = {};
+const local = {};
 const menus = [];
 const downloads = new Map();
 const events = {};
 const event = (name) => ({ addListener: (listener) => { events[name] = listener; } });
-const badge = { text: '' };
-let popups = 0;
-let popupBroken = false;
+/** The viewer: null, or what it has been told. */
+let viewer = null;
+let calls = [];
+let loadable = true;
+const area = (data) => ({
+  get: async (key) => (key in data ? { [key]: structuredClone(data[key]) } : {}),
+  set: async (values) => { Object.assign(data, structuredClone(values)); },
+  remove: async (key) => { delete data[key]; },
+});
 
 globalThis.chrome = {
   runtime: {
     id: 'self',
-    onConnect: event('connect'),
-    getPlatformInfo: async () => ({}),
-    getManifest: () => ({ host_permissions: ['file:///*'] }),
-  },
-  storage: {
-    session: {
-      get: async (key) => (key in stored ? { [key]: structuredClone(stored[key]) } : {}),
-      remove: async (key) => { delete stored[key]; },
-      set: async (values) => { Object.assign(stored, structuredClone(values)); },
+    getURL: (path) => `ext/${path}`,
+    onMessage: event('message'),
+    onInstalled: event('installed'),
+    sendMessage: async (message) => {
+      if (!viewer) throw new Error('Receiving end does not exist.');
+      viewer.push(message);
+      return { tabId: 5 };
     },
   },
-  extension: { isAllowedFileSchemeAccess: async () => false },
-  permissions: { contains: async () => false, onAdded: event('granted') },
+  storage: { session: area(session), local: area(local) },
+  extension: { isAllowedFileSchemeAccess: async () => true },
   contextMenus: {
     update: async () => { throw new Error('no such entry'); },
     create: (menu) => menus.push(menu),
     onClicked: event('menu'),
   },
-  action: {
-    openPopup: () => {
-      popups += 1;
-      if (popupBroken) throw new Error('not allowed');
-      return Promise.reject(new Error('no window'));
+  action: { onClicked: event('action') },
+  tabs: {
+    onRemoved: event('removed'),
+    create: async ({ url }) => { calls.push(`create ${url}`); },
+    update: async (id, change) => {
+      if (change.url && !loadable) throw new Error('no such tab');
+      calls.push(`update ${id} ${change.url ?? 'active'}`);
+      return { windowId: 1 };
     },
-    setBadgeText: ({ text }) => { badge.text = text; },
-    setBadgeTextColor() {},
-    setBadgeBackgroundColor() {},
   },
+  windows: { update: async (id) => { calls.push(`focus ${id}`); } },
   downloads: {
     onCreated: event('created'),
     onChanged: event('changed'),
     search: async ({ id }) => (downloads.has(id) ? [downloads.get(id)] : []),
+    download: async ({ filename }) => { calls.push(`save ${filename}`); },
+  },
+  webRequest: {
+    onHeadersReceived: { addListener: (listener, filter, extra) => { events.headers = listener; events.filter = [filter, extra]; } },
+    filterResponseData: () => (globalThis.filter = { close() {} }),
   },
   i18n: { getMessage: (key) => key },
 };
-// Just enough of a database to list the phones, of which there are none at first.
-const phones = [];
-const later = (request, name) => queueMicrotask(() => request[name]());
-globalThis.indexedDB = {
-  open: () => {
-    const request = {
-      result: {
-        close() {},
-        transaction: () => {
-          const transaction = { objectStore: () => ({ get: () => ({}), getAll: () => ({ result: structuredClone(phones) }) }) };
-          setTimeout(() => transaction.oncomplete());
-          return transaction;
-        },
-      },
-    };
-    later(request, 'onsuccess');
-    return request;
-  },
-};
-stored.keeping = true; // As if the browser had stopped the script while it kept a pass.
-
+local.switching = true; // As if Chromium had restarted the extension because the user allowed access to files.
 await import('../background.js');
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+const PASS = 'application/vnd.apple.pkpass';
 const item = (id, more = {}) => ({
   id, url: 'https://example.com/get', filename: '', mime: '', state: 'in_progress', startTime: new Date().toISOString(), ...more,
 });
-
-/** A window that is connected to the background. */
-function connect(name = 'popup') {
-  const port = {
-    name,
-    postMessage: (state) => { port.state = structuredClone(state); },
-    onMessage: { addListener: (listener) => { port.tell = listener; } },
-    onDisconnect: { addListener: (listener) => { port.close = listener; } },
-  };
-  events.connect(port);
-  return port;
+/** What a viewer gets when it has loaded. */
+function ready() {
+  let reply;
+  events.message({ do: 'ready', since: 1 }, { tab: { id: 5 } }, (value) => { reply = value; });
+  return reply.pass;
 }
-
-/** What is waiting to be sent. Afterwards there is nothing. */
-async function received() {
-  const port = connect();
-  const { items } = port.state;
-  for (const { id } of items) port.tell({ do: 'remove', id });
-  await settle();
-  port.close();
-  return items.map(({ kind, host, filename, downloaded, state }) => ({ kind, host, filename, downloaded, state }));
-}
-
 await settle();
-const unseen = { badge: badge.text, keeping: stored.keeping };
-const firstPort = connect();
-firstPort.close();
-const keptMarker = 'keeping' in stored;
+const afterSwitch = { calls, local: { ...local } };
 
-test('says so once if the browser has stopped the script while a pass was waiting', () => {
-  assert.deepEqual(unseen, { badge: '!', keeping: true }, 'until the user has seen it, even if the script stops again');
-  assert.equal(firstPort.state.notice, 'lost');
-  assert.equal(keptMarker, false);
-  const port = connect();
-  assert.equal(port.state.notice, null);
-  port.close();
-});
-
-afterEach(received); // Also stops the timers.
-
-beforeEach(async () => {
-  await settle();
-  for (const key of Object.keys(stored)) delete stored[key];
-  await received();
-  phones.length = 0;
-  const port = connect();
-  port.tell({ do: 'rename', phoneId: 'none', name: 'x' }); // Reads the phones again.
-  await settle();
-  assert.deepEqual([port.state.phones, port.state.storageFailed], [[], false]);
-  port.close();
-  popups = 0;
+beforeEach(() => {
+  ready(); // No viewer is loading.
+  viewer = null;
+  loadable = true;
+  calls = [];
   downloads.clear();
+  for (const key of Object.keys(session)) delete session[key];
 });
 
-test('a pass download opens the popup once, however often it is reported', async () => {
-  const download = item(1, { mime: 'application/vnd.apple.pkpass', filename: '/home/u/Downloads/a.pkpass' });
+test('comes back after the user has allowed access to files', () => {
+  assert.deepEqual(afterSwitch, { calls: ['create ext/viewer.html'], local: {} });
+});
+
+test('a pass download opens the viewer once, however often it is reported', async () => {
+  const download = item(1, { mime: PASS, filename: '/home/u/Downloads/a.pkpass' });
   downloads.set(1, download);
   await events.created(download);
   await events.created(download);
   await events.changed({ id: 1, filename: { current: download.filename } });
   await events.changed({ id: 1, state: { current: 'complete' } });
-  assert.equal(popups, 1);
-  assert.equal(badge.text, '1');
-  // Nothing about the pass is stored.
-  assert.deepEqual(stored, { downloads: [[1, 'done']], keeping: true });
-  assert.deepEqual(await received(), [{ kind: 'file', host: 'example.com', filename: 'a.pkpass', downloaded: true, state: 'idle' }]);
-  assert.equal(badge.text, '');
-  await settle();
-  assert.deepEqual(stored, { downloads: [[1, 'done']] });
+  assert.deepEqual(calls, ['create ext/viewer.html']);
+  const { id, ...pass } = ready();
+  assert.deepEqual(pass, { kind: 'file', url: 'https://example.com/get', filename: 'a.pkpass', download: 1 });
+  assert.deepEqual(session, { downloads: [[1, 'done']] }, 'nothing about the pass is stored');
 });
 
-test('a recognised type waits for the filename, so the popup can show it', async () => {
-  const download = item(9, { mime: 'application/vnd.apple.pkpass' });
-  await events.created(download);
-  assert.equal(popups, 0);
-  downloads.set(9, { ...download, filename: '/tmp/d.pkpass' });
-  await events.changed({ id: 9, filename: { current: '/tmp/d.pkpass' } });
-  assert.deepEqual((await received()).map((pass) => pass.filename), ['d.pkpass']);
+test('there is one viewer, and it shows the newest pass', async () => {
+  await events.created(item(11, { filename: '/tmp/a.pkpass' }));
+  await events.created(item(12, { filename: '/tmp/b.pkpass' })); // The viewer is still loading.
+  assert.deepEqual(calls, ['create ext/viewer.html']);
+  assert.equal(ready().filename, 'b.pkpass');
+  viewer = [];
+  calls = [];
+  await events.created(item(13, { filename: '/tmp/c.pkpass' }));
+  assert.deepEqual(viewer.map((message) => [message.do, message.pass.filename]), [['show', 'c.pkpass']]);
+  assert.deepEqual(calls, ['update 5 active', 'focus 1']);
+  await events.action();
+  assert.equal(viewer[1].do, 'focus');
+});
+
+test('a pass is forgotten when its tab is closed, and kept when the page reloads', async () => {
+  await events.created(item(21, { filename: '/tmp/a.pkpass' }));
+  assert.equal(ready().filename, 'a.pkpass');
+  events.removed(4);
+  assert.equal(ready().filename, 'a.pkpass');
+  events.removed(5);
+  assert.equal(ready(), null);
 });
 
 test('a filename that arrives later still counts', async () => {
   await events.created(item(2));
-  assert.equal(popups, 0);
+  await events.created(item(9, { mime: PASS })); // The type alone waits for the name, to show it.
+  assert.deepEqual(calls, []);
+  downloads.set(9, item(9, { mime: PASS, filename: '/tmp/d.pkpass' }));
+  await events.changed({ id: 9, filename: { current: '/tmp/d.pkpass' } });
+  assert.equal(ready().filename, 'd.pkpass');
   downloads.set(2, item(2, { filename: '/tmp/b.pkpass' }));
   await events.changed({ id: 2, filename: { current: '/tmp/b.pkpass' } });
-  await events.changed({ id: 2, state: { current: 'complete' } });
-  assert.equal((await received()).length, 1);
+  assert.equal(ready().filename, 'b.pkpass');
 });
 
 test('old, interrupted, own, unrelated and unseen downloads are ignored', async () => {
@@ -175,107 +148,59 @@ test('old, interrupted, own, unrelated and unseen downloads are ignored', async 
   await events.created(item(8));
   downloads.set(8, item(8, { ...pass, state: 'interrupted' }));
   await events.changed({ id: 8, state: { current: 'interrupted' } });
-  assert.equal(popups, 0);
+  assert.deepEqual(calls, []);
 });
 
 test('remembered downloads are limited', async () => {
   for (let id = 1000; id < 1150; id += 1) await events.created(item(id));
-  assert.equal(stored.downloads.length, 100);
+  assert.equal(session.downloads.length, 100);
 });
 
 test('context menu', async () => {
   assert.deepEqual(menus.map((menu) => [menu.title, menu.contexts]), [['menuSendLink', ['link']]]);
-  popupBroken = true;
-  events.menu({ menuItemId: 'send-link', linkUrl: 'https://example.com/offer' });
-  popupBroken = false;
-  assert.equal(popups, 1, 'at once, while the click is still being handled');
   events.menu({ menuItemId: 'send-link', linkUrl: 'javascript:void 0' });
-  assert.deepEqual(await received(), [{ kind: 'text', host: 'example.com', filename: null, downloaded: false, state: 'idle' }]);
+  await settle();
+  assert.deepEqual(calls, []);
+  events.menu({ menuItemId: 'send-link', linkUrl: 'https://example.com/offer' });
+  await settle();
+  assert.deepEqual(calls, ['create ext/viewer.html']);
+  assert.equal(ready().text, 'https://example.com/offer');
 });
 
-test('an open popup shows new passes itself, a tab for choosing files does not count', async () => {
-  const tab = connect('tab');
-  events.menu({ menuItemId: 'send-link', linkUrl: 'https://example.com/1' });
-  assert.equal(popups, 1);
-  const popup = connect();
-  events.menu({ menuItemId: 'send-link', linkUrl: 'https://example.com/2' });
-  assert.equal(popups, 1);
-  assert.equal(popup.state.items.length, 2);
-  tab.close();
-  popup.close();
-  assert.equal(badge.text, '2');
+const answer = (more = {}, headers = { 'Content-Type': PASS, 'Content-Disposition': 'attachment; filename="x.pkpass"' }) => ({
+  requestId: '1', statusCode: 200, tabId: 3, type: 'main_frame', url: 'https://example.com/get',
+  responseHeaders: Object.entries({ Server: 'x', ...headers }).map(([name, value]) => ({ name, value })), ...more,
+});
+async function deliver(...chunks) {
+  for (const chunk of chunks) globalThis.filter.ondata({ data: new Uint8Array(chunk).buffer });
+  globalThis.filter.onstop();
+  await settle();
+}
+
+test('Firefox: a pass opens in its own tab and is saved as well', async () => {
+  const { responseHeaders } = events.headers(answer());
+  assert.deepEqual(responseHeaders, [{ name: 'Server', value: 'x' }, { name: 'Content-Type', value: 'text/html' }]);
+  await deliver([0x50, 0x4b], [3, 4]);
+  assert.deepEqual(calls.sort(), ['save x.pkpass', 'update 3 ext/viewer.html']);
+  const pass = ready();
+  assert.deepEqual([pass.filename, [...pass.bytes], pass.download], ['x.pkpass', [0x50, 0x4b, 3, 4], undefined]);
 });
 
-test('the popup comes back once access is allowed, if the question had closed it', async () => {
-  await events.granted(); // From the settings, with nothing to send.
-  assert.equal(popups, 0);
-  const popup = connect();
-  phones.push({ id: 'p', name: 'Phone', address: '192.168.1.2:47837', createdAt: 0 });
-  await popup.tell({ do: 'rename', phoneId: 'p', name: 'Phone' });
-  await settle();
-  popup.tell({ do: 'link', text: 'https://example.com/a.pkpass' });
-  await settle();
-  assert.equal(popup.state.items[0].state, 'asking');
-  await events.granted();
-  assert.equal(popups, 0, 'still open');
-  popup.close();
-  await events.granted();
-  assert.equal(popups, 1);
+test('Firefox: a page with a frame stays, and so does the pass if its tab is gone', async () => {
+  events.headers(answer({ type: 'sub_frame' }));
+  await deliver([1]);
+  assert.ok(calls.includes('create ext/viewer.html') && !calls.some((call) => call.startsWith('update')), String(calls));
+  ready();
+  calls = [];
+  loadable = false;
+  events.headers(answer());
+  await deliver([1]);
+  assert.ok(calls.includes('create ext/viewer.html'));
 });
 
-test('a window that is closing does not stop anything', async () => {
-  const closing = connect();
-  closing.postMessage = () => { throw new Error('disconnected'); };
-  const other = connect('tab');
-  events.menu({ menuItemId: 'send-link', linkUrl: 'https://example.com/1' });
-  assert.equal(other.state.items.length, 1);
-  assert.equal(badge.text, '1');
-  assert.equal(popups, 1);
-  other.close();
-  closing.close();
-});
-
-test('commands wait for a change of the phones, and links only go to the phone on screen', async () => {
-  phones.push({ id: 'p', name: 'Phone', address: '192.168.1.2:47837', createdAt: 0 });
-  const popup = connect();
-  popup.tell({ do: 'rename', phoneId: 'p', name: 'Phone' }); // Reads the phones, which takes a moment.
-  popup.tell({ do: 'link', text: 'https://example.com/a.pkpass', phoneId: 'p' });
-  popup.tell({ do: 'link', text: 'https://example.com/b.pkpass', phoneId: 'removed meanwhile' });
-  const seen = [];
-  const { postMessage } = popup;
-  popup.postMessage = (state) => { postMessage(state); if (state.select) seen.push(state.select); };
-  await settle();
-  assert.deepEqual(popup.state.items.map((entry) => entry.state), ['asking', 'idle']);
-  assert.deepEqual(seen, popup.state.items.map((entry) => entry.id), 'the window learns what it has added');
-  popup.tell({ do: 'denied', origin: 'https://example.com/*' });
-  await settle();
-  assert.deepEqual(popup.state.items.map((entry) => entry.reason), ['denied', '']);
-  popup.close();
-});
-
-test('a database that fails is tried again with the next window', async () => {
-  const { open } = indexedDB;
-  indexedDB.open = () => { throw new Error('broken'); };
-  const popup = connect();
-  popup.tell({ do: 'rename', phoneId: 'p', name: 'x' });
-  await settle();
-  assert.equal(popup.state.storageFailed, true);
-  popup.close(); // The phones are still known, so sending works.
-  const next = connect();
-  assert.equal(next.state.storageFailed, false);
-  indexedDB.open = open;
-  next.close();
-});
-
-test('unknown commands and files that are no pass are ignored', async () => {
-  const port = connect('tab');
-  port.tell({ do: 'constructor' });
-  port.tell({ do: 'nonsense' });
-  port.tell({ do: 'file', id: null, filename: 'a.pkpass', data: btoa('hello') });
-  await settle();
-  assert.equal(port.state.items.length, 0);
-  port.tell({ do: 'file', id: null, filename: 'a.pkpass', data: btoa('PK\x03\x04') });
-  await settle();
-  assert.deepEqual(port.state.items.map((entry) => [entry.filename, entry.ready]), [['a.pkpass', true]]);
-  port.close();
+test('Firefox: pages, large files and requests without a tab are left alone', () => {
+  assert.deepEqual(events.filter, [{ urls: ['http://*/*', 'https://*/*'], types: ['main_frame', 'sub_frame'] }, ['blocking', 'responseHeaders']]);
+  assert.equal(events.headers(answer({ url: 'https://example.com/a.pkpass' }, { 'Content-Type': 'text/html' })), undefined);
+  assert.equal(events.headers(answer({}, { 'Content-Type': PASS, 'Content-Length': String(16 * 1024 * 1024 + 1) })), undefined);
+  assert.equal(events.headers(answer({ tabId: -1 })), undefined);
 });
