@@ -223,7 +223,8 @@ final class UiKit {
 
     static void animateHeight(View view, int from, int to, Runnable done) {
         ViewGroup.LayoutParams lp = view.getLayoutParams();
-        ValueAnimator animator = ValueAnimator.ofInt(from, to);
+        // Never 0: LinearLayout measures a child with a weight and no height at its full height.
+        ValueAnimator animator = ValueAnimator.ofInt(Math.max(1, from), Math.max(1, to));
         animator.setDuration(280);
         animator.setInterpolator(EASE);
         animator.addUpdateListener(a -> {
@@ -240,7 +241,7 @@ final class UiKit {
                 view.requestLayout();
             }
         });
-        lp.height = from;
+        lp.height = Math.max(1, from);
         view.requestLayout();
         view.setTag(animator);
         animator.start();

@@ -7,6 +7,7 @@ import android.graphics.DashPathEffect;
 import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.Rect;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -31,6 +32,9 @@ final class TicketView extends LinearLayout {
     private final int radius;
     private final int notch;
     private View perforation;
+    private View logo;
+    private View banner;
+    private View thumbnail;
     private int foreground;
     private int label;
 
@@ -123,6 +127,29 @@ final class TicketView extends LinearLayout {
         addView(row, lp);
     }
 
+    /** Banner and thumbnail are direct children without margins. Any of them may be gone. */
+    void setImages(View logo, View banner, View thumbnail) {
+        this.logo = logo;
+        this.banner = banner;
+        this.thumbnail = thumbnail;
+    }
+
+    /**
+     * 0 looks as if there were no images, 1 shows them. The banner unfolds and pushes down what is
+     * below it. Needs no layout pass, because a transition holds those back.
+     */
+    void showImages(float shown) {
+        if (logo == null) return;
+        logo.setAlpha(shown);
+        thumbnail.setAlpha(shown);
+        if (banner.getVisibility() == GONE) return;
+        int folded = Math.round(banner.getHeight() * (1f - shown));
+        banner.setClipBounds(folded == 0 ? null
+                : new Rect(0, 0, banner.getWidth(), banner.getHeight() - folded));
+        for (int i = indexOfChild(banner) + 1; i < getChildCount(); i++) getChildAt(i).setTranslationY(-folded);
+        invalidate(); // The perforation is drawn here.
+    }
+
     void addPerforation() {
         perforation = new View(getContext());
         LayoutParams lp = new LayoutParams(LayoutParams.MATCH_PARENT, notch * 2);
@@ -135,11 +162,19 @@ final class TicketView extends LinearLayout {
         view.setEllipsize(TextUtils.TruncateAt.END);
     }
 
+    /** While the card grows it is lower than its content, which must be cut off then, not squeezed. */
+    @Override protected void onMeasure(int widthSpec, int heightSpec) {
+        super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+        if (MeasureSpec.getMode(heightSpec) == MeasureSpec.EXACTLY) {
+            setMeasuredDimension(getMeasuredWidth(), MeasureSpec.getSize(heightSpec));
+        }
+    }
+
     @Override protected void onDraw(Canvas canvas) {
         float inset = edge.getStrokeWidth() / 2;
         shape.rewind();
         shape.addRoundRect(inset, inset, getWidth() - inset, getHeight() - inset, radius, radius, Path.Direction.CW);
-        float y = perforation == null ? -1 : (perforation.getTop() + perforation.getBottom()) / 2f;
+        float y = perforation == null ? -1 : (perforation.getTop() + perforation.getBottom()) / 2f + perforation.getTranslationY();
         // The card also has this size while it is still growing.
         if (y > 0 && y + notch < getHeight() - radius) {
             notches.rewind();

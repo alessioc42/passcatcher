@@ -1,6 +1,8 @@
 package dev.alessioc42.passcatcher;
 
 import java.util.List;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 /**
  * Coordinates asynchronous persistence and network operations for PassDetailActivity
@@ -52,6 +54,17 @@ final class PassDetailCoordinator {
             final List<PassModel.Summary> finalMembers = members;
             app.getMainHandler().post(() -> {
                 if (!destroyed) callback.onLoaded(res, finalMembers, hasHero, sourceKind);
+            });
+        });
+    }
+
+    /** @param wanted is asked on a background thread */
+    void loadImages(String passId, BooleanSupplier wanted, Consumer<PassImageLoader.Images> callback) {
+        app.getIoExecutor().execute(() -> {
+            PassImageLoader.Images images =
+                    PassImageLoader.load(app.getStore(), passId, () -> !destroyed && wanted.getAsBoolean());
+            app.getMainHandler().post(() -> {
+                if (!destroyed && wanted.getAsBoolean()) callback.accept(images);
             });
         });
     }

@@ -80,7 +80,7 @@ All app code lives in `src/main/java/dev/alessioc42/passcatcher/`:
   - `TicketView.java`: the ticket card of the list and the pass page. Both share a transition name, so the card grows into the page.
   - `PassDetailActivity.java`: ticket card, bundle Prev/Next nav, fold-out sections (fields, redacted source, archive, lazy JSON, JWT header), SAF JSON export, Apple/refetch update triggers, **Open in Tutu** / share `.pkpass` bar.
   - `PassDetailCoordinator.java`: async store/network operations for detail screen.
-  - `PassImageLoader.java`: bounded async encrypted image decoder.
+  - `PassImageLoader.java`: bounded decoder of the encrypted images. The pass page waits 150 ms for them so the card animation includes them, later ones unfold afterwards.
   - `BarcodePresentationController.java`: dedicated-executor barcode encoding, fullscreen brightness dialog, rotating TOTP refresh scheduling.
   - `UiKit.java`: theme colors, buttons, motion (`EASE`, `SPRING`, `expand`), window insets, `FLAG_SECURE` helpers, contrast helpers.
   - `LocalizedStrings.java`: maps typed enums/errors/sections to `strings.xml` resources.

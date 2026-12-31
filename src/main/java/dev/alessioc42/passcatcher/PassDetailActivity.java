@@ -1,5 +1,6 @@
 package dev.alessioc42.passcatcher;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
@@ -7,14 +8,18 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Typeface;
+import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PersistableBundle;
+import android.os.SystemClock;
 import android.transition.ChangeBounds;
 import android.transition.ChangeClipBounds;
 import android.transition.ChangeTransform;
 import android.transition.Fade;
+import android.transition.Transition;
+import android.transition.TransitionListenerAdapter;
 import android.transition.TransitionSet;
 import android.view.Gravity;
 import android.view.View;
@@ -42,7 +47,7 @@ import java.util.Map;
 /**
  * Ticket visualizer & redacted interception inspector.
  * Delegates barcode rendering/TOTP scheduling to BarcodePresentationController,
- * encrypted image decoding to PassImageLoader, and async store/network ops to PassDetailCoordinator.
+ * image decoding to PassImageLoader, and async store/network ops to PassDetailCoordinator.
  */
 public final class PassDetailActivity extends Activity {
     static final String EXTRA_PASS_ID = "pass_id";
@@ -61,7 +66,15 @@ public final class PassDetailActivity extends Activity {
 
     private PassCatcherApp app;
     private PassDetailCoordinator coordinator;
-    private PassImageLoader imageLoader;
+    /** How long the page waits for its images, so that they are part of the opening motion. */
+    private static final int IMAGE_WAIT_MS = 150;
+
+    private volatile int imageLoad;
+    private PassImageLoader.Images images = new PassImageLoader.Images();
+    private PassImageLoader.Images lateImages;
+    private Runnable waitingPage;
+    private boolean ticketMoving;
+    private long lateImagesFrom;
     private BarcodePresentationController barcodeController;
 
     private String passId;
@@ -121,7 +134,6 @@ public final class PassDetailActivity extends Activity {
         }
 
         coordinator = new PassDetailCoordinator(app);
-        imageLoader = new PassImageLoader(app);
         barcodeController = new BarcodePresentationController(this, app);
 
         rootHost = new FrameLayout(this);
@@ -140,8 +152,11 @@ public final class PassDetailActivity extends Activity {
         TransitionSet grow = new TransitionSet().addTransition(new ChangeBounds())
                 .addTransition(new ChangeTransform()).addTransition(new ChangeClipBounds());
         grow.setDuration(420).setInterpolator(UiKit.EASE);
+        Transition shrink = grow.clone().setDuration(320);
+        grow.addListener(new ImageMotion(true));
+        shrink.addListener(new ImageMotion(false));
         getWindow().setSharedElementEnterTransition(grow);
-        getWindow().setSharedElementReturnTransition(grow.clone().setDuration(320));
+        getWindow().setSharedElementReturnTransition(shrink);
         Fade fade = new Fade();
         fade.excludeTarget(android.R.id.statusBarBackground, true);
         fade.excludeTarget(android.R.id.navigationBarBackground, true);
@@ -154,9 +169,35 @@ public final class PassDetailActivity extends Activity {
         app.getMainHandler().postDelayed(this::startTransition, 500);
     }
 
+    /** The card in the list has no images. They unfold and fold together with the card's own motion. */
+    private final class ImageMotion extends TransitionListenerAdapter {
+        private final boolean opening;
+
+        ImageMotion(boolean opening) { this.opening = opening; }
+
+        @Override public void onTransitionEnd(Transition transition) {
+            ticketMoving = false;
+            // The card returns to its place in the page only after this call.
+            app.getMainHandler().postDelayed(PassDetailActivity.this::showLateImages, 50);
+        }
+
+        @Override public void onTransitionStart(Transition transition) {
+            ticketMoving = true;
+            TicketView card = ticketView;
+            if (card == null) return;
+            card.showImages(opening ? 0f : 1f);
+            ValueAnimator motion = ValueAnimator.ofFloat(opening ? 0f : 1f, opening ? 1f : 0f);
+            motion.setDuration(transition.getDuration());
+            motion.setInterpolator(UiKit.EASE);
+            motion.addUpdateListener(a -> card.showImages((float) a.getAnimatedValue()));
+            motion.start();
+        }
+    }
+
     private void startTransition() {
         if (!awaitingTransition) return;
         awaitingTransition = false;
+        lateImagesFrom = SystemClock.uptimeMillis() + 700; // Until then the motion has started, if there is one.
         if (!isDestroyed()) startPostponedEnterTransition();
     }
 
@@ -187,7 +228,6 @@ public final class PassDetailActivity extends Activity {
     protected void onDestroy() {
         if (activeDialog != null) activeDialog.dismiss();
         if (barcodeController != null) barcodeController.onDestroy();
-        if (imageLoader != null) imageLoader.destroy();
         if (coordinator != null) coordinator.destroy();
         super.onDestroy();
     }
@@ -278,7 +318,6 @@ public final class PassDetailActivity extends Activity {
         final String requested = passId;
         coordinator.loadPass(requested, (result, members, hero, kind) -> {
             if (!requested.equals(passId)) return;
-            hasHero = hero;
             if (isFinishing() || isDestroyed()) return;
             if (result.status == PassStore.LoadResult.Status.MISSING) {
                 Toast.makeText(this, R.string.toast_pass_not_found, Toast.LENGTH_SHORT).show();
@@ -291,31 +330,77 @@ public final class PassDetailActivity extends Activity {
                 startTransition();
                 return;
             }
-            if (activeDialog != null) activeDialog.dismiss();
-            pass = result.pass;
-            bundleMembers = members;
-            sourceKind = kind;
-            imageLoader.resetBudget();
-            rawJsonLoaded = false;
-            urlsRevealed = false;
-            revealGen++;
-            // Scope FLAG_KEEP_SCREEN_ON strictly to passes that actually present a barcode
-            boolean hasBarcode = pass.rotatingSpec != null || !pass.getEffectiveBarcodeCandidates().isEmpty();
-            if (hasBarcode) {
-                getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            } else {
-                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            }
-            rootHost.removeAllViews();
-            redactVisibleUrls = null;
-            collapseJson.clear();
-            View page = buildUi();
-            rootHost.addView(page);
-            slideIn(page);
-            afterLayout(page, this::startTransition);
-            if (restoreFullscreen && hasBarcode) barcodeController.openFullscreenBarcode();
-            restoreFullscreen = false;
+            if (waitingPage != null) app.getMainHandler().removeCallbacks(waitingPage);
+            images = new PassImageLoader.Images();
+            lateImages = null;
+            waitingPage = () -> {
+                waitingPage = null;
+                if (requested.equals(passId) && !isFinishing() && !isDestroyed()) showPass(result.pass, members, hero, kind);
+            };
+            app.getMainHandler().postDelayed(waitingPage, IMAGE_WAIT_MS);
+            final int load = ++imageLoad;
+            coordinator.loadImages(requested, () -> load == imageLoad, this::onImagesLoaded);
         });
+    }
+
+    private void onImagesLoaded(PassImageLoader.Images loaded) {
+        if (waitingPage != null) {
+            images = loaded;
+            app.getMainHandler().removeCallbacks(waitingPage);
+            waitingPage.run();
+        } else {
+            lateImages = loaded;
+            app.getMainHandler().postDelayed(this::showLateImages,
+                    Math.max(0, lateImagesFrom - SystemClock.uptimeMillis()));
+        }
+    }
+
+    /** Unfolds images that came after the page. Not while the card moves, that holds back its layout. */
+    private void showLateImages() {
+        PassImageLoader.Images late = lateImages;
+        if (late == null || ticketMoving || isFinishing() || isDestroyed()) return;
+        lateImages = null;
+        if (late.logo != null) {
+            logoView.setImageBitmap(late.logo);
+            logoView.setVisibility(View.VISIBLE);
+            logoView.setAlpha(0f);
+            logoView.animate().alpha(1f).setDuration(280);
+        }
+        unfold(bannerBox, late.banner);
+        unfold(thumbnailBox, late.thumbnail);
+    }
+
+    private static void unfold(FrameLayout box, Bitmap image) {
+        if (image == null) return;
+        ((ImageView) box.getChildAt(0)).setImageBitmap(image);
+        UiKit.expand(box, true);
+    }
+
+    private void showPass(PassModel loaded, List<PassModel.Summary> members, boolean hero, WalletUrlParser.UrlKind kind) {
+        if (activeDialog != null) activeDialog.dismiss();
+        pass = loaded;
+        hasHero = hero;
+        bundleMembers = members;
+        sourceKind = kind;
+        rawJsonLoaded = false;
+        urlsRevealed = false;
+        revealGen++;
+        // Scope FLAG_KEEP_SCREEN_ON strictly to passes that actually present a barcode
+        boolean hasBarcode = pass.rotatingSpec != null || !pass.getEffectiveBarcodeCandidates().isEmpty();
+        if (hasBarcode) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+        rootHost.removeAllViews();
+        redactVisibleUrls = null;
+        collapseJson.clear();
+        View page = buildUi();
+        rootHost.addView(page);
+        slideIn(page);
+        afterLayout(page, this::startTransition);
+        if (restoreFullscreen && hasBarcode) barcodeController.openFullscreenBarcode();
+        restoreFullscreen = false;
     }
 
     private static void afterLayout(View view, Runnable action) {
@@ -677,6 +762,9 @@ public final class PassDetailActivity extends Activity {
     }
 
     private TicketView ticketView;
+    private ImageView logoView;
+    private FrameLayout bannerBox;
+    private FrameLayout thumbnailBox;
 
     private View buildTicketCard() {
         TicketView card = new TicketView(this);
@@ -689,33 +777,26 @@ public final class PassDetailActivity extends Activity {
         LinearLayout head = card.addHead(
                 LocalizedStrings.issuer(this, pass.organization, pass.subtitle, pass.sourceType), null, title, 4);
 
-        ImageView logoView = ticketImage(ImageView.ScaleType.FIT_END);
+        logoView = ticketImage(images.logo, ImageView.ScaleType.FIT_END);
         logoView.setMaxWidth(UiKit.dp(this, 110));
         LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, UiKit.dp(this, 36));
         logoLp.setMarginStart(UiKit.dp(this, 12));
         logoLp.topMargin = UiKit.dp(this, 2);
         head.addView(logoView, logoLp);
-        imageLoader.loadAsync(pass.id, logoView, "logo.png", "icon.png", 256);
 
         addTicketLine(card, pass.subtitle);
         addTicketLine(card, pass.passType);
 
-        ImageView bannerView = ticketImage(ImageView.ScaleType.CENTER_CROP);
-        LinearLayout.LayoutParams bannerLp = UiKit.lpMatchWrap(0);
-        bannerLp.height = UiKit.dp(this, 150);
-        bannerLp.topMargin = UiKit.dp(this, 12);
-        card.addView(bannerView, bannerLp);
-        imageLoader.loadAsync(pass.id, bannerView, "strip.png", "hero.png", 1024);
+        bannerBox = imageBox(images.banner, ImageView.ScaleType.CENTER_CROP,
+                FrameLayout.LayoutParams.MATCH_PARENT, UiKit.dp(this, 150));
+        card.addView(bannerBox, UiKit.lpMatchWrap(0));
 
         card.addFields(pass.highlights(), 3);
 
-        ImageView thumbView = ticketImage(ImageView.ScaleType.FIT_CENTER);
-        LinearLayout.LayoutParams thumbLp = new LinearLayout.LayoutParams(UiKit.dp(this, 96), UiKit.dp(this, 96));
-        thumbLp.topMargin = UiKit.dp(this, 12);
-        thumbLp.gravity = Gravity.CENTER_HORIZONTAL;
-        card.addView(thumbView, thumbLp);
-        imageLoader.loadAsync(pass.id, thumbView, "thumbnail.png", null, 256);
+        thumbnailBox = imageBox(images.thumbnail, ImageView.ScaleType.FIT_CENTER, UiKit.dp(this, 96), UiKit.dp(this, 96));
+        card.addView(thumbnailBox, UiKit.lpMatchWrap(0));
+        card.setImages(logoView, bannerBox, thumbnailBox);
 
         View barcodeBox = barcodeController.bindAndBuildEmbeddedView(pass);
         if (barcodeBox != null) {
@@ -754,12 +835,25 @@ public final class PassDetailActivity extends Activity {
         return card;
     }
 
-    private ImageView ticketImage(ImageView.ScaleType scale) {
+    /** An image with its own space above, in a box that can unfold. */
+    private FrameLayout imageBox(Bitmap image, ImageView.ScaleType scale, int width, int height) {
+        ImageView view = ticketImage(image, scale);
+        view.setVisibility(View.VISIBLE);
+        FrameLayout box = new FrameLayout(this);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(width, height, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        lp.topMargin = UiKit.dp(this, 12);
+        box.addView(view, lp);
+        if (image == null) box.setVisibility(View.GONE);
+        return box;
+    }
+
+    private ImageView ticketImage(Bitmap image, ImageView.ScaleType scale) {
         ImageView view = new ImageView(this);
         view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         view.setScaleType(scale);
         view.setAdjustViewBounds(true);
-        view.setVisibility(View.GONE);
+        view.setImageBitmap(image);
+        if (image == null) view.setVisibility(View.GONE);
         return view;
     }
 
