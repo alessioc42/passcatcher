@@ -160,26 +160,7 @@
     }
   },
   "sending": {
-    "message": "Sending to $phone$ …",
-    "placeholders": {
-      "phone": {
-        "content": "$1"
-      }
-    }
-  },
-  "waiting": {
-    "message": "Now take your phone: open PassCatcher and tap “Receive from browser” in the menu. The pass is sent as soon as the phone answers."
-  },
-  "waitingBusy": {
-    "message": "Your phone is still busy with another pass. This one follows."
-  },
-  "sent": {
-    "message": "Sent. Tap “Import” on $phone$. You can close this tab.",
-    "placeholders": {
-      "phone": {
-        "content": "$1"
-      }
-    }
+    "message": "Sending …"
   },
   "stop": {
     "message": "Stop"
@@ -189,9 +170,6 @@
   },
   "retry": {
     "message": "Try again"
-  },
-  "addressChanged": {
-    "message": "Phone doesn’t react? Check its address"
   },
   "problemAgain": {
     "message": "The website didn’t hand out this pass a second time. Download it there again: now that the site is allowed, it opens here directly. Or choose the file you already have."
@@ -218,10 +196,10 @@
     "message": "The code has 16 letters and digits. Check it on your phone."
   },
   "errorUnrecognized": {
-    "message": "Your phone no longer knows this browser. Connect it again."
+    "message": "Your phone no longer knows this browser."
   },
   "errorProtocol": {
-    "message": "Unexpected answer. Check the address, and update the app and the extension."
+    "message": "The phone gave an unexpected answer. Update the app and the extension."
   },
   "errorUnsupported": {
     "message": "Your phone can’t open this pass."
@@ -261,5 +239,56 @@
   },
   "fileAccessOpen": {
     "message": "Open the browser setting"
+  },
+  "waitingTitle": {
+    "message": "Waiting for $phone$",
+    "placeholders": {
+      "phone": {
+        "content": "$1"
+      }
+    }
+  },
+  "waitingText": {
+    "message": "In PassCatcher, open “Receive from browser”."
+  },
+  "busyTitle": {
+    "message": "$phone$ is busy",
+    "placeholders": {
+      "phone": {
+        "content": "$1"
+      }
+    }
+  },
+  "busyText": {
+    "message": "This pass is next."
+  },
+  "sentTitle": {
+    "message": "Sent"
+  },
+  "sentText": {
+    "message": "Tap “Import” on $phone$.",
+    "placeholders": {
+      "phone": {
+        "content": "$1"
+      }
+    }
+  },
+  "errorTitle": {
+    "message": "Not sent"
+  },
+  "notConnecting": {
+    "message": "Not connecting?"
+  },
+  "addressHelp": {
+    "message": "Both devices must be on the same Wi-Fi. If the phone shows a different address than this one, enter it here."
+  },
+  "save": {
+    "message": "Save"
+  },
+  "closeTab": {
+    "message": "Close tab"
+  },
+  "backToSite": {
+    "message": "Back to the website"
   }
 }

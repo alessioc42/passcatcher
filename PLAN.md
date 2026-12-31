@@ -330,6 +330,7 @@ Every file must start with a ZIP signature, which catches login pages. The exten
 
 **One page, one pass, one main button.** The first design was a popup with a list of passes. It was hard to follow, closed at every click elsewhere, and the browser's questions went unnoticed. A new pass now takes the place of the one before, which stays in the downloads folder. There is one viewer: a second one closes the first.
 
+- Sending has one picture from computer to phone and one short text: waiting, sending, sent or not sent. The address of the phone is behind **Not connecting?**, and its port only shows if it is unusual.
 - The page shows what is needed now: connect the phone, allow the site, send, wait, done. Buttons say what they do, for example **Send to Pixel 9**.
 - It shows title, issuer, date, colour and logo of the pass. The file comes from anywhere, so sizes, entries and image dimensions are limited, texts never become HTML and colours are parsed. It shows no barcode.
 - The page fetches, waits and sends. Closing the tab ends that and forgets the pass. While waiting it tries the saved address every 2 seconds. Browsers slow this down in hidden tabs, so it also tries when the tab is seen again.

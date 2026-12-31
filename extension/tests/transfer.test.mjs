@@ -17,6 +17,7 @@ function setup(...answers) {
       rig.sent.push(what);
       const answer = answers.length > 1 ? answers.shift() : answers[0];
       if (answer instanceof Error) throw answer;
+      if (answer === 'received') what.connected();
       return answer === 'hang' ? new Promise(() => {}) : answer;
     },
     changed: () => rig.states.push(`${rig.transfer.state} ${rig.transfer.reason}`.trim()),
@@ -31,7 +32,7 @@ test('waits for the phone and delivers the same transfer once', async () => {
     await flush();
     mock.timers.tick(2000);
   }
-  assert.deepEqual(states, ['sending', 'waiting unreachable', 'waiting busy', 'sent']);
+  assert.deepEqual(states, ['sending', 'waiting unreachable', 'waiting busy', 'sending', 'sent']);
   assert.equal(sent.length, 4);
   assert.equal(new Set(sent.map(({ transferId }) => transferId)).size, 1);
   assert.equal(transfer.busy, false);
@@ -72,8 +73,8 @@ test('a page that is seen again tries at once, but never twice at the same time'
   await flush();
   assert.equal(sent.length, 2);
   assert.equal(transfer.state, 'waiting');
-  mock.timers.tick(5500);
-  assert.equal(transfer.state, 'sending', 'an attempt that takes this long is uploading');
+  sent[1].connected();
+  assert.equal(transfer.state, 'sending');
 });
 
 test('unknown problems are told apart from what the user can act on', async () => {
@@ -85,4 +86,20 @@ test('unknown problems are told apart from what the user can act on', async () =
     assert.deepEqual([transfer.state, transfer.reason], ['error', reason]);
     mock.timers.reset();
   }
+});
+
+test('says that it waits if the phone does not answer at once', async () => {
+  const { transfer, sent, states } = setup('hang');
+  transfer.start(PASS, PHONE);
+  mock.timers.tick(1000);
+  assert.deepEqual(states, ['sending', 'waiting unreachable']);
+  sent[0].connected();
+  transfer.stop();
+  sent[0].connected(); // Too late.
+  assert.deepEqual(states.slice(2), ['sending', 'idle']);
+  // A slow upload is not mistaken for silence.
+  transfer.start(PASS, PHONE);
+  sent[1].connected();
+  mock.timers.tick(5000);
+  assert.equal(transfer.state, 'sending');
 });

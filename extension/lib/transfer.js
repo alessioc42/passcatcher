@@ -3,8 +3,8 @@
 import { CompanionError, newTransferId } from './protocol.js';
 
 const RETRY_MILLIS = 2000;
-// The hello request gives up after 5 s. An attempt that runs longer is uploading.
-const UPLOADING_MILLIS = 5500;
+// A phone that listens answers at once. Without an answer by then, the user has something to do.
+const ANSWER_MILLIS = 1000;
 
 /** `state` is `idle`, `sending`, `waiting` (for the phone), `sent` or `error`. `reason` tells more. */
 export class Transfer {
@@ -68,19 +68,23 @@ export class Transfer {
     if (job.running) return;
     clearTimeout(job.timer);
     job.running = true;
-    // While waiting, the state stays put unless the attempt gets as far as uploading.
-    const uploading = this.state === 'waiting'
-      ? setTimeout(() => { if (this.#job === job) this.#set('sending'); }, UPLOADING_MILLIS) : undefined;
+    const change = (...state) => { if (this.#job === job) this.#set(...state); };
+    // While waiting, the state stays put until the phone answers.
+    const silent = this.state === 'waiting' ? undefined : setTimeout(change, ANSWER_MILLIS, 'waiting', 'unreachable');
     if (this.state !== 'waiting') this.#set('sending');
+    const connected = () => {
+      clearTimeout(silent);
+      change('sending');
+    };
     let outcome;
     try {
       outcome = await this.send({
-        ...job.content, address: job.phone.address, key: job.phone.key, transferId: this.#id, signal: job.abort.signal,
+        ...job.content, address: job.phone.address, key: job.phone.key, transferId: this.#id, signal: job.abort.signal, connected,
       });
     } catch (error) {
       outcome = error instanceof CompanionError ? error.reason : 'protocol';
     }
-    clearTimeout(uploading);
+    clearTimeout(silent);
     job.running = false;
     if (this.#job !== job) return;
     if (outcome === 'unreachable' || outcome === 'busy') {

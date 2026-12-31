@@ -146,4 +146,4 @@ The publisher increments the version code once per new version, runs the full re
 
 **Current status (`v1.9.3` / code `13`):** All 800 host assertions passed. Two clean release builds produced identical APKs, and all 9 instrumentation tests passed on an Android 16 (API 36) emulator. Physical GrapheneOS device instrumentation has not been run yet (`liveDeviceInstrumentation: false`).
 
-**Browser companion (unreleased):** 1315 host assertions, 58 protocol and extension tests, 31 tests in headless Chromium and Firefox, all 10 instrumentation tests and the complete path from both browsers into the app passed. Android tests ran on an API 36 emulator, not on a physical phone.
+**Browser companion (unreleased):** 1315 host assertions, 59 protocol and extension tests, 31 tests in headless Chromium and Firefox, all 10 instrumentation tests and the complete path from both browsers into the app passed. Android tests ran on an API 36 emulator, not on a physical phone.

@@ -168,14 +168,15 @@ export async function pair({ address, code, browserName, signal }) {
 }
 
 /**
- * Sends one pass (`bytes`) or link (`text`).
+ * Sends one pass (`bytes`) or link (`text`). `connected` is called once the phone has proven who it is.
  * @returns {Promise<'received' | 'busy' | 'too_large' | 'unsupported'>}
  */
-export async function send({ address, key, transferId, bytes, filename, text, signal }) {
+export async function send({ address, key, transferId, bytes, filename, text, signal, connected }) {
   const archive = bytes !== undefined;
   const content = archive ? bytes : encoder.encode(text);
   if (content.length > (archive ? MAX_ARCHIVE_BYTES : MAX_TEXT_BYTES)) return 'too_large';
   const session = await openSession(address, key, signal);
+  connected?.();
   const header = archive
     ? { kind: 'archive', transferId, ...(filename ? { filename: filename.slice(0, 255) } : {}) }
     : { kind: 'text', transferId };

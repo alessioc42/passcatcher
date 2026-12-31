@@ -221,6 +221,7 @@ function suite(engine) {
     test('starts with the setup and keeps only a non-extractable key', async () => {
       const viewer = await browser.viewer(); // Opened by the installation.
       assert.equal(await viewer.text('#heading'), 'Connect your phone');
+      assert.equal(await viewer.eval(() => document.title), 'PassCatcher');
       assert.deepEqual(await controls(viewer), ['pair-address', 'code', 'pair']);
       const { code } = await phone.ask('code');
 
@@ -261,15 +262,20 @@ function suite(engine) {
       assert.deepEqual((await controls(viewer)).filter((id) => !id.startsWith('access')), ['send']);
       assert.match(await viewer.text('#send'), /^Send to ./);
       await deliver(viewer, event);
-      assert.deepEqual((await controls(viewer)).filter((id) => !id.startsWith('access')), ['again']);
+      assert.deepEqual((await controls(viewer)).filter((id) => !id.startsWith('access')), ['close', 'again']);
       const file = await until(() => stat(join(browser.downloads, 'get.pkpass')).catch(() => stat(join(browser.downloads, 'get'))), 'the download');
       assert.equal(file.size, event.length);
       if (firefox) {
         assert.equal(issuer.requests.filter(({ path }) => path === '/get').length, 1, 'the site is asked once');
         // It opened in the tab of the site, and Back leads there.
-        await viewer.eval(() => { setTimeout(() => history.back()); });
+        assert.equal(await viewer.text('#close'), 'Back to the website');
+        await viewer.click('#close');
         await until(async () => (await browser.pagesAt(issuer.url('/site'))).length === 1, 'the site to come back');
+      } else {
+        assert.equal(await viewer.text('#close'), 'Close tab');
+        await viewer.click('#close').catch(() => {}); // The page goes away during the click.
       }
+      await until(async () => (await browser.pagesAt(`${browser.base}viewer.html`)).length === 0, 'the viewer to go');
     });
 
     test('a new pass takes the place of the one before, and other files do nothing', async () => {
@@ -289,7 +295,11 @@ function suite(engine) {
         const all = await browser.pagesAt(`${browser.base}viewer.html`);
         return all.length === 1 && (await (await browser.attach(all[0].id)).text('#card-title')).startsWith('permission-second');
       }, 'one viewer with the second pass');
-      await deliver(await browser.viewer(), issuer.passAt(second));
+      const viewer = await browser.viewer();
+      const name = await viewer.text('#name');
+      assert.match(name, /^permission-second-.*\.pkpass$/);
+      assert.equal(await viewer.eval(() => document.title), `${name} – PassCatcher`);
+      await deliver(viewer, issuer.passAt(second));
     });
 
     if (!firefox) {
@@ -334,7 +344,9 @@ function suite(engine) {
     test('files that a page has made itself, as long as they exist', async () => {
       for (const kind of ['blob', 'data']) {
         const pass = makePass();
-        await deliver(await open(kind, `/made-${kind}-${SECRET}.pkpass`, pass), pass, kind);
+        const viewer = await open(kind, `/made-${kind}-${SECRET}.pkpass`, pass);
+        await deliver(viewer, pass, kind);
+        assert.equal(await viewer.text('#close'), 'Close tab', 'it has a tab of its own');
       }
       expected.push(/blob:https:\/\/issuer\.test/);
       const viewer = await open('revoked', `/made-revoked-${SECRET}.pkpass`, makePass());
@@ -394,14 +406,20 @@ function suite(engine) {
       await phone.ask('stop');
       await viewer.click('#send');
       await expectStatus(viewer, 'waiting', 'unreachable');
-      await viewer.fill('#address', nobody);
+      assert.ok(!(await controls(viewer)).includes('address'), 'only shown when asked for');
+      const correct = async (address) => {
+        if (!(await controls(viewer)).includes('address')) await viewer.click('#help');
+        await viewer.fill('#address', address);
+        await viewer.click('#address-save');
+      };
+      await correct(nobody);
       await until(async () => (await stored(viewer)).phones[0].address === nobody, 'the wrong address to be saved');
       await phone.ask('start');
       await sleep(2600);
       await expectStatus(viewer, 'waiting', 'unreachable');
-      await viewer.fill('#address', 'nowhere');
+      await correct('nowhere');
       assert.equal(await viewer.eval(() => document.getElementById('address-error').hidden), false);
-      await viewer.fill('#address', phone.address);
+      await correct(phone.address);
       await expectStatus(viewer, 'sent');
       assert.equal((await received(before)).sha256, sha256(issuer.passAt(path)));
       assert.equal((await stored(viewer)).phones[0].address, phone.address);
@@ -467,7 +485,7 @@ function suite(engine) {
       await phone.ask('forget');
       await viewer.click('#send');
       await expectStatus(viewer, 'error', 'unrecognized');
-      assert.deepEqual((await controls(viewer)).filter((id) => !id.startsWith('access')), ['retry', 'reconnect']);
+      assert.deepEqual((await controls(viewer)).filter((id) => !id.startsWith('access')), ['reconnect']);
       await viewer.click('#reconnect');
       await pairWith(viewer, phone.address, (await phone.ask('code')).code);
       await deliver(viewer, issuer.passAt(path));

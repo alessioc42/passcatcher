@@ -12,7 +12,7 @@
 <body>
   <header>
     <img src="icons/icon-48.png" alt="" width="32" height="32">
-    <span class="name">PassCatcher</span>
+    <span id="name" class="name">PassCatcher</span>
     <button id="settings-open" type="button" class="link" data-i18n="settings" hidden></button>
     <button id="settings-close" type="button" class="link" data-i18n="done" hidden></button>
   </header>
@@ -29,7 +29,15 @@
       <img id="card-logo" alt="" hidden>
     </article>
 
-    <p id="message" role="status" aria-live="polite" data-state="" data-reason=""></p>
+    <div id="scene" aria-hidden="true" hidden>
+      <svg viewBox="0 0 48 48"><rect x="7" y="10" width="34" height="23" rx="3"/><path d="M3 38h42"/></svg>
+      <div class="track"><i></i><i></i><i></i><b></b></div>
+      <svg viewBox="0 0 48 48" class="phone"><rect x="13" y="4" width="22" height="40" rx="5"/><path class="check" d="M18.5 24.5l4 4 7.5-8.5"/><path class="cross" d="M19 19l10 10M29 19l-10 10"/></svg>
+    </div>
+    <div id="message" role="status" aria-live="polite" data-state="" data-reason="">
+      <strong id="message-title"></strong>
+      <p id="message-text"></p>
+    </div>
 
     <section id="pass" hidden>
       <div id="phone-row" class="field" hidden>
@@ -40,17 +48,27 @@
         <button id="allow" type="button" class="primary" hidden></button>
         <button id="allow-all" type="button" data-i18n="allowAll" hidden></button>
         <button id="send" type="button" class="primary" hidden></button>
+        <button id="close" type="button" class="primary" hidden></button>
         <button id="retry" type="button" class="primary" data-i18n="retry" hidden></button>
-        <button id="reconnect" type="button" data-i18n="reconnect" hidden></button>
-        <button id="again" type="button" data-i18n="sendAgain" hidden></button>
-        <button id="stop" type="button" data-i18n="stop" hidden></button>
+        <button id="reconnect" type="button" class="primary" data-i18n="reconnect" hidden></button>
         <button id="choose" type="button" class="choose" data-i18n="chooseDownloaded" hidden></button>
       </div>
-      <div id="address-row" class="field" hidden>
-        <label for="address" data-i18n="addressChanged"></label>
-        <input id="address" type="text" inputmode="url" autocomplete="off" spellcheck="false" aria-describedby="address-error">
-        <p id="address-error" class="field-error" role="alert" hidden data-i18n="errorAddress"></p>
+      <div class="links">
+        <button id="stop" type="button" class="link" data-i18n="stop" hidden></button>
+        <button id="again" type="button" class="link" data-i18n="sendAgain" hidden></button>
+        <button id="help" type="button" class="link" data-i18n="notConnecting" aria-expanded="false" aria-controls="address-form" hidden></button>
       </div>
+      <form id="address-form" novalidate hidden>
+        <p data-i18n="addressHelp"></p>
+        <div class="field">
+          <label for="address" data-i18n="pairAddressLabel"></label>
+          <div class="with-button">
+            <input id="address" type="text" inputmode="url" autocomplete="off" spellcheck="false" aria-describedby="address-error">
+            <button id="address-save" type="submit" data-i18n="save"></button>
+          </div>
+          <p id="address-error" class="field-error" role="alert" hidden data-i18n="errorAddress"></p>
+        </div>
+      </form>
     </section>
 
     <section id="home" hidden>

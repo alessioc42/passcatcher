@@ -7,7 +7,7 @@ import { browserAndSystem, formatCode, truncateUtf8 } from './lib/format.js';
 import { hostOf, isInline, originPattern } from './lib/handoff.js';
 import { localize, t } from './lib/i18n.js';
 import * as pairings from './lib/pairings.js';
-import { CompanionError, MAX_ARCHIVE_BYTES, normalizeCode, pair, parseAddress, send, setRequest } from './lib/protocol.js';
+import { CompanionError, DEFAULT_PORT, MAX_ARCHIVE_BYTES, normalizeCode, pair, parseAddress, send, setRequest } from './lib/protocol.js';
 import { readDownload, readUrl } from './lib/source.js';
 import { isDark, summarize } from './lib/summary.js';
 import { Transfer } from './lib/transfer.js';
@@ -34,6 +34,8 @@ let pass = null;
 let transfer = null;
 let settingsOpen = false;
 let pairingAnother = false;
+/** The user wants to correct the address of the phone. */
+let addressOpen = false;
 /** `{state: '' | 'pairing' | 'error', reason, text}` */
 let pairing = { state: '' };
 /** Said once on the start page: a phone was connected or a file was not a pass. */
@@ -48,7 +50,7 @@ function open(next) {
   if (pass?.logo) URL.revokeObjectURL(pass.logo);
   pass = { host: hostOf(next.url ?? next.text), ...next, summary: null, logo: null, abort: null, stage: 'opening', reason: '' };
   transfer = new Transfer({ send, changed: render });
-  settingsOpen = pairingAnother = false;
+  settingsOpen = pairingAnother = addressOpen = false;
   notice = null;
   if (next.text) setStage(pass, 'ready');
   else if (next.bytes) take(pass, next.bytes);
@@ -118,7 +120,10 @@ async function loadAccess() {
 
 const phone = () => phones.find(({ id }) => id === phoneId) ?? phones.at(-1);
 
-/** `[state, reason, text]` */
+/** What the user has to know of an address: the port only if it is unusual. */
+const shortAddress = (address) => address.replace(new RegExp(`:${DEFAULT_PORT}$`), '');
+
+/** `[state, reason, text, title]`, the title only while sending. */
 function message() {
   if (phonesFailed) return ['error', 'storage', t('errorStorage')];
   if (settingsOpen || (pairingAnother && phones.length)) return ['', '', ''];
@@ -136,19 +141,23 @@ function message() {
   }
   if (!phones.length) return ['ready', '', t('readyNoPhone')];
   const { state, reason } = transfer;
+  const { name } = phone();
   const texts = {
-    idle: () => '',
-    sending: () => t('sending', phone().name),
-    waiting: () => (reason === 'busy' ? t('waitingBusy') : t('waiting')),
-    sent: () => t('sent', phone().name),
-    error: () => ({
+    idle: () => [''],
+    sending: () => ['', t('sending')],
+    waiting: () => (reason === 'busy' ? [t('busyText'), t('busyTitle', name)] : [t('waitingText'), t('waitingTitle', name)]),
+    sent: () => [t('sentText', name), t('sentTitle')],
+    error: () => [({
       unrecognized: () => t('errorUnrecognized'),
       too_large: () => t('problemTooLarge'),
       unsupported: () => t('errorUnsupported'),
-    }[reason] ?? (() => t('errorProtocol')))(),
+    }[reason] ?? (() => t('errorProtocol')))(), t('errorTitle')],
   };
-  return [state === 'idle' ? 'ready' : state, reason, texts[state]()];
+  return [state === 'idle' ? 'ready' : state, reason, ...texts[state]()];
 }
+
+/** In Firefox a pass opens in the tab of the website. Closing that would lose the website. */
+const cameFromSite = () => history.length > 1;
 
 function linkTitle({ host }) {
   if (/(^|\.)pay\.google\.com$/.test(host)) return t('linkFrom', 'Google Wallet');
@@ -162,6 +171,13 @@ function show(element, [state, reason, text]) {
   element.dataset.state = state;
   element.dataset.reason = reason;
   if (element.textContent !== text) element.textContent = text;
+}
+
+function showMessage([state, reason, text, title = '']) {
+  Object.assign($('message').dataset, { state, reason });
+  if ($('message-title').textContent !== title) $('message-title').textContent = title;
+  if ($('message-text').textContent !== text) $('message-text').textContent = text;
+  $('message').hidden = !text && !title;
 }
 
 // ------------------------------------------------------------------------------------------- rendering
@@ -179,13 +195,20 @@ function render() {
   $('settings-open').hidden = settingsOpen || pairView;
   $('settings-close').hidden = !(settingsOpen || (pairingAnother && phones.length));
 
+  // Like in a PDF viewer, page and tab are named after the file.
+  const name = passView ? pass.filename ?? (pass.text ? linkTitle(pass) : t('unnamedPass')) : 'PassCatcher';
+  $('name').textContent = $('name').title = name;
+  document.title = passView ? `${name} – PassCatcher` : name;
+
   $('card').hidden = !passView;
   if (passView) renderCard();
-  show($('message'), message());
+  showMessage(message());
 
   $('pass').hidden = !passView;
   const ready = stage === 'ready' && phones.length > 0;
-  const choosing = ready && phones.length > 1 && (state === 'idle' || state === 'waiting' || state === 'error');
+  const choosing = ready && phones.length > 1 && (state === 'idle' || state === 'error');
+  $('scene').hidden = !(passView && ready && state !== 'idle' && !phonesFailed);
+  $('scene').dataset.state = state ?? '';
   $('phone-row').hidden = !choosing;
   if (choosing) renderPhoneChoice();
   $('allow').hidden = stage !== 'ask';
@@ -193,16 +216,21 @@ function render() {
   $('allow').textContent = pass?.host ? t('allowSite', pass.host) : '';
   $('send').hidden = !(ready && state === 'idle');
   $('send').textContent = ready ? t('sendTo', phone().name) : '';
-  $('retry').hidden = !(ready && state === 'error' && transfer.reason !== 'too_large' && transfer.reason !== 'unsupported');
+  $('retry').hidden = !(ready && transfer.reason === 'protocol'); // Nothing else would go better the second time.
   $('reconnect').hidden = !(ready && transfer.reason === 'unrecognized');
+  $('close').hidden = !(ready && state === 'sent');
+  $('close').textContent = cameFromSite() ? t('backToSite') : t('closeTab');
   $('again').hidden = !(ready && state === 'sent');
   $('stop').hidden = !(ready && transfer.busy);
   $('choose').hidden = !(stage === 'problem' || stage === 'ask');
   // The address is only interesting when the phone does not answer.
-  $('address-row').hidden = !(ready && ((state === 'waiting' && transfer.reason === 'unreachable') || transfer.reason === 'protocol'));
+  const helps = ready && ((state === 'waiting' && transfer.reason === 'unreachable') || transfer.reason === 'protocol');
+  $('help').hidden = !helps;
+  $('help').ariaExpanded = String(addressOpen);
+  $('address-form').hidden = !(helps && addressOpen);
   const { dataset } = $('address');
   if (phone() && (dataset.phone !== phone().id || dataset.saved !== phone().address)) {
-    $('address').value = phone().address;
+    $('address').value = shortAddress(phone().address);
     Object.assign(dataset, { phone: phone().id, saved: phone().address });
     markAddress(true);
   }
@@ -265,7 +293,7 @@ function renderPhones() {
     const item = document.createElement('li');
     const text = document.createElement('div');
     text.append(Object.assign(document.createElement('strong'), { textContent: entry.name }),
-      Object.assign(document.createElement('span'), { className: 'muted', textContent: entry.address }));
+      Object.assign(document.createElement('span'), { className: 'muted', textContent: shortAddress(entry.address) }));
     // Removing takes two clicks, so that one slip does not lose a phone.
     const remove = Object.assign(document.createElement('button'), { type: 'button', textContent: t('remove') });
     let armed = false;
@@ -291,15 +319,17 @@ $('access-sites').addEventListener('click', () => allow(ALL_SITES));
 $('send').addEventListener('click', () => transfer.start(content(), phone()));
 $('again').addEventListener('click', () => transfer.start(content(), phone()));
 $('retry').addEventListener('click', () => transfer.resume(content(), phone()));
+$('close').addEventListener('click', () => {
+  if (cameFromSite()) history.back();
+  else api.tabs.remove(tabId);
+});
 $('stop').addEventListener('click', () => transfer.stop());
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) transfer?.wake();
 });
 $('phone').addEventListener('change', () => {
   phoneId = $('phone').value;
-  // An attempt may be on its way to the other phone, and what went wrong was about that one.
-  if (transfer.busy) transfer.start(content(), phone());
-  else transfer.stop();
+  transfer.stop(); // What went wrong was about the other phone.
   render();
 });
 
@@ -307,15 +337,20 @@ function markAddress(valid) {
   $('address').setAttribute('aria-invalid', String(!valid));
   $('address-error').hidden = valid;
 }
-$('address').addEventListener('change', async () => {
+$('help').addEventListener('click', () => {
+  addressOpen = !addressOpen;
+  render();
+  if (addressOpen) $('address').focus();
+});
+$('address-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
   const address = parseAddress($('address').value);
   markAddress(address !== null);
-  if (!address || address === phone().address) return;
-  await changePhones(() => pairings.updateAddress(phone().id, address));
-  if (transfer.busy) transfer.resume(content(), phone());
-});
-$('address').addEventListener('keydown', (event) => {
-  if (event.key === 'Enter') $('address').blur();
+  if (!address) return;
+  addressOpen = false;
+  if (address !== phone().address) await changePhones(() => pairings.updateAddress(phone().id, address));
+  else render();
+  if (pass?.stage === 'ready' && transfer.state !== 'sent') transfer.resume(content(), phone());
 });
 
 // Only the user can change this, on the browser's page about the extension. The extension then starts again.
