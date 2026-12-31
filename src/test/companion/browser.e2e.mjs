@@ -228,6 +228,36 @@ function suite(engine) {
       await site.click('#get');
     }
 
+    /**
+     * Downloads something that has no address to fetch it from again: `post` answers a form, the others are made
+     * in the page. `revoked` is deleted by the page at once.
+     */
+    async function awkwardDownload(from, site, kind, path, bytes) {
+      await from.closePopup();
+      await site.goto(issuer.url('/site'));
+      await site.eval((how, action, base64) => {
+        const button = Object.assign(document.createElement('button'), { id: 'get', textContent: 'Get' });
+        if (how === 'post') {
+          const form = Object.assign(document.createElement('form'), { method: 'post', action });
+          form.append(button);
+          document.body.replaceChildren(form);
+          return;
+        }
+        document.body.replaceChildren(button);
+        button.onclick = () => {
+          const text = atob(base64);
+          const file = new Blob([Uint8Array.from(text, (c) => c.charCodeAt(0))]);
+          const href = how === 'data' ? `data:application/octet-stream;base64,${base64}` : URL.createObjectURL(file);
+          Object.assign(document.createElement('a'), { href, download: action.split('/').pop() }).click();
+          if (how === 'revoked') URL.revokeObjectURL(href);
+        };
+      }, kind, issuer.url(path), bytes.toString('base64'));
+      await site.click('#get');
+      const popup = await from.popup();
+      await popup.waitFor(() => document.getElementById('status')?.dataset.state, [], 'the popup to show something');
+      return popup;
+    }
+
     /** Downloads a pass and returns the popup that opens for it. */
     async function catchDownload(site, path) {
       await download(site, path);
@@ -373,6 +403,30 @@ function suite(engine) {
       await expectStatus(tab, 'sent');
       assert.equal((await received(before)).sha256, sha256(issuer.passAt(used)));
       assert.equal(issuer.fetches(used), 1);
+    });
+
+    test('reads files that a page has made itself, as long as they exist', async () => {
+      const site = await browser.blank();
+      for (const kind of ['blob', 'data']) {
+        const before = await offers();
+        const pass = makePass();
+        const popup = await awkwardDownload(browser, site, kind, `/made-${kind}-${SECRET}.pkpass`, pass);
+        await expectStatus(popup, 'idle');
+        await popup.click('#send');
+        await expectStatus(popup, 'sent');
+        assert.equal((await received(before)).sha256, sha256(pass), kind);
+      }
+      const before = await offers();
+      for (const kind of ['revoked', 'post']) {
+        expected.push(new RegExp(`/post-${SECRET}\\.pkpass|blob:https://issuer\\.test`));
+        const popup = await awkwardDownload(browser, site, kind, `/post-${SECRET}.pkpass`, makePass());
+        await popup.click('#send');
+        await expectStatus(popup, 'pick', 'fetch');
+        assert.equal(await visible(popup, 'choose'), true);
+        assert.equal(await visible(popup, 'file-hint'), false, 'this build cannot be given access to files');
+        await popup.click('#remove');
+      }
+      assert.equal(await offers(), before);
     });
 
     test('asks for the file when the site sends a login page, too much or an error', async () => {
@@ -588,7 +642,8 @@ function suite(engine) {
         const before = await offers();
 
         await popup.fill('#link', issuer.url(path));
-        assert.deepEqual(await granted(popup), []);
+        const atFirst = engine === 'chromium' ? ['file:///*'] : [];
+        assert.deepEqual(await granted(popup), atFirst);
         if (engine === 'chromium') {
           // This browser closes the popup for its question, which cannot be answered without a screen.
           await popup.click('#send').catch(() => {});
@@ -598,7 +653,7 @@ function suite(engine) {
           const reopened = await unmodified.open(`${unmodified.base}popup.html`);
           await expectStatus(reopened, 'asking');
           for (const id of ['send', 'choose', 'cancel']) assert.equal(await visible(reopened, id), true, id);
-          assert.deepEqual(await granted(reopened), []);
+          assert.deepEqual(await granted(reopened), atFirst);
           assert.equal(issuer.fetches(path), 0, 'nothing is fetched before the answer');
           assert.equal(await offers(), before);
         } else {
@@ -628,6 +683,68 @@ function suite(engine) {
     });
 
     if (engine === 'chromium') {
+      test('reads finished downloads from disk if the user allows it, and says how if not', async () => {
+        const reader = await launch(engine, { extension: join(BUILD, engine), hosts: HOSTS });
+        try {
+          let popup = await reader.openPopup();
+          await pairWith(popup, phone.address, (await phone.ask('code')).code);
+          await expectStatus(popup, 'paired');
+          const site = await reader.blank();
+          for (const kind of ['link', 'post', 'blob', 'revoked', 'data']) {
+            const before = await offers();
+            const path = `/${kind === 'link' ? 'once' : 'post'}-${kind}-disk-${SECRET}.pkpass`;
+            const pass = ['blob', 'revoked', 'data'].includes(kind) ? makePass() : issuer.passAt(path);
+            if (kind === 'link') {
+              await reader.closePopup();
+              await site.goto(issuer.url('/site'));
+              await site.eval((href) => {
+                document.body.replaceChildren(Object.assign(document.createElement('a'), { id: 'get', href, textContent: 'Get' }));
+              }, issuer.url(path));
+              await site.click('#get');
+              popup = await reader.popup();
+              await popup.waitFor(() => document.getElementById('status')?.dataset.state, [], 'the popup to show something');
+            } else popup = await awkwardDownload(reader, site, kind, path, pass);
+            await expectStatus(popup, 'idle');
+            await popup.click('#send'); // Would close the popup if it asked for access.
+            await expectStatus(popup, 'sent');
+            assert.equal((await received(before)).sha256, sha256(pass), kind);
+            assert.equal(issuer.fetches(path), 0, 'the site is not asked again');
+          }
+
+          // The user switches it off. This restarts the extension.
+          const settings = await reader.open('chrome://extensions/');
+          const id = new URL(reader.base).host;
+          await settings.eval(async (extensionId) => {
+            // Without this, a restarted unpacked extension stays disabled.
+            await chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true });
+            await chrome.developerPrivate.updateExtensionConfiguration({ extensionId, fileAccess: false });
+          }, id);
+          await until(async () => {
+            const page = await reader.open(`${reader.base}popup.html`);
+            return page.eval(async () => !await chrome.extension.isAllowedFileSchemeAccess()).finally(() => page.close());
+          }, 'the switch to work');
+          popup = await awkwardDownload(reader, site, 'post', `/post-off-${SECRET}.pkpass`, makePass());
+          assert.equal(await visible(popup, 'file-hint'), false, 'the site may still have it');
+          await popup.close();
+          const tab = await reader.open(`${reader.base}popup.html`);
+          await tab.waitFor(() => document.getElementById('status')?.dataset.state === 'idle', [], 'the pass');
+          await tab.eval(() => new Promise((resolve) => {
+            const port = chrome.runtime.connect({ name: 'tab' });
+            port.onMessage.addListener(({ items: [item] }) => {
+              if (item.state === 'idle') port.postMessage({ do: 'start', id: item.id });
+              else if (item.state === 'asking') port.postMessage({ do: 'denied', origin: item.origin });
+              else if (item.state === 'pick') resolve(port.disconnect());
+            });
+          }));
+          await expectStatus(tab, 'pick', 'denied');
+          assert.equal(await visible(tab, 'file-hint'), true);
+          await tab.click('#file-access').catch(() => {});
+          await until(async () => (await reader.tabs()).some(({ url }) => url === `chrome://extensions/?id=${id}`), 'the settings');
+        } finally {
+          await reader.close();
+        }
+      });
+
       test('shows German pages without missing strings', async () => {
         const messages = JSON.parse(await readFile(join(BUILD, engine, '_locales/de/messages.json'), 'utf8'));
         const german = await launch(engine, { extension: testExtension, language: 'de' });

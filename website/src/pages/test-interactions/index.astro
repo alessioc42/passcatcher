@@ -1,0 +1,200 @@
+---
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import '../../style.css';
+import icon from '../../../../docs/app-icon.png';
+import { repo } from '../../release.mjs';
+
+const wallet = (name: string) =>
+  readFileSync(join(process.cwd(), '../src/test/resources/fixtures', `${name}.url`), 'utf8').trim();
+
+type Case = {
+  id: string; title: string; what: string;
+  /** What the link points to, or how the page makes the file. */
+  href?: string; make?: 'blob' | 'revoked' | 'data' | 'form'; blank?: boolean;
+  /** Only works with the service worker. */
+  server?: boolean;
+  chromium: string; firefox: string; phone?: string;
+};
+const READ = 'Sends the downloaded file.';
+const ASKS = 'Asks for access to the site, then sends.';
+const PICK = 'You choose the downloaded file.';
+const NOTHING = 'Does nothing.';
+
+const groups: { id: string; title: string; intro: string; cases: Case[] }[] = [
+  { id: 'files', title: 'Ordinary downloads', intro: 'What most issuers do.', cases: [
+    { id: 'event', title: 'Apple Wallet pass', what: 'A normal link to a .pkpass file.', href: 'files/event.pkpass', chromium: READ, firefox: ASKS },
+    { id: 'bundle', title: 'Several passes in one file', what: 'A .pkpasses bundle.', href: 'files/bundle.pkpasses', chromium: READ, firefox: ASKS, phone: 'Imports all of them as a group.' },
+    { id: 'ticket', title: 'Address without an ending', what: 'Only the content type says that this is a pass.', href: 'files/ticket', server: true, chromium: READ, firefox: ASKS },
+    { id: 'untyped', title: 'Generic content type', what: 'Only the filename says that this is a pass.', href: 'files/download?id=7', server: true, chromium: READ, firefox: ASKS },
+    { id: 'blank', title: 'Opens in a new tab', what: 'The browser opens a tab and closes it again.', href: 'files/event.pkpass?new-tab', blank: true, chromium: READ, firefox: ASKS },
+    { id: 'order', title: 'Apple order', what: 'An .order file.', href: 'files/order.order', chromium: READ, firefox: ASKS, phone: 'Saves it. Tutu doesn’t accept orders.' },
+    { id: 'train', title: 'PassAndroid pass', what: 'An .espass file.', href: 'files/train.espass', chromium: READ, firefox: ASKS, phone: 'Imports it. For Tutu it’s converted to an Apple Wallet pass.' },
+  ] },
+  { id: 'awkward', title: 'Downloads that can’t be repeated', intro: 'Fetching the address again gives something else or nothing.', cases: [
+    { id: 'once', title: 'Link that works once', what: 'The second request gets an error.', href: 'files/once.pkpass', server: true, chromium: READ, firefox: PICK },
+    { id: 'members', title: 'Sign-in page', what: 'Every other request gets a sign-in page instead of the pass.', href: 'files/members.pkpass', server: true, chromium: READ, firefox: PICK },
+    { id: 'form', title: 'Answer to a form', what: 'The pass comes back from a POST request.', make: 'form', server: true, chromium: READ, firefox: PICK },
+    { id: 'blob', title: 'Made by the page', what: 'A script creates the file and keeps it (blob).', make: 'blob', chromium: READ, firefox: 'Asks for access, then takes it from the open page.' },
+    { id: 'revoked', title: 'Made by the page and deleted', what: 'The same, but the page deletes its copy at once.', make: 'revoked', chromium: READ, firefox: PICK },
+    { id: 'data', title: 'File inside the address', what: 'The address contains the whole file (data).', make: 'data', chromium: READ, firefox: 'Sends it without asking.' },
+    { id: 'moved', title: 'Redirect to another site', what: 'The file is on raw.githubusercontent.com. Needs internet access.', href: 'files/moved.pkpass', server: true, chromium: READ, firefox: 'Asks for access to the other site, then sends.' },
+    { id: 'slow', title: 'Slow download', what: 'Takes 8 seconds. Choose Send before it has finished.', href: 'files/slow.pkpass', server: true, chromium: 'Waits for the download, then sends it.', firefox: ASKS },
+  ] },
+  { id: 'refused', title: 'Things that aren’t a pass', intro: 'These should be ignored or refused with a clear message.', cases: [
+    { id: 'zip', title: 'ZIP file', what: 'A pass inside, but nothing says so.', href: 'files/tickets.zip', chromium: NOTHING, firefox: NOTHING, phone: 'Imports it if you open the file by hand.' },
+    { id: 'broken', title: 'Broken pass', what: 'Named .pkpass but contains text.', href: 'files/broken.pkpass', chromium: 'Says that this is not a pass.', firefox: 'Asks for access, then says that this is not a pass.', phone: 'Says that it can’t read the file.' },
+    { id: 'huge', title: 'Too large', what: 'Just over the limit of 16 MB.', href: 'files/huge.pkpass', server: true, chromium: 'Says that the file is too large.', firefox: 'You choose the file, then it says that it is too large.', phone: 'Refuses the file.' },
+    { id: 'missing', title: 'Dead link', what: 'The file doesn’t exist. Right-click it and send the link.', href: 'files/missing.pkpass', chromium: 'Says that it can’t download the pass.', firefox: 'Says that it can’t download the pass.' },
+  ] },
+];
+
+const links = [
+  { id: 'google', title: 'Google Wallet', href: wallet('google_wallet_event'), phone: 'Imports the ticket.' },
+  { id: 'google-group', title: 'Google Wallet, several passes', href: wallet('google_wallet_multi_object'), phone: 'Imports all of them as a group.' },
+  { id: 'google-rotating', title: 'Google Wallet, changing barcode', href: wallet('google_wallet_rotating_totp'), phone: 'Imports the ticket. It’s never forwarded to Tutu.' },
+  { id: 'google-thin', title: 'Google Wallet, only an ID', href: wallet('google_wallet_thin'), phone: 'Saves the ID. The link contains no ticket details.' },
+  { id: 'samsung', title: 'Samsung Wallet', href: wallet('samsung_wallet_jws_jwe'), phone: 'Shows the few details that aren’t encrypted.' },
+  { id: 'huawei', title: 'Huawei Wallet', href: wallet('huawei_wallet_jwe'), phone: 'Shows the few details that aren’t encrypted.' },
+];
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>Test interactions – PassCatcher</title>
+  <link rel="icon" href={icon.src} />
+</head>
+<body>
+  <main>
+    <a href="/">← PassCatcher</a>
+    <h1>Test interactions</h1>
+    <p>Every way a pass can reach PassCatcher, with made-up passes. Each entry says what should happen.</p>
+    <dl class="how">
+      <dt>On a computer</dt>
+      <dd>Click a button with the browser extension installed, then choose <strong>Send</strong> in its popup. The Chromium column assumes that <strong>Allow access to file URLs</strong> is on for the extension. If it’s off, Chromium behaves like Firefox.</dd>
+      <dt>On a phone</dt>
+      <dd>Tap a button, then open the downloaded file with PassCatcher. Wallet links open directly if you’ve turned them on in PassCatcher.</dd>
+    </dl>
+    <p id="notice" role="status" hidden>Your browser doesn’t allow service workers here, for example in a private window or without HTTPS. The greyed-out tests need one.</p>
+
+    {groups.map((group) => (
+      <section aria-labelledby={group.id}>
+        <h2 id={group.id}>{group.title}</h2>
+        <p>{group.intro}</p>
+        <ul>
+          {group.cases.map((entry) => (
+            <li>
+              <div class="about">
+                <h3>{entry.title}</h3>
+                <p>{entry.what}</p>
+              </div>
+              {entry.make === 'form'
+                ? <form method="post" action="files/form"><button id={entry.id} class="get" data-server disabled>Download</button></form>
+                : entry.make
+                  ? <button id={entry.id} class="get" type="button" data-make={entry.make}>Download</button>
+                  : <a id={entry.id} class="get" href={entry.href} data-server={entry.server} target={entry.blank && '_blank'} rel={entry.blank && 'noopener'}>Download</a>}
+              <dl>
+                <dt>Chromium</dt><dd>{entry.chromium}</dd>
+                <dt>Firefox</dt><dd>{entry.firefox}</dd>
+                {entry.phone && <><dt>Phone</dt><dd>{entry.phone}</dd></>}
+              </dl>
+            </li>
+          ))}
+        </ul>
+      </section>
+    ))}
+
+    <section aria-labelledby="links">
+      <h2 id="links">Wallet links</h2>
+      <p>On a computer, right-click a link and choose <strong>Send link to PassCatcher</strong>. The extension passes it on unchanged and the phone decides. The tickets are made up, so the wallet websites themselves show an error.</p>
+      <ul>
+        {links.map((entry) => (
+          <li>
+            <div class="about"><h3>{entry.title}</h3></div>
+            <a id={entry.id} class="get" href={entry.href} rel="noreferrer">Wallet link</a>
+            <dl><dt>Phone</dt><dd>{entry.phone}</dd></dl>
+          </li>
+        ))}
+      </ul>
+    </section>
+  </main>
+  <footer>
+    <a href="/faq/">FAQ</a>
+    <a href={repo + '/issues'}>Report an issue</a>
+  </footer>
+  <script>
+    const needServer = document.querySelectorAll<HTMLElement>('[data-server]');
+    function serverReady(ready: boolean) {
+      for (const element of needServer) {
+        if (element instanceof HTMLButtonElement) element.disabled = !ready;
+        else element.toggleAttribute('inert', !ready);
+      }
+    }
+    serverReady(false);
+    // Older browsers and private windows have no service worker, or refuse to register one.
+    Promise.resolve()
+      .then(() => navigator.serviceWorker.register('sw.js'))
+      .then(() => navigator.serviceWorker.ready)
+      .then(() => serverReady(true))
+      .catch(() => { document.getElementById('notice')!.hidden = false; });
+
+    const toDataUrl = (blob: Blob) => new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+    for (const button of document.querySelectorAll<HTMLElement>('[data-make]')) {
+      button.addEventListener('click', async () => {
+        const kind = button.dataset.make;
+        const bytes = await (await fetch('files/event.pkpass')).arrayBuffer();
+        const blob = new Blob([bytes], { type: 'application/octet-stream' });
+        const href = kind === 'data' ? await toDataUrl(blob) : URL.createObjectURL(blob);
+        const link = Object.assign(document.createElement('a'), { href, download: `${kind}.pkpass` });
+        document.body.append(link);
+        link.click();
+        link.remove();
+        if (kind === 'revoked') URL.revokeObjectURL(href);
+      });
+    }
+  </script>
+</body>
+</html>
+<style>
+  main { margin: 3rem auto; }
+  h1 { margin: 1rem 0 0; }
+  h3 { margin: 0; font-size: 1.05rem; }
+  .how, li { border: 1px solid var(--line); border-radius: .8rem; padding: 1rem; }
+  .how { background: var(--wash); margin: 1.5rem 0 0; font-size: 1rem; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: .35rem 1rem; margin: 0; }
+  dt { font-weight: 600; }
+  dd { margin: 0; }
+  li p, dd { overflow-wrap: anywhere; }
+  #notice { padding: .85rem 1rem; border-radius: .75rem; background: var(--wash); }
+  section { margin: 3rem 0 0; }
+  section > p { font-size: 1rem; margin-top: .35rem; }
+  ul { list-style: none; margin: 1rem 0 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+  li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .75rem 1rem; align-items: center; }
+  li p { margin-top: .15rem; font-size: 1rem; }
+  li dl { grid-column: 1 / -1; border-top: 1px solid var(--line); padding-top: .75rem; font-size: .95rem; }
+  .get {
+    grid-area: auto;
+    display: inline-block;
+    padding: .55rem 1.1rem;
+    border-radius: .75rem;
+    background: var(--accent);
+    color: var(--paper);
+    font-weight: 600;
+    font-size: 1rem;
+    line-height: 1.55;
+    text-decoration: none;
+  }
+  .get[inert], .get:disabled { opacity: .4; cursor: default; }
+  @media (max-width: 520px) {
+    .how { grid-template-columns: 1fr; }
+    .how dd + dt { margin-top: .5rem; }
+  }
+</style>

@@ -34,6 +34,9 @@ Run from the repository root:
 # From both real browsers into the installed dev app on an emulator
 ./test-companion-browser.sh --emulator
 
+# Open a visible browser with the extension pinned and the website test page (starts astro dev), profile in build/debug-browser/ (--fresh empties it)
+./run-browser.sh [chromium|firefox]
+
 # Build the extension: build/extension/{chromium,firefox}/ and reproducible ZIPs in dist/extension/
 python3 scripts/build_extension.py
 
@@ -112,6 +115,7 @@ All app code lives in `src/main/java/dev/alessioc42/passcatcher/`:
   - `CompanionCrypto.java`, `CompanionProtocol.java`, `CompanionHttpServer.java`: PCC1 key schedule, session rules and the minimal HTTP server. `extension/lib/protocol.js` is the other half. Change both together with the specification and `src/test/resources/companion/vectors.json`.
   - `CompanionPairings.java`: paired browsers, encrypted under the Keystore alias `passcatcher_companion_v1`.
   - `CompanionReceiver.java`: app-scoped lifecycle. Decides when the phone listens and holds the one waiting pass.
+  - `extension/background.js` gets a caught download from disk (Chromium with file URL access), from its URL, from the open page (`blob:`) or picked by the user. `website/src/pages/test-interactions/` lists every case with the expected result. Change both together.
   - `CompanionPreview.java`, `CompanionNetworks.java`: what the confirmation may show, and which local address to use.
   - `CompanionSheet.java`: receive, pairing and confirmation UI in `MainActivity`. The app can have windows in two tasks: only the sheet that is the receiver's current listener may pause or close it.
 

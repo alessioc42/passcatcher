@@ -17,8 +17,8 @@
       "32": "icons/icon-32.png"
     }
   },
-  "permissions": ["downloads", "contextMenus", "storage"],
-  "optional_host_permissions": ["https://*/*"],
+  "permissions": ["downloads", "contextMenus", "storage", "scripting"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'"
   }

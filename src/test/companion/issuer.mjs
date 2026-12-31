@@ -56,6 +56,7 @@ export async function startIssuer(directory) {
     else if (path === `/moved-${SECRET}.pkpass`) {
       reply(302, { Location: `https://files.test:${server.address().port}/target-${SECRET}.pkpass` });
     } else if (path === `/target-${SECRET}.pkpass`) file(passAt(path));
+    else if (path.startsWith('/post-')) request.method === 'POST' ? file(passAt(path)) : reply(405, {});
     else if (path.startsWith('/once-')) used ? page(LOGIN) : file(passAt(path));
     else if (path === `/wall-${SECRET}.pkpass`) page(LOGIN);
     else if (path === `/huge-${SECRET}.pkpass`) file(makePass(16 * MiB));

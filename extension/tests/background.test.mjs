@@ -15,6 +15,7 @@ globalThis.chrome = {
     id: 'self',
     onConnect: event('connect'),
     getPlatformInfo: async () => ({}),
+    getManifest: () => ({ host_permissions: ['file:///*'] }),
   },
   storage: {
     session: {
@@ -23,6 +24,7 @@ globalThis.chrome = {
       set: async (values) => { Object.assign(stored, structuredClone(values)); },
     },
   },
+  extension: { isAllowedFileSchemeAccess: async () => false },
   permissions: { contains: async () => false, onAdded: event('granted') },
   contextMenus: {
     update: async () => { throw new Error('no such entry'); },

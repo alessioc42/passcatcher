@@ -278,9 +278,13 @@ extension/
 | `downloads` | Install | Notice pass downloads |
 | `contextMenus` | Install | **Send link to PassCatcher** |
 | `storage` | Install | Which downloads were already seen, in memory |
-| `https://<issuer>/*` | Asked per site when the user clicks Send | Fetch the pass with the user's login |
+| `scripting` | Install | Read a file that a page has made itself (`blob:`). Does nothing without access to that site |
+| `file:///*` | Install, Chromium only. Has no effect until the user turns on **Allow access to file URLs** | Read a caught download from disk |
+| `https://<issuer>/*`, `http://<issuer>/*` | Asked per site when the user clicks Send, only if the file cannot be read otherwise | Fetch the pass with the user's login |
 
-The manifest must list `"optional_host_permissions": ["https://*/*"]` so that single sites can be requested later. It grants nothing at install, but the stores will ask for a justification. There is no content script and no page access.
+The manifest lists `"optional_host_permissions": ["https://*/*", "http://*/*"]` so that single sites can be requested later. It grants nothing at install, but the stores will ask for a justification. There is no permanent content script. The only code that ever runs in a page reads one `blob:` file after a click on **Send**, on a site the user has allowed.
+
+`file:///*` must be a required permission in Chromium, because it does not work as an optional one. Chromium's install warning stays the same: only "Manage your downloads". The background opens only the path of the download the user sends.
 
 `permissions.request` needs a direct user click. The popup never calls it on load. It comes first in the **Send** click handler, before anything is awaited.
 
@@ -299,11 +303,22 @@ Generic types such as `application/zip` never match by themselves. The filename 
 
 What happens next:
 
-1. **Caught download:** the popup opens. The original download is never cancelled. After the click on **Send**, the extension fetches the URL once with cookies.
+1. **Caught download:** the popup opens. The original download is never cancelled. After the click on **Send**, the extension gets the file in one of the ways below.
 2. **Right-click on a link:** same if the URL ending matches. Any other link is sent as text, and the phone decides what to do with it, exactly as for a shared link. The extension needs no provider list.
 3. **Toolbar button:** opens the popup to paste a link or choose a file.
 
-Every fetched file must start with a ZIP signature, which catches login pages. If the fetch fails for any reason, the popup asks the user to pick the file that was just downloaded. This covers single-use links, `POST` downloads, `blob:` URLs, redirects to another host, private windows and Firefox containers. Extensions cannot read a finished download from disk.
+How the extension gets a caught download:
+
+| Download | Chromium with access to file URLs | Chromium without it, and Firefox |
+|---|---|---|
+| Ordinary link, redirect | From disk, no question | Asks for the site, fetches the URL once with cookies |
+| `data:` | From disk | From the URL, no question |
+| `blob:` that still exists | From disk | Asks for the site, reads it in the open page |
+| Single-use link, `POST`, deleted `blob:` | From disk | The user picks the file |
+
+Firefox has no way to read a finished download: it blocks `file:` for extensions, and `webRequest.filterResponseData` fails for responses that become downloads. Both were tried. In Chromium the popup points to the switch when the user has to pick a file.
+
+Every file must start with a ZIP signature, which catches login pages. If all of this fails, the popup asks the user to pick the file that was just downloaded. The website page `/test-interactions/` has every case with the expected result.
 
 The extension never repeats a fetch automatically, because some links work once.
 

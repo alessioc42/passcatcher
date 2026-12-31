@@ -249,6 +249,7 @@ function renderSendView() {
   $('cancel').hidden = !busy;
   $('remove').hidden = !item;
   $('other').hidden = !item || isTab;
+  $('file-hint').hidden = !(state.fileAccess === 'off' && item?.downloaded && current === 'pick');
 }
 
 function renderPhonesView() {
@@ -257,6 +258,7 @@ function renderPhonesView() {
   $('pair').disabled = state.pairing.state === 'pairing';
   $('pair-form').hidden = !(noPhone() || pairingAnother);
   $('pair-another').hidden = !$('pair-form').hidden;
+  $('file-settings').hidden = state.fileAccess !== 'off' || !$('pair-form').hidden;
   const list = $('phone-list');
   list.hidden = state.phones.length === 0 || pairingAnother;
   const shape = JSON.stringify(state.phones);
@@ -337,6 +339,14 @@ $('choose').addEventListener('click', async () => {
   await api.tabs.create({ url: api.runtime.getURL(`popup.html?file=${selectedId ?? ''}`) });
   window.close();
 });
+
+// Only the user can change this, on the browser's page about the extension.
+for (const id of ['file-access', 'file-settings']) {
+  $(id).addEventListener('click', async () => {
+    await api.tabs.create({ url: `chrome://extensions/?id=${api.runtime.id}` });
+    window.close();
+  });
+}
 
 async function takeFile(file) {
   if (!file || !isTab) return;

@@ -64,7 +64,7 @@
     "message": "Bereit zum Senden."
   },
   "statusReadyFetch": {
-    "message": "Bereit zum Senden. Dein Browser fragt eventuell nach Zugriff auf die Website, um den Pass zu laden."
+    "message": "Bereit zum Senden. Dein Browser fragt eventuell nach Zugriff auf die Website, um den Pass zu holen."
   },
   "statusFetching": {
     "message": "Pass wird heruntergeladen …"
@@ -93,7 +93,7 @@
     "message": "Nach 15 Minuten gelöscht. Wähle den Pass erneut aus."
   },
   "pickDownloaded": {
-    "message": "Wähle die heruntergeladene Datei aus. Meist liegt sie im Download-Ordner."
+    "message": "Der Browser lässt die Erweiterung diesen Download nicht lesen. Wähle die heruntergeladene Datei aus, meist liegt sie im Download-Ordner."
   },
   "pickLink": {
     "message": "Dieser Link kann hier nicht geladen werden. Lade die Datei im Browser herunter und wähle sie dann aus."
@@ -263,5 +263,14 @@
   },
   "pairAnother": {
     "message": "Weiteres Handy koppeln"
+  },
+  "fileAccessHint": {
+    "message": "Das lässt sich vermeiden. Schalte für diese Erweiterung einmal „Zugriff auf Datei-URLs zulassen“ ein. Dann liest sie heruntergeladene Pässe selbst. Lade diesen Pass danach erneut herunter."
+  },
+  "fileAccessOpen": {
+    "message": "Einstellung öffnen"
+  },
+  "fileAccessSettings": {
+    "message": "Heruntergeladene Pässe lesen, ohne nach der Datei zu fragen …"
   }
 }

@@ -61,6 +61,7 @@ The optional receiver accepts passes from a paired browser extension on the same
 - **Listening:** only while the receive screen is visible, on one private IPv4 address, for at most 5 minutes. It accepts only private addresses and browser extension origins. Someone on the network can see that a phone is listening and can disturb a transfer, but cannot read or change it.
 - **Confirmation:** the phone shows the sender, title, issuer and number of passes, never a barcode, number or seat. The issuer is what the pass states and is not verified.
 - **Storage:** paired secrets are encrypted with a separate Android Keystore key. The browser stores its copy as a key that scripts cannot export. Malware with access to the browser profile can still use it.
+- **Reading downloads:** in Chromium the extension reads the finished file from disk if the user turns on **Allow access to file URLs** for it. Otherwise, and always in Firefox, it fetches the pass again after asking for access to the site. That cannot work for links that work once, answers to forms and files that a page has already deleted. There the user picks the downloaded file.
 - **Limits:** 16 MiB per file, 8 paired browsers, one waiting pass. IPv4 only. No support for proxies or for networks that isolate devices from each other.
 - **Verified on:** an Android 16 emulator with a forwarded port, including the complete path from headless Chromium and Firefox. Real Wi-Fi, hotspots, VPNs and GrapheneOS have not been tested yet.
 

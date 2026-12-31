@@ -2,7 +2,7 @@
 // No browser APIs here: background.js passes in what is needed.
 
 import { looksLikeZip } from './detect.js';
-import { originPattern } from './handoff.js';
+import { isInline, originPattern, siteOf } from './handoff.js';
 import { CompanionError, MAX_ARCHIVE_BYTES, newTransferId } from './protocol.js';
 
 export const KEEP_MILLIS = 15 * 60_000;
@@ -11,6 +11,8 @@ const FETCH_TIMEOUT_MILLIS = 60_000;
 // The hello request gives up after 5 s. An attempt that runs longer is uploading.
 const UPLOADING_MILLIS = 5500;
 const MAX_ITEMS = 10;
+/** What needs neither access to a site nor the user's help: a file on disk, or one inside its URL. */
+const isDirect = (item) => item.download !== null || isInline(item.url);
 const BUSY = ['asking', 'fetching', 'sending', 'waiting'];
 
 /**
@@ -23,9 +25,12 @@ export class Transfers {
   #phonesLoaded = false;
   #nextId = Date.now(); // Ids of an earlier run of the background must not come back.
 
-  /** `changed` is called after every change, `hasAccess(origin)` tells whether a site may be fetched. */
-  constructor({ send, fetchPass, listPhones, hasAccess, changed, expired }) {
-    Object.assign(this, { send, fetchPass, listPhones, hasAccess, changed, expired });
+  /**
+   * `changed` is called after every change, `hasAccess(origin)` tells whether a site may be fetched and
+   * `readDownload(id, ...)` reads a finished download from disk.
+   */
+  constructor({ send, fetchPass, readDownload, listPhones, hasAccess, changed, expired }) {
+    Object.assign(this, { send, fetchPass, readDownload, listPhones, hasAccess, changed, expired });
   }
 
   get size() {
@@ -48,8 +53,8 @@ export class Transfers {
         host: item.host,
         filename: item.filename,
         downloaded: item.downloaded,
-        ready: item.kind === 'text' || item.bytes !== null,
-        origin: item.bytes ? null : item.origin,
+        ready: item.kind === 'text' || item.bytes !== null || isDirect(item),
+        origin: item.bytes || isDirect(item) ? null : item.origin,
         state: item.state,
         reason: item.reason,
         phoneId: this.#phoneFor(item)?.id ?? null,
@@ -89,7 +94,8 @@ export class Transfers {
       id: (this.#nextId += 1),
       kind: content.kind,
       text: content.text ?? null,
-      url: origin ? content.url : null,
+      url: origin || isInline(content.url) ? content.url : null,
+      download: content.download ?? null,
       origin,
       host: hostOf(content.url ?? content.text),
       filename: content.filename ?? null,
@@ -115,7 +121,7 @@ export class Transfers {
     const item = this.#find(id);
     const open = ['idle', 'pick', 'asking', 'error'].includes(item?.state);
     if (!open || item.kind !== 'file') return this.add({ kind: 'file', bytes, filename });
-    Object.assign(item, { bytes, filename: filename ?? item.filename, url: null, origin: null });
+    Object.assign(item, { bytes, filename: filename ?? item.filename, url: null, origin: null, download: null });
     this.#rest(item);
     return id;
   }
@@ -136,7 +142,7 @@ export class Transfers {
 
   /** The resting state for what the item has. */
   #rest(item, reason = '') {
-    if (item.kind === 'file' && !item.bytes && !item.url) this.#set(item, 'pick', 'no_url');
+    if (item.kind === 'file' && !item.bytes && !item.url && item.download === null) this.#set(item, 'pick', 'no_url');
     else this.#set(item, 'idle', reason);
   }
 
@@ -153,6 +159,8 @@ export class Transfers {
     item.phoneId = phone.id; // From now on it never moves to another phone by itself.
     if (item.kind === 'text' || item.bytes) {
       this.#deliver(item, newTransferId());
+    } else if (isDirect(item)) {
+      await this.#fetch(item);
     } else if (item.url) {
       this.#set(item, 'asking');
       await this.#continueWithAccess(item);
@@ -183,13 +191,21 @@ export class Transfers {
     this.#set(item, 'fetching');
     try {
       const signal = AbortSignal.any([job.abort.signal, AbortSignal.timeout(FETCH_TIMEOUT_MILLIS)]);
-      const { bytes, filename } = await this.fetchPass(item.url, { maxBytes: MAX_ARCHIVE_BYTES, signal });
+      const { bytes, filename } = item.download !== null
+        ? await this.readDownload(item.download, { maxBytes: MAX_ARCHIVE_BYTES, signal })
+        : await this.fetchPass(item.url, { maxBytes: MAX_ARCHIVE_BYTES, signal });
       if (item.job !== job) return;
       item.bytes = bytes;
       item.filename = filename ?? item.filename;
     } catch (error) {
       if (item.job !== job) return;
       item.job = null;
+      const moved = item.download !== null && (error.reason ?? 'fetch') === 'fetch';
+      item.download = null;
+      if (moved) { // The file is no longer where it was. The site may still have it.
+        this.#rest(item);
+        return;
+      }
       // Some links work once. The URL is not tried again.
       item.url = null;
       item.origin = null;
@@ -318,7 +334,7 @@ export class Transfers {
 
 function hostOf(url) {
   try {
-    return new URL(url).hostname || null;
+    return new URL(siteOf(url)).hostname || null;
   } catch {
     return null;
   }

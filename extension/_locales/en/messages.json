@@ -64,7 +64,7 @@
     "message": "Ready to send."
   },
   "statusReadyFetch": {
-    "message": "Ready to send. Your browser may ask for access to the site to download the pass."
+    "message": "Ready to send. Your browser may ask for access to the site to get the pass."
   },
   "statusFetching": {
     "message": "Downloading the pass …"
@@ -93,7 +93,7 @@
     "message": "Cleared after 15 minutes. Choose the pass again."
   },
   "pickDownloaded": {
-    "message": "Choose the downloaded file. It is usually in your Downloads folder."
+    "message": "The browser does not let the extension read this download. Choose the downloaded file, usually in your Downloads folder."
   },
   "pickLink": {
     "message": "This link cannot be downloaded here. Download the file in your browser, then choose it."
@@ -263,5 +263,14 @@
   },
   "pairAnother": {
     "message": "Pair another phone"
+  },
+  "fileAccessHint": {
+    "message": "You can avoid this. Turn on “Allow access to file URLs” for this extension once, and it reads the passes you download by itself. Then download this pass again."
+  },
+  "fileAccessOpen": {
+    "message": "Open the setting"
+  },
+  "fileAccessSettings": {
+    "message": "Read downloaded passes without asking for the file …"
   }
 }

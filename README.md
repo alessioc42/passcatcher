@@ -92,9 +92,11 @@ A browser extension on your computer catches a wallet pass and sends it to PassC
 3. Download a pass on the computer. The extension opens by itself, or shows a number on its button. Choose **Send**.
 4. PassCatcher shows the title and issuer. The pass is saved only after you tap **Import**.
 
+In Chrome and other Chromium browsers, turn on **Allow access to file URLs** in the extension's details once. The extension then reads each downloaded pass directly. Without it, and in Firefox, it asks for access to the website and downloads the pass a second time. If the link works only once, you choose the downloaded file yourself.
+
 PassCatcher listens only while that screen is open, for at most 5 minutes. Both devices must be on the same Wi-Fi or hotspot. Guest networks and always-on VPNs often block the connection. See [the protocol](docs/companion-protocol.md) and [the limits](CAPABILITIES.md#6-browser-companion-unreleased).
 
-To try it, run `./build.sh` and `python3 scripts/build_extension.py`. Then load `build/extension/chromium` under `chrome://extensions` (**Load unpacked**) or `build/extension/firefox/manifest.json` under `about:debugging` (**Load Temporary Add-on**).
+To try it, install the app from `./build.sh` and run `./run-browser.sh` or `./run-browser.sh firefox`. It opens a browser with its own profile, the extension pinned to the toolbar, and a [test page](website/README.md#test-page) with made-up passes for the extension and the app. To load it into your own browser, run `python3 scripts/build_extension.py`, then load `build/extension/chromium` under `chrome://extensions` (**Load unpacked**) or `build/extension/firefox/manifest.json` under `about:debugging` (**Load Temporary Add-on**).
 
 ## Android / GrapheneOS Setup
 
@@ -141,4 +143,4 @@ The publisher increments the version code once per new version, runs the full re
 
 **Current status (`v1.9.3` / code `13`):** All 800 host assertions passed. Two clean release builds produced identical APKs, and all 9 instrumentation tests passed on an Android 16 (API 36) emulator. Physical GrapheneOS device instrumentation has not been run yet (`liveDeviceInstrumentation: false`).
 
-**Browser companion (unreleased):** 1315 host assertions, 59 protocol and extension tests, 33 tests in headless Chromium and Firefox, all 10 instrumentation tests and the complete path from both browsers into the app passed. Android tests ran on an API 36 emulator, not on a physical phone.
+**Browser companion (unreleased):** 1315 host assertions, 64 protocol and extension tests, 36 tests in headless Chromium and Firefox, all 10 instrumentation tests and the complete path from both browsers into the app passed. Android tests ran on an API 36 emulator, not on a physical phone.

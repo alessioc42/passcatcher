@@ -14,7 +14,7 @@ afterEach(() => {
 
 /** `answers` are returned by send one after another, the last one again and again. */
 function setup({ answers = ['received'], access = true, phones = ['one'] } = {}) {
-  const rig = { sent: [], fetched: [], phones: phones.map((id) => ({ id, name: id, address: `${id}:1`, key: {}, createdAt: 1 })), access, expired: 0 };
+  const rig = { sent: [], fetched: [], read: [], phones: phones.map((id) => ({ id, name: id, address: `${id}:1`, key: {}, createdAt: 1 })), access, expired: 0 };
   rig.transfers = new Transfers({
     send: async (what) => {
       rig.sent.push(what);
@@ -27,6 +27,11 @@ function setup({ answers = ['received'], access = true, phones = ['one'] } = {})
       if (rig.fetching) await rig.fetching;
       signal.throwIfAborted();
       if (rig.fetchError) throw Object.assign(new Error(), { reason: rig.fetchError });
+      return { bytes: ZIP, filename: null };
+    },
+    readDownload: async (id) => {
+      rig.read.push(id);
+      if (rig.readError) throw Object.assign(new Error(), { reason: rig.readError });
       return { bytes: ZIP, filename: null };
     },
     listPhones: async () => rig.phones,
@@ -307,4 +312,52 @@ test('nothing starts without a phone', async () => {
   const id = rig.transfers.add(PASS);
   await rig.transfers.start(id);
   assert.deepEqual([rig.states(), rig.fetched, rig.sent], [['idle'], [], []]);
+});
+
+test('a finished download is read from disk without asking the site', async () => {
+  const rig = setup({ access: false });
+  await rig.transfers.loadPhones();
+  const id = rig.transfers.add({ ...PASS, download: 7 });
+  assert.deepEqual([rig.item(id).ready, rig.item(id).origin, rig.item(id).host], [true, null, 'shop.example']);
+  await rig.transfers.start(id);
+  await flush();
+  assert.deepEqual([rig.states(), rig.read, rig.fetched], [['sent'], [7], []]);
+});
+
+test('if the file is gone the site is next, but not if the file is no pass', async () => {
+  const rig = setup();
+  await rig.transfers.loadPhones();
+  rig.readError = 'fetch';
+  const id = rig.transfers.add({ ...PASS, download: 7 });
+  await rig.transfers.start(id);
+  assert.deepEqual([rig.states(), rig.item(id).origin, rig.fetched], [['idle'], 'https://shop.example/*', []]);
+  await rig.transfers.start(id);
+  await flush();
+  assert.deepEqual([rig.states(), rig.read.length, rig.fetched.length], [['sent'], 1, 1]);
+
+  const unknown = rig.transfers.add({ ...PASS, url: null, download: 8 });
+  await rig.transfers.start(unknown);
+  assert.equal(rig.item(unknown).state, 'pick');
+
+  rig.readError = 'not_zip';
+  const wrong = rig.transfers.add({ ...PASS, download: 9 });
+  await rig.transfers.start(wrong);
+  assert.deepEqual([rig.item(wrong).state, rig.item(wrong).reason, rig.item(wrong).origin], ['pick', 'not_zip', null]);
+});
+
+test('a file made by a page belongs to the site of that page', async () => {
+  const rig = setup();
+  const id = rig.transfers.add({ ...PASS, url: 'blob:https://shop.example:8443/1' });
+  assert.deepEqual([rig.item(id).host, rig.item(id).origin, rig.item(id).ready], ['shop.example', 'https://shop.example/*', false]);
+});
+
+test('a file inside its own URL needs no access', async () => {
+  const rig = setup({ access: false });
+  await rig.transfers.loadPhones();
+  const url = 'data:application/octet-stream;base64,UEsDBA==';
+  const id = rig.transfers.add({ ...PASS, url });
+  assert.deepEqual([rig.item(id).ready, rig.item(id).origin, rig.item(id).state], [true, null, 'idle']);
+  await rig.transfers.start(id);
+  await flush();
+  assert.deepEqual([rig.states(), rig.fetched], [['sent'], [url]]);
 });

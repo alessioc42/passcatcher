@@ -3,10 +3,10 @@
 // numbers of downloads that have been looked at, and whether a pass was being kept.
 
 import { api } from './lib/api.js';
-import { isPassDownload } from './lib/detect.js';
-import { fetchPass } from './lib/fetchpass.js';
+import { isPassDownload, looksLikeZip } from './lib/detect.js';
+import { PassFileError, fetchPass } from './lib/fetchpass.js';
 import { truncateUtf8 } from './lib/format.js';
-import { downloadHandoff, linkHandoff, typedHandoff } from './lib/handoff.js';
+import { downloadHandoff, fileUrl, linkHandoff, originPattern, typedHandoff } from './lib/handoff.js';
 import { t } from './lib/i18n.js';
 import * as pairings from './lib/pairings.js';
 import { CompanionError, pair, parseAddress, send } from './lib/protocol.js';
@@ -39,17 +39,29 @@ let keepAlive;
 
 const transfers = new Transfers({
   send,
-  fetchPass,
+  fetchPass: (url, options) => (url.startsWith('blob:') ? readBlob(url, options) : fetchPass(url, options)),
+  readDownload,
   listPhones: pairings.list,
   hasAccess: (origin) => api.permissions.contains({ origins: [origin] }),
   changed: publish,
   expired: () => { notice = 'expired'; },
 });
 
+/**
+ * Whether finished downloads can be read from disk: `on`, `off` (the user can turn it on) or `none` (Firefox has no
+ * such thing). Changing it restarts the extension, so asking once is enough.
+ */
+let fileAccess = 'none';
+const fileAccessKnown = (async () => {
+  if (!api.runtime.getManifest().host_permissions?.includes('file:///*')) return;
+  fileAccess = await api.extension.isAllowedFileSchemeAccess() ? 'on' : 'off';
+  publish();
+})().catch(() => {});
+
 /** `select` is the item that this window has just added. */
 function post(port, select) {
   try {
-    port.postMessage({ ...transfers.snapshot(), pairing, notice, storageFailed, select });
+    port.postMessage({ ...transfers.snapshot(), pairing, notice, storageFailed, fileAccess, select });
   } catch {
     windows.delete(port); // It is closing.
   }
@@ -107,6 +119,63 @@ function receive(handoff) {
   notice = null;
   transfers.add(handoff);
   showPopup();
+}
+
+// ---- Getting the file ----
+
+/** Waits for the download to finish, then reads the file. Never touches any other file. */
+async function readDownload(id, { maxBytes, signal }) {
+  for (;;) {
+    signal.throwIfAborted();
+    const [item] = await api.downloads.search({ id });
+    if (!item || item.state === 'interrupted') throw new PassFileError('fetch');
+    if (item.state === 'complete') {
+      if (item.fileSize > maxBytes) throw new PassFileError('too_large');
+      return fetchPass(fileUrl(item.filename), { maxBytes, signal });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+}
+
+/** Runs in a page of the site: only that can read what it has made. Returns base64, the size if too large, or null. */
+async function readInPage(url, maxBytes) {
+  try {
+    const blob = await (await fetch(url)).blob();
+    if (blob.size > maxBytes) return blob.size;
+    return await new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result.slice(reader.result.indexOf(',') + 1));
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return null; // Made by another tab, or already deleted.
+  }
+}
+
+/** A file that a page has made itself. Works as long as the page is open and has not deleted it. */
+async function readBlob(url, { maxBytes, signal }) {
+  for (const tab of await api.tabs.query({ url: originPattern(url) })) {
+    const results = await api.scripting.executeScript({
+      target: { tabId: tab.id, allFrames: true }, func: readInPage, args: [url, maxBytes],
+    }).catch(() => []);
+    signal.throwIfAborted();
+    const found = results.map(({ result }) => result).find((result) => typeof result === 'string' || result > 0);
+    if (typeof found === 'number') throw new PassFileError('too_large');
+    if (found === undefined) continue;
+    const bytes = bytesFrom(found);
+    if (!looksLikeZip(bytes)) throw new PassFileError('not_zip');
+    return { bytes, filename: null };
+  }
+  throw new PassFileError('fetch');
+}
+
+// Chromium cannot pass bytes between pages of an extension, only text.
+function bytesFrom(base64) {
+  const text = atob(base64);
+  const bytes = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i += 1) bytes[i] = text.charCodeAt(i);
+  return bytes;
 }
 
 // ---- Commands from the popup ----
@@ -176,12 +245,8 @@ const commands = {
     sender = port;
     return transfers.start(addFrom(port, () => transfers.add(typedHandoff(text))), phoneId);
   },
-  // Chromium cannot pass bytes between pages of an extension, only text.
   file: ({ id, filename, data }, port) => {
-    const text = atob(data);
-    const bytes = new Uint8Array(text.length);
-    for (let i = 0; i < text.length; i += 1) bytes[i] = text.charCodeAt(i);
-    addFrom(port, () => transfers.addFile(id, bytes, filename));
+    addFrom(port, () => transfers.addFile(id, bytesFrom(data), filename));
   },
   pair: pairPhone,
   forgetPairing: () => {
@@ -271,7 +336,8 @@ async function consider(item, seen) {
   if (isPassDownload(item) && (item.filename || item.state === 'complete')) {
     seen.set(item.id, 'done');
     await saveSeen(seen);
-    receive(downloadHandoff(item));
+    await fileAccessKnown;
+    receive(downloadHandoff(item, fileAccess === 'on'));
   } else {
     seen.set(item.id, 'watching');
     await saveSeen(seen);
