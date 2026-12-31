@@ -1,15 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">PassCatcher</string>
-    <string name="btn_links">Links</string>
-    <string name="btn_play_services_links">Play Services Links</string>
     <string name="btn_github">GitHub</string>
     <string name="btn_open_file">Open file</string>
     <string name="btn_help">Help</string>
     <string name="btn_intercept">Import</string>
     <string name="btn_retry">Retry</string>
     <string name="btn_dismiss">Dismiss</string>
-    <string name="btn_back">← Back</string>
+    <string name="btn_back">Back</string>
     <string name="btn_delete">Delete</string>
     <string name="btn_prev_ticket">← Prev</string>
     <string name="btn_next_ticket">Next →</string>
@@ -30,16 +28,15 @@
     <string name="btn_retry_hero">Retry hero image</string>
     <string name="btn_recover">Inspect</string>
     <string name="btn_export_json">Export</string>
-    <string name="label_paste_input">Add a pass</string>
     <string name="hint_paste_input">Paste a wallet link</string>
     <string name="section_passes">Saved passes</string>
-    <string name="section_fields">PASS FIELDS</string>
-    <string name="section_inspector">INTERCEPTION INSPECTOR</string>
+    <string name="section_fields">Pass fields</string>
+    <string name="section_inspector">Where it came from</string>
     <string name="empty_title">No saved passes yet</string>
     <string name="untitled_pass">Untitled Pass</string>
     <string name="default_pass_title">Intercepted Pass</string>
     <string name="help_title">How to use PassCatcher</string>
-    <string name="help_body">1. Share any wallet link or .pkpass file to PassCatcher from your browser, email, or file manager.\n\n2. Tap \"Open file\" to pick a local .pkpass, .pkpasses, .espass, or .order file via Android\'s file picker.\n\n3. Tap \"Links\" to enable supported domains in Android\'s Open by default settings.\n\n4. Passes are parsed offline without Apple Wallet or Google Wallet. Signatures are not cryptographically verified. Samsung and Huawei links are encrypted by their vendors and shown as read-only header metadata.</string>
+    <string name="help_body">1. Tap a supported wallet link, or share any wallet link or .pkpass file to PassCatcher from your browser, email, or file manager. You can also paste a link into the field at the top.\n\n2. The folder icon opens a local .pkpass, .pkpasses, .espass, or .order file via Android\'s file picker.\n\n3. The bar at the bottom shows whether wallet links open here. Tap it to reach the Android settings for them.\n\n4. Passes are parsed offline without Apple Wallet or Google Wallet. Signatures are not cryptographically verified. Samsung and Huawei links are encrypted by their vendors and shown as read-only header metadata.</string>
     <string name="unverified_badge">Signature not verified</string>
     <string name="badge_expired">Expired</string>
     <string name="badge_voided">Voided</string>
@@ -52,8 +49,6 @@
     <string name="a11y_code128">Ticket Code 128 barcode. Double tap to enlarge fullscreen.</string>
     <string name="a11y_fullscreen_barcode">Fullscreen ticket barcode. Tap anywhere to close.</string>
     <string name="a11y_expand_code_label">Tap to view full barcode text</string>
-    <string name="status_importing">Processing wallet pass…</string>
-    <string name="status_importing_queued">Processing wallet pass… (%1$d queued)</string>
     <string name="status_loading">Loading pass…</string>
     <string name="status_loading_barcode">Generating barcode…</string>
     <string name="status_loading_json">Loading…</string>
@@ -79,8 +74,8 @@
     <string name="toast_recovery_recovered">Skipped records that became readable again</string>
     <string name="label_redacted_url">Redacted URL</string>
     <string name="label_wallet_url">Wallet URL</string>
-    <string name="label_decoded_payload_json">Decoded Payload JSON</string>
-    <string name="label_jwt_header_json">JWT / JWE Header JSON (Unverified)</string>
+    <string name="label_decoded_payload_json">Decoded data</string>
+    <string name="label_jwt_header_json">JWT / JWE header</string>
     <string name="label_no_raw_json">(No raw JSON stored)</string>
     <string name="label_json_truncated">\n… (truncated for display; use Copy for full JSON)</string>
     <string name="label_barcode_full_text_title">Barcode Text</string>
@@ -94,7 +89,6 @@
     <string name="inspector_filename">Filename</string>
     <string name="inspector_original_url">Original URL</string>
     <string name="inspector_redirect_chain">Redirect Chain</string>
-    <string name="inspector_archive_contents">Archive Contents (%1$d)</string>
     <string name="confirm_delete_title">Delete pass?</string>
     <string name="confirm_delete_msg">This permanently removes the pass and its cached images from PassCatcher.</string>
     <string name="confirm_copy_secret_title">Copy sensitive data?</string>
@@ -131,9 +125,6 @@
     <string name="btn_paste">Paste</string>
     <string name="clipboard_no_text">No text on the clipboard</string>
     <string name="clipboard_text_too_long">Clipboard text is too long</string>
-    <string name="configure_wallet">Configure %1$s Wallet</string>
-    <string name="wallet_passthrough">%1$s · Pass-through on</string>
-    <string name="wallet_forward">%1$s · Auto-forward on</string>
     <string name="error_no_file_picker">No system file picker available.</string>
     <string name="error_open_link_settings">Open Settings → Apps → PassCatcher → Open by default.</string>
     <string name="error_network_hint">Network unavailable or blocked (check GrapheneOS Network permission if fetching a remote link). Local files and Google Wallet JWT links work offline.</string>
@@ -157,8 +148,8 @@
     <string name="err_unexpected">Could not process wallet pass.</string>
 
     <plurals name="totp_refresh_seconds">
-        <item quantity="one">Rotating TOTP • refreshes in %1$d second</item>
-        <item quantity="other">Rotating TOTP • refreshes in %1$d seconds</item>
+        <item quantity="one">New code in %1$d second</item>
+        <item quantity="other">New code in %1$d seconds</item>
     </plurals>
     <plurals name="imported_bundle_count">
         <item quantity="one">Imported %1$d ticket</item>
@@ -173,8 +164,8 @@
         <item quantity="other">+%1$d more fields in JSON</item>
     </plurals>
     <plurals name="more_entries_count">
-        <item quantity="one">\n… +%1$d more entry</item>
-        <item quantity="other">\n… +%1$d more entries</item>
+        <item quantity="one">+%1$d more file</item>
+        <item quantity="other">+%1$d more files</item>
     </plurals>
     <plurals name="recovery_confirm_delete_msg">
         <item quantity="one">Recheck and permanently delete %1$d selected record? Any record that is readable again will be preserved.</item>
@@ -202,33 +193,21 @@
     <string name="btn_open_in_tutu">Open in Tutu</string>
     <string name="btn_open_bundle_in_tutu">Open all %1$d tickets in Tutu</string>
     <string name="btn_share_pkpass">Share .pkpass</string>
-    <string name="btn_share_pkpasses">Share all %1$d tickets (.pkpasses)</string>
-    <string name="btn_share_pkpasses_short">Share all %1$d</string>
     <string name="btn_save_pkpass">Save .pkpass</string>
-    <string name="btn_save_pkpasses_short">Save all %1$d</string>
-    <string name="btn_save_pkpasses_title">Save .pkpasses bundle</string>
     <string name="btn_save">Save</string>
     <string name="confirm_save_pass">The saved pass archive is unencrypted and may contain private ticket codes and access tokens. Save it only to a trusted location.</string>
     <string name="toast_save_pass_ok">Pass archive saved</string>
     <string name="toast_save_pass_failed">Could not save pass archive</string>
     <string name="status_preparing_tutu">Preparing .pkpass…</string>
-    <string name="tutu_dialog_title">Tutu Companion Mode</string>
     <string name="tutu_status_verified">Detected verified Tutu Wallet (%1$s)</string>
     <string name="tutu_status_verified_walt">Detected verified Walt Wallet (%1$s)</string>
     <string name="tutu_status_unverified">Refusing auto-forward: %1$s does not match the official Tutu signing certificate.</string>
-    <string name="tutu_status_not_installed">Tutu Wallet (is.tutu.app) is not installed on this device. Install from tutu.is/downloads to enable automatic handoff.</string>
     <string name="tutu_local_only">PassCatcher only</string>
     <string name="tutu_both">Both apps</string>
     <string name="tutu_wallet_only">%1$s only</string>
-    <string name="tutu_mode_off">Off</string>
-    <string name="tutu_mode_auto_forward">Auto-forward</string>
-    <string name="tutu_mode_no_local_copy">No local copy</string>
     <string name="tutu_mode_off_desc">Passes stay in PassCatcher only.</string>
     <string name="tutu_mode_auto_forward_desc">Forward static passes to %1$s and keep a copy.</string>
     <string name="tutu_mode_no_local_copy_desc">Forward static passes to %1$s without saving locally.</string>
-    <string name="toast_tutu_auto_enabled">Tutu auto-forward enabled</string>
-    <string name="toast_tutu_passthrough_enabled">Tutu no local copy enabled</string>
-    <string name="toast_tutu_auto_disabled">Tutu auto-forward disabled</string>
     <string name="toast_tutu_launch_failed">Could not open Tutu Wallet.</string>
     <string name="toast_tutu_package_failed">Could not prepare .pkpass package.</string>
     <string name="toast_tutu_unverified_signer">Installed Tutu package has an unexpected signing certificate; direct auto-forward is disabled.</string>
@@ -238,8 +217,6 @@
     <string name="tutu_ineligible_thin_jwt">Thin Google Wallet JWT contains only an object ID (no pass data to send to Tutu).</string>
     <string name="tutu_ineligible_generic">This pass cannot be exported to Tutu and stays in PassCatcher.</string>
     <string name="fwd_still_fetching">Still fetching…</string>
-    <string name="fwd_preparing">Preparing .pkpass package</string>
-    <string name="fwd_preparing_queued">Preparing .pkpass package (%1$d queued)</string>
     <string name="fwd_fetch_and_forward">Fetch &amp; forward</string>
     <string name="fwd_failed_title">Couldn\'t forward</string>
     <string name="fwd_blocked_title">Stays in PassCatcher</string>
@@ -248,22 +225,8 @@
     <string name="fwd_success_kept">Copy kept in PassCatcher</string>
     <string name="fwd_open_pass">Open pass</string>
     <string name="fwd_close">Close</string>
-    <string name="setup_title">Set up automatic links</string>
-    <string name="setup_subtitle">Allow wallet links to open automatically in PassCatcher.</string>
-    <string name="setup_links_title">Supported links (%1$d/%2$d enabled)</string>
-    <string name="setup_links_desc">Enable supported domains under Open by default so wallet links open here instead of your browser.</string>
-    <string name="setup_open_links">Open Links settings</string>
-    <string name="setup_play_services_name">Google Play services</string>
-    <string name="setup_google_wallet_name">Google Wallet</string>
-    <string name="setup_play_title">%1$s currently handles pay.google.com</string>
-    <string name="setup_play_desc">To intercept one-tap Google Wallet links, turn off \"Open supported links\" for %1$s. You can also skip this and use Share → PassCatcher.</string>
-    <string name="setup_open_app_settings">Open app settings</string>
-    <string name="setup_done">Got it</string>
     <string name="more_options">More options</string>
-    <string name="link_count">Links (%1$d/%2$d)</string>
-    <string name="link_count_a11y">Links, %1$d of %2$d domains enabled</string>
     <string name="empty_hint">You can also share a link from your browser.</string>
-    <string name="hide_processing">Hide and continue</string>
     <string name="handoff_unsaved">Tutu could not open this pass. No local copy was saved. Retry or discard the pending pass.</string>
     <string name="discard_handoff">Discard pass</string>
     <string name="tutu_barcode_loss">Tutu cannot preserve this barcode. The pass stays in PassCatcher.</string>
@@ -316,5 +279,58 @@
     <plurals name="companion_count">
         <item quantity="one">%1$d pass</item>
         <item quantity="other">%1$d passes</item>
+    </plurals>
+    <string name="section_archive">Archive contents</string>
+    <string name="section_json_desc">Payload as JSON</string>
+    <string name="section_jwt_desc">Unverified</string>
+    <string name="a11y_expanded">Open</string>
+    <string name="a11y_collapsed">Closed</string>
+    <string name="catch_processing">Catching the pass…</string>
+    <string name="catch_failed">Couldn\'t catch this pass</string>
+    <string name="catch_saved">Saved in PassCatcher</string>
+    <string name="card_position">%1$d of %2$d</string>
+    <string name="card_rotating">Rotating code</string>
+    <string name="forward_change">Change</string>
+    <string name="forward_stay">Passes stay here</string>
+    <string name="forward_both">To %1$s, with a copy here</string>
+    <string name="forward_wallet_only">To %1$s, no copy here</string>
+    <string name="btn_open_bundle_in_tutu_short">Open all %1$d</string>
+    <string name="group_question">This ticket belongs to a group of %1$d.</string>
+    <string name="group_all">All %1$d tickets</string>
+    <string name="group_this">This ticket</string>
+    <string name="links_all">All links open here</string>
+    <string name="links_all_desc">%1$d of %2$d domains are on</string>
+    <string name="links_some">%1$d of %2$d links open here</string>
+    <string name="links_none">Links don\'t open here</string>
+    <string name="links_none_desc">Supported links are turned off</string>
+    <string name="links_google_first">Google links open elsewhere</string>
+    <string name="links_google_first_desc">%1$s opens them first</string>
+    <string name="links_unknown">Links</string>
+    <string name="links_unknown_desc">Which links open here</string>
+    <string name="links_supported">Supported links</string>
+    <string name="links_count">%1$d of %2$d on</string>
+    <string name="links_turned_off">Turned off</string>
+    <string name="links_play_services">Play services</string>
+    <string name="links_google_wallet">Google Wallet</string>
+    <string name="links_google_takes">Takes Google links</string>
+    <string name="links_google_ok">Not in the way</string>
+    <string name="links_settings">Settings</string>
+    <string name="links_turn_on">Turn on</string>
+    <string name="links_fix">Fix</string>
+    <plurals name="catch_queued">
+        <item quantity="one">%1$d more is waiting</item>
+        <item quantity="other">%1$d more are waiting</item>
+    </plurals>
+    <plurals name="links_some_desc">
+        <item quantity="one">%1$d domain is off</item>
+        <item quantity="other">%1$d domains are off</item>
+    </plurals>
+    <plurals name="field_count">
+        <item quantity="one">%1$d field</item>
+        <item quantity="other">%1$d fields</item>
+    </plurals>
+    <plurals name="file_count">
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
     </plurals>
 </resources>

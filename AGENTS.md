@@ -73,12 +73,16 @@ Signing credentials **must live outside the repo** (default dir: `${XDG_DATA_HOM
 All app code lives in `src/main/java/dev/alessioc42/passcatcher/`:
 
 - **Entry & UI (programmatic views, no XML layouts):**
-  - `MainActivity.java`: launcher, intent receiver (`VIEW` / `SEND`), SAF file picker, import queue listener, link settings shortcut, recovery banner/dialog, Tutu Companion dialog.
-  - `PassDetailActivity.java`: ticket card renderer, bundle Prev/Next nav, redacted inspector, lazy raw JSON viewer, SAF JSON export, Apple/refetch update triggers, **Open in Tutu** / share `.pkpass` bar.
+  - `MainActivity.java`: launcher, intent receiver (`VIEW` / `SEND`), SAF file picker, import queue listener, overlapping pass list, recovery banner/dialog.
+  - `CatchField.java`: the field at the top. Takes a link and shows progress, questions, problems and results in place. Displays only, `PassCatcherApp` keeps the state.
+  - `ForwardChoice.java`: the sentence below it and the PassCatcher/both/Tutu choice.
+  - `LinksBar.java` / `LinkStatus.java`: the bar at the bottom for supported links and Play services.
+  - `TicketView.java`: the ticket card of the list and the pass page. Both share a transition name, so the card grows into the page.
+  - `PassDetailActivity.java`: ticket card, bundle Prev/Next nav, fold-out sections (fields, redacted source, archive, lazy JSON, JWT header), SAF JSON export, Apple/refetch update triggers, **Open in Tutu** / share `.pkpass` bar.
   - `PassDetailCoordinator.java`: async store/network operations for detail screen.
   - `PassImageLoader.java`: bounded async encrypted image decoder.
   - `BarcodePresentationController.java`: dedicated-executor barcode encoding, fullscreen brightness dialog, rotating TOTP refresh scheduling.
-  - `UiKit.java`: theme colors, window insets, `FLAG_SECURE` helpers, contrast helpers.
+  - `UiKit.java`: theme colors, buttons, motion (`EASE`, `SPRING`, `expand`), window insets, `FLAG_SECURE` helpers, contrast helpers.
   - `LocalizedStrings.java`: maps typed enums/errors/sections to `strings.xml` resources.
 - **App State & Import Pipeline:**
   - `PassCatcherApp.java`: app-scoped `PassStore`, `PassImportService`, `ioExecutor` (2 threads), `barcodeExecutor` (1 thread), FIFO import queue, rotation-surviving confirmation state.

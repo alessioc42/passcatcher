@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
-import { PACKAGE, PHONE, adb, appWindows, newCode, openReceiver, prepare, see, shell, tap } from './adb.mjs';
+import { PACKAGE, PHONE, adb, appWindows, leavePass, newCode, openReceiver, prepare, see, shell, tap } from './adb.mjs';
 import * as pcc from '../../../extension/lib/protocol.js';
 
 const realFetch = globalThis.fetch;
@@ -50,12 +50,14 @@ test('received pass waits for consent and survives rotation and leaving the app'
   await shell('input keyevent KEYCODE_HOME');
   await shell(`am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n ${PACKAGE}/dev.alessioc42.passcatcher.MainActivity`);
   await tap(/^Import$/);
+  await tap(/^Open pass$/);
+  await see(/^Pass fields$/);
   await see(new RegExp(json.description));
   assert.match(await shell('dumpsys activity activities | grep -m1 topResumedActivity'), /PassDetailActivity/, 'details opened');
 });
 
 test('declined link is not imported and the phone keeps listening', async () => {
-  await shell('input keyevent KEYCODE_BACK');
+  await leavePass();
   await openReceiver();
   const text = fixture('google_wallet_event.url').toString();
   assert.equal(await pcc.send({ address: PHONE, key, transferId: pcc.newTransferId(), text }), 'received');
@@ -80,10 +82,8 @@ sys.stdout.buffer.write(out.getvalue())`], { maxBuffer: 1 << 25 });
   await see(/^Large Ticket$/);
   const url = fixture('google_wallet_event.url').toString().trim();
   await shell(`am start -W -a android.intent.action.VIEW -n ${PACKAGE}/dev.alessioc42.passcatcher.MainActivity -d '${url}'`);
-  await see(/^← Back$/);
-  assert.match(await shell('dumpsys activity activities | grep -m1 topResumedActivity'), /PassDetailActivity/, 'link opened');
-  await shell('input keyevent KEYCODE_BACK');
-  await see(/^Large Ticket$/);
+  assert.ok(!texts(await see(/^Saved in PassCatcher$/)).includes('Large Ticket'), 'the link goes first');
+  await see(/^Large Ticket$/); // The message closes by itself.
 
   // Now one that asks first. The pass must stay away until that question is settled, also after a rotation.
   await shell(`am start -W -a android.intent.action.VIEW -n ${PACKAGE}/dev.alessioc42.passcatcher.MainActivity -d 'https://unknown-host.example/pass'`);
@@ -107,10 +107,9 @@ test('two windows of the app: the visible one is in charge', async () => {
   // NEW_TASK and MULTIPLE_TASK, as when a mail app keeps the link in its own window.
   await shell('input keyevent KEYCODE_HOME; sleep 1');
   await shell(`am start -W -f 0x18000000 -a android.intent.action.VIEW -n ${PACKAGE}/dev.alessioc42.passcatcher.MainActivity -d '${url}'`);
-  await see(/^← Back$/);
+  await see(/^Saved in PassCatcher$/);
   const second = await task();
   assert.notEqual(second, first);
-  await shell('input keyevent KEYCODE_BACK');
   await tap(/^Decline$/);
   await see(/^Waiting for a pass/);
 

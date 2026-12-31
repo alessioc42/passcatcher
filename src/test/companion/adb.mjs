@@ -59,6 +59,12 @@ export async function tap(pattern) {
   await shell(`input tap ${node.x} ${node.y}`);
 }
 
+/** From a pass back to the start page. Until it has closed, "am start" would only bring the task to the front. */
+export async function leavePass() {
+  await shell('input keyevent KEYCODE_BACK');
+  await see(/^Saved passes$/);
+}
+
 /** Opens the receive sheet the way the launcher shortcut does. */
 export const startReceiver = () => shell(`am start -W -n ${ACTIVITY} -a dev.alessioc42.passcatcher.action.RECEIVE`);
 

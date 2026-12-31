@@ -41,7 +41,7 @@ Android enables links **per domain**, while PassCatcher enforces the configured 
 3. Verify everything passes: `./test.sh` (includes registry validation and manifest/doc parity checks)
 4. Commit **`hosts.json`** and **`docs/hosts.md`** together — generated manifest filters and `GeneratedHosts.java` live only in `build/` and should not be committed.
 
-New domains take effect after an app update; users see the updated count right away on the **`Links (N/M)`** badge and can enable the new domain in Android's *Open by default* settings.
+New domains take effect after an app update; users see the updated count right away in the links bar at the bottom of the start page and can enable the new domain in Android's *Open by default* settings.
 
 ## Support Matrix
 
@@ -62,11 +62,11 @@ New domains take effect after an app update; users see the updated count right a
 
 **Google group tickets** share one original link. Revealing or copying it can give someone access to every ticket in the group. Deleting any ticket removes that link and disables provider refresh for the remaining tickets. You can still open them offline.
 
-**Links (N/M)** shows how many supported web domains are enabled. Tap it to change your selection. Privacy, Tutu Wallet and Help are in the **⋮** menu. You can share a pass without setting up automatic links. Drafts survive rotation in memory and disappear when Android ends the process.
+**The links bar** at the bottom shows whether wallet links open in PassCatcher. Tap it to unfold the Android settings for the supported domains and, if installed, for Google Play services. **The field** at the top takes a link, a file or a pass from your browser, and shows progress, questions and results in place. Privacy and Help are in the **⋮** menu. You can share a pass without setting up automatic links. Drafts survive rotation in memory and disappear when Android ends the process.
 
 ## Tutu Companion Mode
 
-Tutu accepts `.pkpass`/`.pkpasses` files but does not handle wallet URLs, Google JWTs, or `.espass`. Enable it via **⋮ → Tutu Wallet** on the home screen (optional **Pass-through mode** skips saving a copy in PassCatcher).
+Tutu accepts `.pkpass`/`.pkpasses` files but does not handle wallet URLs, Google JWTs, or `.espass`. While Tutu is installed, a sentence below the field says where passes go. Tap **Change** to choose **PassCatcher only**, **Both apps**, or **Tutu only** (saves no copy in PassCatcher).
 
 | Pass Type | Behavior | Clicks |
 |---|---|---|
@@ -87,7 +87,7 @@ Auto-forward pins Tutu's official signing certificate (`is.tutu.app`, legacy `is
 
 A browser extension on your computer catches a wallet pass and sends it to PassCatcher over your local network. There is no cloud service and no helper program. It is part of the development branch and not in a release yet.
 
-1. In PassCatcher, open **⋮ → Receive from browser**. The app shows its address and a one-time code.
+1. In PassCatcher, tap the computer icon in the field, or open **⋮ → Receive from browser**. The app shows its address and a one-time code.
 2. Click the extension's button in the browser toolbar and enter both. You do this once per browser.
 3. Download a pass on the computer. The extension opens by itself, or shows a number on its button. Choose **Send**.
 4. PassCatcher shows the title and issuer. The pass is saved only after you tap **Import**.
@@ -100,8 +100,8 @@ To try it, run `./build.sh` and `python3 scripts/build_extension.py`. Then load 
 
 Google Play Services holds verified ownership of `pay.google.com` / `pay.sandbox.google.com`, and Android only lets you toggle **Open supported links** all-or-nothing per app.
 
-- **Option A — One-tap `pay.google.com` interception (recommended):** Turn **Open supported links** **OFF** for **Google Play services** (and Google Wallet if installed), then add `pay.google.com` / `pay.sandbox.google.com` under PassCatcher → **Links → Add link**.
-- **Option B — Disable nothing:** Keep Play Services' toggle **ON**. Enable PassCatcher's non-Google domains under **Links** (*Open by default*), and use **Share → PassCatcher** for `pay.google.com` links.
+- **Option A — One-tap `pay.google.com` interception (recommended):** Turn **Open supported links** **OFF** for **Google Play services** (and Google Wallet if installed), then add `pay.google.com` / `pay.sandbox.google.com` under PassCatcher's **links bar → Supported links → Add link**.
+- **Option B — Disable nothing:** Keep Play Services' toggle **ON**. Enable PassCatcher's non-Google domains in the **links bar** (*Open by default*), and use **Share → PassCatcher** for `pay.google.com` links.
 
 ### What Option A Loses (29 Play Services Verified Links)
 
@@ -141,4 +141,4 @@ The publisher increments the version code once per new version, runs the full re
 
 **Current status (`v1.9.3` / code `13`):** All 800 host assertions passed. Two clean release builds produced identical APKs, and all 9 instrumentation tests passed on an Android 16 (API 36) emulator. Physical GrapheneOS device instrumentation has not been run yet (`liveDeviceInstrumentation: false`).
 
-**Browser companion (unreleased):** 1311 host assertions, 59 protocol and extension tests, 33 tests in headless Chromium and Firefox, all 10 instrumentation tests and the complete path from both browsers into the app passed. Android tests ran on an API 36 emulator, not on a physical phone.
+**Browser companion (unreleased):** 1315 host assertions, 59 protocol and extension tests, 33 tests in headless Chromium and Firefox, all 10 instrumentation tests and the complete path from both browsers into the app passed. Android tests ran on an API 36 emulator, not on a physical phone.

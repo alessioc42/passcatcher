@@ -98,6 +98,13 @@ final class LocalizedStrings {
         }
     }
 
+    /** The first line of a card. Some Google passes only name the service account that signed them. */
+    static String issuer(Context ctx, String organization, String subtitle, PassModel.SourceType source) {
+        if (organization != null && !organization.isEmpty() && !organization.contains("@")) return organization;
+        if (subtitle != null && !subtitle.isEmpty() && !subtitle.contains("@")) return subtitle;
+        return source(ctx, source);
+    }
+
     static String localizeSection(Context ctx, String section) {
         if (section == null) return ctx.getString(R.string.sec_details);
         switch (section) {

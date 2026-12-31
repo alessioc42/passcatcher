@@ -446,18 +446,16 @@ public final class PassCatcherTestRunner extends Instrumentation {
     }
 
     private void checkPendingLaunchCancelled(Activity activity) throws Exception {
-        java.lang.reflect.Method getSheet = MainActivity.class.getDeclaredMethod("getForwardingSheet");
-        getSheet.setAccessible(true);
         java.util.concurrent.atomic.AtomicBoolean launched = new java.util.concurrent.atomic.AtomicBoolean();
         runOnMainSync(() -> {
             try {
-                Object sheet = getSheet.invoke(activity);
+                Object sheet = field(activity, "catchField");
                 java.lang.reflect.Method success = sheet.getClass().getDeclaredMethod(
                         "showSuccess", boolean.class, Runnable.class);
                 success.setAccessible(true);
                 success.invoke(sheet, true, (Runnable) () -> launched.set(true));
                 callActivityOnPause(activity);
-            } catch (ReflectiveOperationException ex) {
+            } catch (Exception ex) {
                 throw new AssertionError(ex);
             }
         });
@@ -527,18 +525,26 @@ public final class PassCatcherTestRunner extends Instrumentation {
             }
             runOnMainSync(() -> button.get().performClick());
             if (!revealed.getBoolean(activity)) throw new AssertionError("Reveal did not activate");
-            String show = activity.getString(dev.alessioc42.passcatcher.R.string.btn_show);
-            String hide = activity.getString(dev.alessioc42.passcatcher.R.string.btn_hide);
+            String jsonTitle = activity.getString(dev.alessioc42.passcatcher.R.string.label_decoded_payload_json);
+            java.util.concurrent.atomic.AtomicReference<View> json = new java.util.concurrent.atomic.AtomicReference<>();
             runOnMainSync(() -> {
-                View root = activity.getWindow().getDecorView();
-                View inspector = findLabel(root, show);
-                inspector.performClick();
-                View json = findLabel(root, show);
-                if (json == null) throw new AssertionError("Missing JSON toggle");
-                json.performClick();
-                if (!hide.contentEquals(((android.widget.TextView) json).getText())) throw new AssertionError("JSON not shown");
+                View row = findLabel(activity.getWindow().getDecorView(), jsonTitle);
+                while (row != null && !row.hasOnClickListeners()) row = (View) row.getParent();
+                if (row == null) throw new AssertionError("Missing decoded data section");
+                row.performClick();
+                json.set(((android.view.ViewGroup) row.getParent()).getChildAt(1));
+            });
+            boolean loaded = false;
+            for (int i = 0; i < 60 && !loaded; i++) {
+                Thread.sleep(50);
+                loaded = json.get().getVisibility() == View.VISIBLE && containsText(json.get(), "savetowallet");
+            }
+            if (!loaded) throw new AssertionError("Decoded data not shown");
+            runOnMainSync(() -> {
                 callActivityOnPause(activity);
-                if (!show.contentEquals(((android.widget.TextView) json).getText())) throw new AssertionError("JSON not hidden");
+                if (json.get().getVisibility() == View.VISIBLE || containsText(json.get(), "savetowallet")) {
+                    throw new AssertionError("Decoded data not hidden on pause");
+                }
             });
             if (revealed.getBoolean(activity) || !label.contentEquals(((android.widget.TextView) button.get()).getText())) {
                 throw new AssertionError("URL toggle not reset on pause");
@@ -558,6 +564,14 @@ public final class PassCatcherTestRunner extends Instrumentation {
             return;
         }
         throw new AssertionError("Detail reveal control missing");
+    }
+
+    private static boolean containsText(View view, String part) {
+        if (view instanceof android.widget.TextView && ((android.widget.TextView) view).getText().toString().contains(part)) return true;
+        if (!(view instanceof android.view.ViewGroup)) return false;
+        android.view.ViewGroup group = (android.view.ViewGroup) view;
+        for (int i = 0; i < group.getChildCount(); i++) if (containsText(group.getChildAt(i), part)) return true;
+        return false;
     }
 
     private static View findLabel(View view, String label) {

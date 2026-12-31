@@ -1877,6 +1877,16 @@ public final class PassCatcherTest {
             life.voided = false;
             life.expirationDate = "2020-01-01T00:00:00Z";
             assertEq(PassModel.LifecycleStatus.EXPIRED, life.computeLifecycleStatus(1_700_000_000_000L), "expired detected");
+            PassModel cached = new PassModel();
+            cached.expirationDate = "2026-01-01T00:00:00Z";
+            for (String section : new String[]{"JWT", "Header", "Primary", "Back Fields", "Primary", "Primary"}) {
+                cached.fields.add(new PassModel.PassField(section, section, "v"));
+            }
+            PassModel.Summary card = cached.toSummary();
+            assertEq(PassModel.LifecycleStatus.ACTIVE, card.lifecycleStatus(1_700_000_000_000L), "summary still valid");
+            assertEq(PassModel.LifecycleStatus.EXPIRED, card.lifecycleStatus(1_800_000_000_000L), "cached summary expires");
+            assertEq(3, card.highlights.size(), "card fields capped");
+            assertEq("Header", card.highlights.get(0).section, "card fields skip technical sections");
             life.expirationDate = "2030-01-01T00:00:00Z";
             assertEq(PassModel.LifecycleStatus.ACTIVE, life.computeLifecycleStatus(1_700_000_000_000L), "active detected");
             life.lifecycleState = "INACTIVE";

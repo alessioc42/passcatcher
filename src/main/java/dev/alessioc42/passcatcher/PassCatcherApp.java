@@ -297,15 +297,15 @@ public final class PassCatcherApp extends Application {
                 .apply();
     }
 
-    public boolean isSetupSheetShown() {
+    public boolean isLinkIntroShown() {
         return getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
                 .getBoolean("setup_sheet_shown", false);
     }
 
-    public void setSetupSheetShown(boolean shown) {
+    public void setLinkIntroShown() {
         getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
                 .edit()
-                .putBoolean("setup_sheet_shown", shown)
+                .putBoolean("setup_sheet_shown", true)
                 .apply();
     }
 

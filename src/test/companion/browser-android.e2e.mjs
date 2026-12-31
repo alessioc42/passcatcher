@@ -69,8 +69,7 @@ for (const engine of ['chromium', 'firefox']) {
       assert.ok(shown.includes(`Sent by ${name}`), shown.join('|'));
       const title = shown[shown.indexOf(`Sent by ${name}`) + 1];
       await tap(/^Import$/);
-      await see(/^← Back$/);
-      assert.ok(texts(await see(/^← Back$/)).includes(title), `details of ${title}`);
+      assert.ok(texts(await see(/^Saved in PassCatcher$/)).includes(title), `${title} is saved`);
     });
 
     test('a pass waits in the browser until the phone listens again', async () => {
@@ -85,7 +84,7 @@ for (const engine of ['chromium', 'firefox']) {
       await see(/^Import this pass\?$/);
       await status(await browser.openPopup(), 'sent');
       await tap(/^Import$/);
-      await see(/^← Back$/);
+      await see(/^Saved in PassCatcher$/);
       await see(/^Fixture Cinema Night$/);
     });
 

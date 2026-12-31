@@ -84,7 +84,7 @@ final class CompanionSheet {
         scroll.addView(content);
         GradientDrawable background = new GradientDrawable();
         background.setColor(color(R.color.pc_surface));
-        float r = UiKit.dp(activity, 24);
+        float r = UiKit.dp(activity, 28);
         background.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
         scroll.setBackground(background);
         scroll.setClipToOutline(true);
@@ -169,7 +169,7 @@ final class CompanionSheet {
         heading(pairing ? R.string.companion_pair_title : R.string.companion_listening);
         body(pairing ? R.string.companion_pair_desc : R.string.companion_listening_desc);
 
-        LinearLayout card = UiKit.card(activity, color(R.color.pc_surface_alt), color(R.color.pc_border));
+        LinearLayout card = UiKit.card(activity, color(R.color.pc_bg));
         card.setLayoutParams(UiKit.lpMatchWrap(UiKit.dp(activity, 12)));
         cardLine(card, activity.getString(R.string.companion_address), state.address, null);
         if (pairing) {
@@ -199,7 +199,7 @@ final class CompanionSheet {
             row.addView(UiKit.text(activity, browser.name, 15f, color(R.color.pc_text), false),
                     new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
             Button remove = UiKit.button(activity, activity.getString(R.string.companion_remove),
-                    color(R.color.pc_surface_alt), color(R.color.pc_text));
+                    color(R.color.pc_accent_soft), color(R.color.pc_accent_text));
             remove.setContentDescription(activity.getString(R.string.companion_remove_desc, browser.name));
             remove.setOnClickListener(v -> {
                 receiver.remove(browser.id);
@@ -214,7 +214,7 @@ final class CompanionSheet {
         heading(R.string.companion_confirm_title);
         text(activity.getString(R.string.companion_sender, state.sender), 14f, R.color.pc_text_muted, false, 12);
 
-        LinearLayout card = UiKit.card(activity, color(R.color.pc_surface_alt), color(R.color.pc_border));
+        LinearLayout card = UiKit.card(activity, color(R.color.pc_bg));
         card.setLayoutParams(UiKit.lpMatchWrap(UiKit.dp(activity, 16)));
         int text = color(R.color.pc_text);
         int muted = color(R.color.pc_text_muted);
@@ -285,8 +285,8 @@ final class CompanionSheet {
     }
 
     private Button button(String label, boolean primary, Runnable action) {
-        Button b = UiKit.button(activity, label, color(primary ? R.color.pc_accent : R.color.pc_surface_alt),
-                primary ? Color.WHITE : color(R.color.pc_text));
+        Button b = UiKit.button(activity, label, color(primary ? R.color.pc_accent : R.color.pc_accent_soft),
+                color(primary ? R.color.pc_on_accent : R.color.pc_accent_text));
         b.setOnClickListener(v -> action.run());
         content.addView(b, UiKit.lpMatchWrap(UiKit.dp(activity, 8)));
         return b;

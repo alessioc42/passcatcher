@@ -1,16 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="pc_bg">#0F1115</color>
-    <color name="pc_surface">#181C24</color>
-    <color name="pc_surface_alt">#202531</color>
-    <color name="pc_border">#2A3140</color>
-    <color name="pc_accent">#6366F1</color>
-    <color name="pc_accent_soft">#2A2E52</color>
-    <color name="pc_accent_text">#C7D2FE</color>
-    <color name="pc_text">#F3F4F6</color>
-    <color name="pc_text_muted">#9CA3AF</color>
-    <color name="pc_danger_bg">#3A1D24</color>
-    <color name="pc_danger_text">#FCA5A5</color>
-    <color name="pc_warn_bg">#3B2E14</color>
-    <color name="pc_warn_text">#FDE68A</color>
+    <color name="pc_bg">#171114</color>
+    <color name="pc_surface">#241B1F</color>
+    <color name="pc_surface_alt">#35282E</color>
+    <color name="pc_border">#35282E</color>
+    <color name="pc_accent">#F4A9C4</color>
+    <color name="pc_on_accent">#4C0A27</color>
+    <color name="pc_accent_soft">#402E36</color>
+    <color name="pc_accent_text">#FFD9E5</color>
+    <color name="pc_text">#F6EDF0</color>
+    <color name="pc_text_muted">#C0ABB3</color>
+    <color name="pc_danger_bg">#5A1A20</color>
+    <color name="pc_danger_text">#FFDAD6</color>
+    <color name="pc_warn_bg">#43330F</color>
+    <color name="pc_warn_text">#FDE9AD</color>
 </resources>
