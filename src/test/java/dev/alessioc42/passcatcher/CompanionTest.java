@@ -435,9 +435,15 @@ final class CompanionTest {
         } catch (IOException expected) {
             passed++;
         }
-        check(CompanionHttpServer.isAllowedPeer(InetAddress.getByName("192.168.3.4"), false), "LAN peer");
+        InetAddress lan = InetAddress.getByName("192.168.3.1");
+        InetAddress vpn = InetAddress.getByName("100.101.102.103");
+        check(CompanionHttpServer.isAllowedPeer(InetAddress.getByName("192.168.3.4"), lan), "LAN peer");
+        check(CompanionHttpServer.isAllowedPeer(InetAddress.getByName("100.64.0.1"), vpn), "VPN peer");
+        for (String peer : new String[]{"8.8.8.8", "100.63.0.1", "100.128.0.1", "127.0.0.1", "fd00::1"}) {
+            check(!CompanionHttpServer.isAllowedPeer(InetAddress.getByName(peer), vpn), "VPN peer " + peer);
+        }
         for (String peer : new String[]{"8.8.8.8", "100.64.0.1", "169.254.1.1", "127.0.0.1", "fe80::1", "fd00::1"}) {
-            check(!CompanionHttpServer.isAllowedPeer(InetAddress.getByName(peer), false), "peer " + peer);
+            check(!CompanionHttpServer.isAllowedPeer(InetAddress.getByName(peer), lan), "peer " + peer);
         }
     }
 
@@ -624,12 +630,13 @@ final class CompanionTest {
         for (String good : new String[]{"wlan0", "wlan1", "swlan0", "ap0", "softap0", "ap_br_wlan2", "eth0", "rndis0", "usb0"}) {
             eq(0, CompanionNetworks.rank(good), good);
         }
-        for (String bad : new String[]{"lo", "rmnet0", "rmnet_data2", "r_rmnet_data0", "ccmni1", "wwan0", "v4-rmnet0", "clat4", "tun0", "tap0", "ppp0", "wg0", "p2p-wlan0-0"}) {
+        for (String bad : new String[]{"lo", "rmnet0", "rmnet_data2", "r_rmnet_data0", "ccmni1", "wwan0", "v4-rmnet0", "clat4", "ppp0", "ipsec0", "p2p-wlan0-0"}) {
             eq(-1, CompanionNetworks.rank(bad), bad);
         }
         eq(1, CompanionNetworks.rank("br0"), "unknown interface");
+        for (String vpn : new String[]{"tun0", "tap0", "wg0"}) eq(2, CompanionNetworks.rank(vpn), vpn);
         for (CompanionNetworks.Candidate c : CompanionNetworks.find()) {
-            check(c.address.isSiteLocalAddress(), "private address " + c.address);
+            check(c.address.isSiteLocalAddress() || (c.isVpn() && CompanionNetworks.isSharedAddress(c.address)), "private address " + c.address);
         }
     }
 
@@ -846,13 +853,22 @@ final class CompanionTest {
             rig.networks = Arrays.asList(Rig.candidate("127.0.0.1"), Rig.candidate("127.0.0.2"));
             s = rig.advance(4000);
             eq(listening, s.phase, "network is back");
-            eq(1, s.alternatives.size(), "one alternative");
-            r.choose(s.alternatives.get(0).address);
+            eq(2, s.addresses.size(), "two addresses");
+            r.choose(s.addresses.get(1).address);
             check(rig.state().address.startsWith("127.0.0.2"), "alternative chosen");
             rig.networks = Arrays.asList(Rig.candidate("127.0.0.1"));
             check(rig.advance(4000).address.startsWith("127.0.0.1"), "falls back");
             rig.networks = Arrays.asList(Rig.candidate("127.0.0.3"), Rig.candidate("127.0.0.1"));
             check(rig.advance(4000).address.startsWith("127.0.0.1"), "a new network does not move a working one");
+            CompanionNetworks.Candidate vpn = new CompanionNetworks.Candidate("tun0", InetAddress.getByName("127.0.0.4"));
+            rig.networks = Arrays.asList(vpn);
+            check(rig.advance(4000).address.startsWith("127.0.0.4"), "only a VPN");
+            rig.networks = Arrays.asList(Rig.candidate("127.0.0.1"), vpn);
+            check(rig.advance(4000).address.startsWith("127.0.0.1"), "Wi-Fi goes before a VPN nobody chose");
+            r.choose(vpn.address);
+            check(rig.advance(4000).address.startsWith("127.0.0.4"), "a chosen VPN stays");
+            rig.networks = Arrays.asList(Rig.candidate("127.0.0.1"));
+            check(rig.advance(4000).address.startsWith("127.0.0.1"), "VPN turned off");
 
             // Removing
             r.remove(r.state().pairings.get(0).id);

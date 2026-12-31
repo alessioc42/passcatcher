@@ -71,9 +71,13 @@ export const startReceiver = () => shell(`am start -W -n ${ACTIVITY} -a dev.ales
 /** Opens it and makes it listen where the emulator forwards to. */
 export async function openReceiver() {
   await startReceiver();
-  const address = await see(/^10\.0\.2\.\d+(:\d+)?$/);
-  if (!address.text.startsWith(GUEST)) await tap(new RegExp(`Try ${GUEST.replaceAll('.', '\\.')}`));
-  assert.equal((await see(new RegExp(`^${GUEST.replaceAll('.', '\\.')}`))).text, GUEST, 'preferred port');
+  const { all } = await see(/^10\.0\.2\.\d+(:\d+)?$/);
+  const other = new RegExp(`^Use ${GUEST.replaceAll('.', '\\.')},`);
+  if (all.some((n) => other.test(n.label))) {
+    await tap(other);
+    await see(new RegExp(`^${GUEST.replaceAll('.', '\\.')}.*, in use$`));
+  }
+  assert.equal((await see(new RegExp(`^${GUEST.replaceAll('.', '\\.')}(:\\d+)?$`))).text, GUEST, 'preferred port');
 }
 
 export async function newCode() {

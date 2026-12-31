@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.Executor;
@@ -35,7 +34,9 @@ final class CompanionReceiver implements CompanionProtocol.Host {
         final Phase phase;
         /** What to type into the browser. Only while LISTENING. */
         final String address;
-        final List<CompanionNetworks.Candidate> alternatives;
+        /** All addresses to choose from, in a stable order. Only while LISTENING. */
+        final List<CompanionNetworks.Candidate> addresses;
+        final InetAddress listeningOn;
         /** Grouped code, or null if no pairing is in progress. */
         final String code;
         final List<CompanionPairings.Pairing> pairings;
@@ -46,12 +47,14 @@ final class CompanionReceiver implements CompanionProtocol.Host {
         final CompanionPreview preview;
         final boolean unreadable;
 
-        private State(Phase phase, String address, List<CompanionNetworks.Candidate> alternatives, String code,
+        private State(Phase phase, String address, List<CompanionNetworks.Candidate> addresses,
+                      InetAddress listeningOn, String code,
                       List<CompanionPairings.Pairing> pairings, String pairedName,
                       String sender, CompanionPreview preview, boolean unreadable) {
             this.phase = phase;
             this.address = address;
-            this.alternatives = alternatives;
+            this.addresses = addresses;
+            this.listeningOn = listeningOn;
             this.code = code;
             this.pairings = pairings;
             this.pairedName = pairedName;
@@ -66,7 +69,7 @@ final class CompanionReceiver implements CompanionProtocol.Host {
 
         private boolean sameAs(State o) {
             return o != null && phase == o.phase && String.valueOf(address).equals(String.valueOf(o.address))
-                    && describe(alternatives).equals(describe(o.alternatives))
+                    && describe(addresses).equals(describe(o.addresses))
                     && String.valueOf(code).equals(String.valueOf(o.code)) && pairings == o.pairings
                     && String.valueOf(pairedName).equals(String.valueOf(o.pairedName))
                     && preview == o.preview && unreadable == o.unreadable;
@@ -302,13 +305,9 @@ final class CompanionReceiver implements CompanionProtocol.Host {
                 : listening ? Phase.LISTENING
                 : blocked ? Phase.BLOCKED
                 : found.isEmpty() ? Phase.NO_NETWORK : Phase.LOADING;
-        List<CompanionNetworks.Candidate> alternatives = new ArrayList<>();
-        if (phase == Phase.LISTENING) {
-            for (CompanionNetworks.Candidate c : found) if (!c.address.equals(listeningOn)) alternatives.add(c);
-        }
         String address = phase != Phase.LISTENING ? null
                 : listeningOn.getHostAddress() + (listeningPort == PREFERRED_PORT ? "" : ":" + listeningPort);
-        return new State(phase, address, alternatives,
+        return new State(phase, address, phase == Phase.LISTENING ? found : Collections.emptyList(), listeningOn,
                 code == null ? null : CompanionCrypto.formatCode(code), pairings.snapshot(), pairedName,
                 pending == null ? null : pending.sender, preview, unreadable);
     }
@@ -475,13 +474,18 @@ final class CompanionReceiver implements CompanionProtocol.Host {
             if (active) found = current;
             finishResponses = pending != null;
             if (open && visible && loaded && !timedOut && pending == null) {
+                CompanionNetworks.Candidate best = null;
                 for (CompanionNetworks.Candidate c : current) {
-                    if (target == null || c.address.equals(chosen)) target = c.address;
+                    if (best == null || c.address.equals(chosen)) best = c;
                 }
-                // Stay where we are unless the user chose something else or the address is gone.
-                for (CompanionNetworks.Candidate c : current) {
-                    if (c.address.equals(boundTo) && !target.equals(chosen)) target = boundTo;
+                // Stay where we are unless the user chose something else, the address is gone, or only
+                // the VPN was there before.
+                if (best != null && !best.address.equals(chosen)) {
+                    for (CompanionNetworks.Candidate c : current) {
+                        if (c.address.equals(boundTo) && (best.isVpn() || !c.isVpn())) best = c;
+                    }
                 }
+                if (best != null) target = best.address;
             }
         }
 

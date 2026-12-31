@@ -10,9 +10,11 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -73,13 +75,22 @@ final class CompanionSheet {
         return inCharge;
     }
 
+    @SuppressWarnings("deprecation") // setDecorFitsSystemWindows has no replacement for dialogs before Android 15.
     private void createDialog() {
         dialog = new Dialog(activity);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         int side = UiKit.dp(activity, 20);
         content = new LinearLayout(activity);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPaddingRelative(side, UiKit.dp(activity, 20), side, UiKit.dp(activity, 24));
+        content.setPaddingRelative(side, UiKit.dp(activity, 20), side, UiKit.dp(activity, 20));
+        // The surface reaches the edge of the screen, the content stays clear of the navigation bar.
+        content.setOnApplyWindowInsetsListener((v, insets) -> {
+            // A window that wraps its content is told a bottom inset of 0, so ask the activity's window.
+            android.graphics.Insets bars = activity.getWindowManager().getCurrentWindowMetrics().getWindowInsets()
+                    .getInsets(WindowInsets.Type.navigationBars() | WindowInsets.Type.displayCutout());
+            v.setPadding(side + bars.left, v.getPaddingTop(), side + bars.right, UiKit.dp(activity, 20) + bars.bottom);
+            return insets;
+        });
         ScrollView scroll = new ScrollView(activity);
         scroll.addView(content);
         GradientDrawable background = new GradientDrawable();
@@ -103,6 +114,11 @@ final class CompanionSheet {
             w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
             w.setGravity(Gravity.BOTTOM);
             w.setDimAmount(0.52f);
+            w.setDecorFitsSystemWindows(false);
+            w.setNavigationBarContrastEnforced(false);
+            WindowManager.LayoutParams attributes = w.getAttributes();
+            attributes.setFitInsetsTypes(WindowInsets.Type.statusBars());
+            w.setAttributes(attributes);
         }
         UiKit.applyScreenPrivacy(dialog, app.isScreenPrivacyEnabled());
         dialog.show();
@@ -171,7 +187,8 @@ final class CompanionSheet {
 
         LinearLayout card = UiKit.card(activity, color(R.color.pc_bg));
         card.setLayoutParams(UiKit.lpMatchWrap(UiKit.dp(activity, 12)));
-        cardLine(card, activity.getString(R.string.companion_address), state.address, null);
+        if (state.addresses.size() > 1) renderAddresses(card, state);
+        else cardLine(card, activity.getString(R.string.companion_address), state.address, null);
         if (pairing) {
             cardLine(card, activity.getString(R.string.companion_code), state.code,
                     state.code.replace("-", "").replaceAll("(.)", "$1 ").trim());
@@ -179,13 +196,54 @@ final class CompanionSheet {
         }
         content.addView(card);
 
-        for (CompanionNetworks.Candidate other : state.alternatives) {
-            button(activity.getString(R.string.companion_use_address, other.address.getHostAddress()), false,
-                    () -> receiver.choose(other.address));
-        }
         if (!pairing) {
             if (state.canPair()) button(state.pairings.isEmpty() ? R.string.companion_pair_title : R.string.companion_add, false, receiver::startPairing);
             else body(R.string.companion_full);
+        }
+    }
+
+    /** The phone listens on one address at a time. Tapping another one moves it there. */
+    private void renderAddresses(LinearLayout card, CompanionReceiver.State state) {
+        int muted = color(R.color.pc_text_muted);
+        card.addView(UiKit.text(activity, activity.getString(R.string.companion_addresses), 12f, muted, false));
+        for (CompanionNetworks.Candidate c : state.addresses) {
+            boolean active = c.address.equals(state.listeningOn);
+            String shown = active ? state.address : c.address.getHostAddress();
+            String network = activity.getString(networkName(c.kind()));
+            LinearLayout row = new LinearLayout(activity);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setMinimumHeight(UiKit.dp(activity, 48));
+            TextView address = UiKit.text(activity, shown, active ? 20f : 16f, active ? color(R.color.pc_text) : muted, active);
+            address.setTypeface(Typeface.MONOSPACE, active ? Typeface.BOLD : Typeface.NORMAL);
+            address.setTextDirection(View.TEXT_DIRECTION_LTR);
+            row.addView(address, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            row.addView(UiKit.text(activity, network, 13f, muted, false), UiKit.lpWrapEndMargin(UiKit.dp(activity, 8)));
+            ImageView check = UiKit.icon(activity, R.drawable.ic_check, color(R.color.pc_accent_text), 20);
+            check.setVisibility(active ? View.VISIBLE : View.INVISIBLE);
+            row.addView(check);
+            if (active) {
+                row.setContentDescription(activity.getString(R.string.companion_address_active, shown, network));
+            } else {
+                UiKit.asButton(row);
+                row.setBackground(UiKit.rowFeedback(activity, UiKit.dp(activity, 12), color(R.color.pc_text), PassModel.isDarkColor(color(R.color.pc_bg))));
+                row.setContentDescription(activity.getString(R.string.companion_address_use, shown, network));
+                row.setOnClickListener(v -> receiver.choose(c.address));
+            }
+            card.addView(row, UiKit.lpMatchWrap(0));
+        }
+        card.addView(UiKit.text(activity, activity.getString(R.string.companion_addresses_desc), 12f, muted, false),
+                UiKit.lpMatchWrap(UiKit.dp(activity, 8)));
+    }
+
+    private static int networkName(CompanionNetworks.Kind kind) {
+        switch (kind) {
+            case WIFI: return R.string.network_wifi;
+            case HOTSPOT: return R.string.network_hotspot;
+            case CABLE: return R.string.network_cable;
+            case USB: return R.string.network_usb;
+            case BLUETOOTH: return R.string.network_bluetooth;
+            case VPN: return R.string.network_vpn;
+            default: return R.string.network_other;
         }
     }
 

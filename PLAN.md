@@ -233,7 +233,7 @@ Shows exactly this, and nothing else about the pass:
 ### 5.4 Network rules
 
 - Addresses come from `NetworkInterface`. `ConnectivityManager` would need `ACCESS_NETWORK_STATE`.
-- Bind to one private IPv4 address, never `0.0.0.0`. `NetworkInterface` cannot tell mobile from Wi-Fi, and carriers also use `10.x` addresses. So prefer known LAN and hotspot names (`wlan`, `swlan`, `ap`, `softap`, `eth`, `rndis`, `usb`) and never use loopback, point-to-point, mobile (`rmnet`, `ccmni`, `wwan`, `clat`) or VPN (`tun`, `tap`, `ppp`, `wg`) interfaces. The best one is used at once. If several remain, the sheet offers the others. It checks every 2 seconds whether the address still exists.
+- Bind to one private IPv4 address, never `0.0.0.0`. `NetworkInterface` cannot tell mobile from Wi-Fi, and carriers also use `10.x` addresses. So prefer known LAN and hotspot names (`wlan`, `swlan`, `ap`, `softap`, `eth`, `rndis`, `usb`) and never use loopback, other point-to-point or mobile (`rmnet`, `ccmni`, `wwan`, `clat`) interfaces. A VPN (`tun`, `tap`, `wg`) comes last, there also with `100.64.0.0/10`. The best one is used at once. If several remain, the sheet lists all of them. It checks every 2 seconds whether the address still exists.
 - Preferred port 47837 with `setReuseAddress(true)`, so the saved address also works right after a previous transfer. If it is taken, use a free port and show it.
 - Accept only peers from `10/8`, `172.16/12` and `192.168/16`. Accept `127.0.0.1` only when bound to loopback, for tests and phase 5.
 - `network_security_config.xml` stays as it is. It governs outgoing cleartext, not a server socket.

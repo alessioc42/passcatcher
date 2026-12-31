@@ -7,8 +7,9 @@ test('addresses must be private IPv4, the port is optional', () => {
   assert.equal(parseAddress(' 192.168.1.20 '), `192.168.1.20:${DEFAULT_PORT}`);
   assert.equal(parseAddress('http://10.0.0.1:1234/'), '10.0.0.1:1234');
   assert.equal(parseAddress('172.31.255.255'), `172.31.255.255:${DEFAULT_PORT}`);
+  assert.equal(parseAddress('100.101.102.103'), `100.101.102.103:${DEFAULT_PORT}`);
   assert.equal(parseAddress('127.0.0.1:5'), '127.0.0.1:5');
-  for (const input of ['8.8.8.8', '172.32.0.1', '192.169.0.1', '192.168.1.256', '192.168.1.1:0', '192.168.1.1:65536',
+  for (const input of ['8.8.8.8', '100.63.0.1', '100.128.0.1', '172.32.0.1', '192.169.0.1', '192.168.1.256', '192.168.1.1:0', '192.168.1.1:65536',
     'phone.local', 'https://192.168.1.1', '192.168.1.1/path', '', undefined]) {
     assert.equal(parseAddress(input), null, String(input));
   }

@@ -43,7 +43,7 @@ final class CompanionHttpServer implements Closeable {
 
     private final CompanionProtocol protocol;
     private final ServerSocket socket;
-    private final boolean loopback;
+    private final InetAddress address;
     private final ExecutorService workers = Executors.newFixedThreadPool(MAX_CONNECTIONS);
     private final Semaphore upload = new Semaphore(1);
     private final Set<Socket> open = new HashSet<>();
@@ -52,7 +52,7 @@ final class CompanionHttpServer implements Closeable {
     /** Binds immediately. Falls back to a free port if the preferred one is taken. */
     CompanionHttpServer(CompanionProtocol protocol, InetAddress address, int preferredPort) throws IOException {
         this.protocol = protocol;
-        this.loopback = address.isLoopbackAddress();
+        this.address = address;
         ServerSocket bound;
         try {
             bound = bind(address, preferredPort);
@@ -95,7 +95,7 @@ final class CompanionHttpServer implements Closeable {
             }
             boolean accepted = false;
             synchronized (open) {
-                if (!stopped && isAllowedPeer(client.getInetAddress(), loopback)
+                if (!stopped && isAllowedPeer(client.getInetAddress(), address)
                         && open.size() < MAX_CONNECTIONS && connectionsFrom(client.getInetAddress()) < MAX_CONNECTIONS_PER_PEER) {
                     open.add(client);
                     workers.execute(() -> serve(client));
@@ -112,8 +112,9 @@ final class CompanionHttpServer implements Closeable {
         return n;
     }
 
-    static boolean isAllowedPeer(InetAddress peer, boolean boundToLoopback) {
-        if (boundToLoopback) return peer.isLoopbackAddress();
+    static boolean isAllowedPeer(InetAddress peer, InetAddress boundTo) {
+        if (boundTo.isLoopbackAddress()) return peer.isLoopbackAddress();
+        if (CompanionNetworks.isSharedAddress(peer)) return CompanionNetworks.isSharedAddress(boundTo); // Same VPN
         return peer instanceof Inet4Address && peer.isSiteLocalAddress(); // RFC 1918
     }
 

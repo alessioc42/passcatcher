@@ -166,7 +166,10 @@ test('split screen: the sheet in one window and an import in the other', { timeo
     await tapIn(1, /^More options$/);
     await tapIn(1, /^Receive from browser$/);
     await seeIn(1, /^10\.0\.2\.\d+/); // Not in the other window.
-    if (!(await appWindows())[1].some((n) => n.text === '10.0.2.15')) await tapIn(1, /^Not connecting\? Try 10\.0\.2\.15$/);
+    if ((await appWindows())[1].some((n) => n.label.startsWith('Use 10.0.2.15,'))) {
+      await tapIn(1, /^Use 10\.0\.2\.15,/);
+      await seeIn(1, /^10\.0\.2\.15, .*, in use$/);
+    }
     await seeIn(1, /^10\.0\.2\.15$/);
 
     // An import in the other window does not stop the receiver under the visible sheet.

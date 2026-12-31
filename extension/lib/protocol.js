@@ -52,7 +52,8 @@ export function parseAddress(input) {
   const [a, b, c, d] = match.slice(1, 5).map(Number);
   const port = match[5] === undefined ? DEFAULT_PORT : Number(match[5]);
   if ([a, b, c, d].some((n) => n > 255) || port < 1 || port > 65535) return null;
-  const local = a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+  // 100.64.0.0/10 is what Tailscale and NetBird use.
+  const local = a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
   return local ? `${a}.${b}.${c}.${d}:${port}` : null;
 }
 
