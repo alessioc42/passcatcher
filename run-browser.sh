@@ -22,11 +22,25 @@ for cmd in node python3; do
 done
 
 PROFILE="$ROOT/build/debug-browser/$ENGINE"
+# A browser that is still open would mix the new files with the old texts and permissions it has already loaded.
+if pgrep -f -- "$PROFILE" >/dev/null; then
+  echo "Closing the $ENGINE window that is still open from last time..."
+  pkill -f -- "run_browser.mjs $ENGINE .*$PROFILE" || true # Closes its browser as well.
+  for ((i = 0; i < 100; i++)); do
+    pgrep -f -- "$PROFILE" >/dev/null || break
+    if [ "$i" = 50 ]; then pkill -f -- "$PROFILE" || true; fi
+    sleep 0.1
+  done
+  if pgrep -f -- "$PROFILE" >/dev/null; then echo "ERROR: close the $ENGINE window first." >&2; exit 1; fi
+fi
 if [ -n "$FRESH" ]; then rm -rf "$PROFILE"; fi
 mkdir -p "$PROFILE"
-python3 "$ROOT/scripts/build_extension.py" >/dev/null
+# Both browsers may be started at the same time. Chromium derives the ID, and with it the pairing, from the folder.
+BUILD="$ROOT/build/extension"
+if [ "$ENGINE" = firefox ]; then BUILD="$ROOT/build/debug-browser/firefox-extension"; fi
+python3 "$ROOT/scripts/build_extension.py" --work-dir "$BUILD" --out-dir "$BUILD-zip" >/dev/null
 if [ ! -d "$ROOT/website/node_modules/astro" ]; then
   echo "Installing the website's dependencies once..."
   (cd "$ROOT/website" && npm ci --no-audit --no-fund) || echo "WARNING: npm ci failed." >&2
 fi
-exec node "$ROOT/scripts/run_browser.mjs" "$ENGINE" "$ROOT/build/extension/$ENGINE" "$PROFILE" "$@"
+exec node "$ROOT/scripts/run_browser.mjs" "$ENGINE" "$BUILD/$ENGINE" "$PROFILE" "$@"
