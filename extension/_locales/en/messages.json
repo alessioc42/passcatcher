@@ -290,5 +290,31 @@
   },
   "backToSite": {
     "message": "Back to the website"
+  },
+  "clickToShow": {
+    "message": "Click to show code"
+  },
+  "showCode": {
+    "message": "Show code"
+  },
+  "hideCode": {
+    "message": "Hide code"
+  },
+  "codeNotShown": {
+    "message": "This pass has a $format$ code, which can’t be shown here. It is still sent with the pass.",
+    "placeholders": {
+      "format": {
+        "content": "$1"
+      }
+    }
+  },
+  "codeUnknown": {
+    "message": "This pass has a code that can’t be shown here. It is still sent with the pass."
+  },
+  "details": {
+    "message": "Details"
+  },
+  "validUntil": {
+    "message": "Valid until"
   }
 }

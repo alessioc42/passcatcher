@@ -290,5 +290,31 @@
   },
   "backToSite": {
     "message": "Zurück zur Website"
+  },
+  "clickToShow": {
+    "message": "Klicken, um den Code zu zeigen"
+  },
+  "showCode": {
+    "message": "Code anzeigen"
+  },
+  "hideCode": {
+    "message": "Code ausblenden"
+  },
+  "codeNotShown": {
+    "message": "Dieser Pass hat einen $format$-Code, der hier nicht angezeigt werden kann. Er wird trotzdem mit dem Pass gesendet.",
+    "placeholders": {
+      "format": {
+        "content": "$1"
+      }
+    }
+  },
+  "codeUnknown": {
+    "message": "Dieser Pass hat einen Code, der hier nicht angezeigt werden kann. Er wird trotzdem mit dem Pass gesendet."
+  },
+  "details": {
+    "message": "Details"
+  },
+  "validUntil": {
+    "message": "Gültig bis"
   }
 }

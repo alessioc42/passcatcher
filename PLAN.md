@@ -332,7 +332,8 @@ Every file must start with a ZIP signature, which catches login pages. The exten
 
 - Sending has one picture from computer to phone and one short text: waiting, sending, sent or not sent. The address of the phone is behind **Not connecting?**, and its port only shows if it is unusual.
 - The page shows what is needed now: connect the phone, allow the site, send, wait, done. Buttons say what they do, for example **Send to Pixel 9**.
-- It shows title, issuer, date, colour and logo of the pass. The file comes from anywhere, so sizes, entries and image dimensions are limited, texts never become HTML and colours are parsed. It shows no barcode.
+- It shows title, issuer, date, colour and logo of the pass, up to four short fields, and the rest under **Details**. The file comes from anywhere, so sizes, entries and image dimensions are limited, texts never become HTML, links are not clickable and colours are parsed.
+- The code is drawn after a click and goes away when the tab is hidden, because a pass opens by itself, perhaps on a shared screen. Before that, the page has a random blurred code, as a blurred real one could be worked out. Fields that contain the code's text are only under **Details**. `codes.js` is a port of the app's encoders, and a test compares both module by module.
 - The page fetches, waits and sends. Closing the tab ends that and forgets the pass. While waiting it tries the saved address every 2 seconds. Browsers slow this down in hidden tabs, so it also tries when the tab is seen again.
 - The background keeps the current pass in `storage.session` (memory only) while the viewer is open, so that reloading the page works even after the browser has stopped the background. The numbers of downloads already seen are there too. `storage.local` only ever holds that the user went to switch the access to files.
 

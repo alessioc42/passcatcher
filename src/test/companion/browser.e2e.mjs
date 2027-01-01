@@ -259,10 +259,10 @@ function suite(engine) {
       await expectStatus(viewer, 'ready');
       assert.equal(await viewer.text('#card-title'), 'Winter Synth Live');
       assert.match(await viewer.text('#card-detail'), /from issuer\.test$/);
-      assert.deepEqual((await controls(viewer)).filter((id) => !id.startsWith('access')), ['send']);
+      assert.deepEqual((await controls(viewer)).filter((id) => !id.startsWith('access')), ['barcode', 'send']);
       assert.match(await viewer.text('#send'), /^Send to ./);
       await deliver(viewer, event);
-      assert.deepEqual((await controls(viewer)).filter((id) => !id.startsWith('access')), ['close', 'again']);
+      assert.deepEqual((await controls(viewer)).filter((id) => !id.startsWith('access')), ['barcode', 'close', 'again']);
       const file = await until(() => stat(join(browser.downloads, 'get.pkpass')).catch(() => stat(join(browser.downloads, 'get'))), 'the download');
       assert.equal(file.size, event.length);
       if (firefox) {
@@ -276,6 +276,37 @@ function suite(engine) {
         await viewer.click('#close').catch(() => {}); // The page goes away during the click.
       }
       await until(async () => (await browser.pagesAt(`${browser.base}viewer.html`)).length === 0, 'the viewer to go');
+    });
+
+    test('shows the fields, and the code only after a click', async () => {
+      issuer.offer('/get', await readFile(EVENT));
+      const viewer = await open('link', '/get');
+      const page = () => viewer.eval(() => document.documentElement.outerHTML);
+      const real = () => viewer.eval(() => [document.querySelectorAll('#barcode-real path').length, document.getElementById('barcode-real').textContent]);
+      assert.equal(await viewer.eval(() => document.getElementById('card-fields').innerText.split(/\s+/).join(' ')), 'SEAT A12 GATE North');
+      assert.equal(await viewer.eval(() => document.getElementById('details').hidden), true, 'this pass has no more');
+      assert.ok(!(await page()).includes('1234567890'), 'the code is not in the page');
+      assert.equal(await viewer.eval(() => document.getElementById('barcode').ariaLabel), 'Show code');
+      await viewer.click('#barcode');
+      assert.deepEqual(await real(), [1, '1234567890']);
+      assert.equal(await viewer.eval(() => document.getElementById('barcode').ariaLabel), 'Hide code');
+      await viewer.click('#barcode');
+      assert.deepEqual(await real(), [0, '']);
+      await viewer.click('#barcode');
+      await viewer.eval(() => {
+        Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+        delete document.hidden;
+      });
+      assert.deepEqual(await real(), [0, ''], 'hidden again in another tab');
+
+      issuer.offer('/get', await readFile(new URL('../resources/fixtures/generic_github.pkpass', import.meta.url)));
+      const second = await open('link', '/get');
+      assert.equal(await second.eval(() => document.querySelectorAll('#card-fields div').length), 4);
+      assert.equal(await second.eval(() => document.getElementById('details').open), false);
+      await second.click('summary');
+      assert.match(await second.eval(() => document.getElementById('details-list').innerText), /Manager's Name\s+Paul Bailey/);
+      await checkConsole(browser, expected);
     });
 
     test('a new pass takes the place of the one before, and other files do nothing', async () => {

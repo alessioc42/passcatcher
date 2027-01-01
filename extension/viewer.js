@@ -89,7 +89,7 @@ async function load(of) {
 async function take(of, bytes) {
   if (!looksLikeZip(bytes)) return setStage(of, 'problem', 'not_zip');
   if (bytes.length > MAX_ARCHIVE_BYTES) return setStage(of, 'problem', 'too_large');
-  const summary = await summarize(bytes);
+  const summary = await summarize(bytes, [...new Set([document.documentElement.lang, ...navigator.languages])]);
   if (of !== pass) return undefined;
   if (summary.logo) of.logo = URL.createObjectURL(new Blob([summary.logo], { type: 'image/png' }));
   Object.assign(of, { bytes, summary });
@@ -202,6 +202,7 @@ function render() {
 
   $('card').hidden = !passView;
   if (passView) renderCard();
+  $('details').hidden = !passView || !$('details-list').childElementCount;
   showMessage(message());
 
   $('pass').hidden = !passView;
@@ -261,7 +262,87 @@ function renderCard() {
   $('card').dataset.tone = summary?.colour ? (isDark(summary.colour) ? 'dark' : 'light') : '';
   $('card-logo').hidden = !pass.logo;
   if (pass.logo && $('card-logo').src !== pass.logo) $('card-logo').src = pass.logo;
+  if (rendered !== (summary ?? pass)) renderContent(summary);
 }
+
+/** What the lower part of the card and the details were made from. They stay as they are until there is another pass. */
+let rendered = null;
+
+function renderContent(summary) {
+  rendered = summary ?? pass;
+  const entry = ({ label, value }) => {
+    const row = document.createElement('div');
+    row.classList.toggle('long', value.length > 40 || !label);
+    if (label) row.append(Object.assign(document.createElement('dt'), { textContent: label }));
+    row.append(Object.assign(document.createElement('dd'), { textContent: value }));
+    return row;
+  };
+  const { fields = [], details = [], expires, code } = summary ?? {};
+  $('card-fields').replaceChildren(...fields.map(entry));
+  $('card-fields').hidden = !fields.length;
+  const until = expires?.toLocaleString(document.documentElement.lang, { dateStyle: 'medium', timeStyle: 'short' });
+  $('details-list').replaceChildren(...[...(until ? [{ label: t('validUntil'), value: until }] : []), ...details].map(entry));
+  $('details').open = false;
+
+  $('barcode').hidden = !code?.rows;
+  $('barcode-note').hidden = !code || Boolean(code.rows);
+  $('barcode-note').textContent = !code || code.rows ? '' : code.name ? t('codeNotShown', code.name) : t('codeUnknown');
+  $('barcode-fake').replaceChildren(...(code?.rows ? [drawing(madeUp(code), code.linear)] : []));
+  if (code?.rows) $('barcode').style.height = `${codeSize(code.rows, code.linear).height + 84}px`;
+  showCode(false);
+}
+
+// ---- The code ----
+
+/** Whole pixels per module, or scanners have a hard time. */
+function codeSize(rows, linear) {
+  const width = rows[0].length;
+  if (linear) return { width: width * (width > 200 ? 1 : 2), height: 110 };
+  const side = width * Math.max(3, Math.floor(176 / width));
+  return { width: side, height: side };
+}
+
+function drawing(rows, linear) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  const { width, height } = codeSize(rows, linear);
+  const attributes = {
+    viewBox: `0 0 ${rows[0].length} ${rows.length}`, width, height, 'shape-rendering': 'crispEdges', preserveAspectRatio: linear ? 'none' : 'xMidYMid',
+  };
+  for (const [name, value] of Object.entries(attributes)) svg.setAttribute(name, value);
+  path.setAttribute('d', rows.flatMap((row, y) => row.map((dark, x) => (dark ? `M${x} ${y}h1v1h-1z` : ''))).join(''));
+  svg.append(path);
+  return svg;
+}
+
+/** Looks like the code of the pass from afar, but has nothing to do with it. */
+function madeUp({ rows, linear }) {
+  const size = rows[0].length;
+  if (linear) {
+    const bars = [];
+    while (bars.length < size) bars.push(...Array(1 + Math.floor(Math.random() * 3)).fill(bars.at(-1) !== true));
+    return [bars.slice(0, size)];
+  }
+  const corner = (x, y) => [[0, 0], [size - 7, 0], [0, size - 7]].map(([left, top]) => [x - left, y - top])
+    .find(([a, b]) => a >= 0 && a < 7 && b >= 0 && b < 7);
+  return rows.map((row, y) => row.map((_, x) => {
+    const inside = corner(x, y);
+    if (!inside) return Math.random() < 0.5;
+    const distance = Math.max(Math.abs(inside[0] - 3), Math.abs(inside[1] - 3));
+    return distance !== 2;
+  }));
+}
+
+/** The real code is only in the page while it is shown. */
+function showCode(shown) {
+  const code = pass?.summary?.code;
+  const on = shown && Boolean(code?.rows);
+  $('barcode-real').replaceChildren(...(on ? [drawing(code.rows, code.linear)] : []));
+  if (on && code.caption) $('barcode-real').append(Object.assign(document.createElement('span'), { textContent: code.caption }));
+  $('barcode').toggleAttribute('data-shown', on);
+  $('barcode').ariaLabel = on ? t('hideCode') : t('showCode');
+}
+$('barcode').addEventListener('click', () => showCode(!$('barcode').hasAttribute('data-shown')));
 
 function renderPhoneChoice() {
   const box = $('phone');
@@ -325,7 +406,8 @@ $('close').addEventListener('click', () => {
 });
 $('stop').addEventListener('click', () => transfer.stop());
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) transfer?.wake();
+  if (document.hidden) showCode(false);
+  else transfer?.wake();
 });
 $('phone').addEventListener('change', () => {
   phoneId = $('phone').value;

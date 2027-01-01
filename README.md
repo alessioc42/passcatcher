@@ -89,7 +89,7 @@ A browser extension opens wallet passes on your computer, like a PDF viewer, and
 
 1. In PassCatcher, tap the computer icon in the field, or open **⋮ → Receive from browser**. The app shows its address and a one-time code.
 2. The extension opens a page after you install it. Enter both there. You do this once per browser.
-3. Click a pass on any website. It opens in the extension. Choose **Send to** your phone.
+3. Click a pass on any website. It opens in the extension with its most important fields. Click the blurred code to show it. Choose **Send to** your phone.
 4. PassCatcher shows the title and issuer. The pass is saved only after you tap **Import**.
 
 To open passes without further questions, do this once:
@@ -146,4 +146,4 @@ The publisher increments the version code once per new version, runs the full re
 
 **Current status (`v1.9.3` / code `13`):** All 800 host assertions passed. Two clean release builds produced identical APKs, and all 9 instrumentation tests passed on an Android 16 (API 36) emulator. Physical GrapheneOS device instrumentation has not been run yet (`liveDeviceInstrumentation: false`).
 
-**Browser companion (unreleased):** 1332 host assertions, 61 protocol and extension tests, 34 tests in headless Chromium and Firefox, all 10 instrumentation tests and the complete path from both browsers into the app passed. Android tests ran on an API 36 emulator. On a physical phone, receiving was tried by hand with GrapheneOS and over a NetBird VPN.
+**Browser companion (unreleased):** 1332 host assertions, 68 protocol and extension tests, 36 tests in headless Chromium and Firefox, all 10 instrumentation tests and the complete path from both browsers into the app passed. Android tests ran on an API 36 emulator. On a physical phone, receiving was tried by hand with GrapheneOS and over a NetBird VPN.

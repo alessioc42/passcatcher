@@ -22,7 +22,7 @@ SRC="$ROOT/src/main/java/dev/alessioc42/passcatcher"
 TEST="$ROOT/src/test/java/dev/alessioc42/passcatcher"
 javac --release 11 -Xlint:all -d "$OUT" \
   -sourcepath "$ROOT/src/main/java:$OUT/gen" \
-  "$SRC/CompanionHttpServer.java" "$SRC/CompanionPairings.java" "$TEST/CompanionTest.java" "$TEST/CompanionHarness.java"
+  "$SRC/CompanionHttpServer.java" "$SRC/CompanionPairings.java" "$TEST/CompanionTest.java" "$TEST/CompanionHarness.java" "$TEST/CodeDump.java"
 
 cmp <(node "$ROOT/src/test/companion/generate_vectors.mjs") "$ROOT/src/test/resources/companion/vectors.json" \
   || { echo "ERROR: companion test vectors are out of date" >&2; exit 1; }
