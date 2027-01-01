@@ -1,4 +1,4 @@
-// The files of the test page, taken from the test fixtures of the app. functions/ has the cases that need a server.
+// The files of the test page, taken from the test fixtures of the app. worker.js has the cases that need a server.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { APIRoute } from 'astro';

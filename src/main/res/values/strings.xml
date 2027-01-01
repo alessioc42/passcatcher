@@ -20,8 +20,6 @@
     <string name="btn_copy_redacted">Copy redacted URL</string>
     <string name="btn_copy_full">Copy full URL</string>
     <string name="btn_copy">Copy</string>
-    <string name="btn_show">Show</string>
-    <string name="btn_hide">Hide</string>
     <string name="btn_fetch">Fetch</string>
     <string name="btn_poll">Poll</string>
     <string name="btn_load_hero">Load hero image (optional HTTPS)</string>

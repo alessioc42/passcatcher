@@ -1,4 +1,4 @@
-// Turns downloads and links into what lib/transfers.js takes. Pure functions, no browser APIs.
+// Turns downloads and links into what lib/transfer.js takes. Pure functions, no browser APIs.
 
 import { baseName, filenameFrom, isPassFileUrl } from './detect.js';
 

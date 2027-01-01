@@ -18,7 +18,7 @@ import java.util.function.Supplier;
  * The wanted state is kept under the lock. {@link #reconcile()} runs on a single worker thread and
  * makes the server match it, so repeated or late calls are harmless.
  */
-final class CompanionReceiver implements CompanionProtocol.Host {
+class CompanionReceiver implements CompanionProtocol.Host {
     static final int PREFERRED_PORT = 47837;
     static final long WINDOW_MILLIS = 5 * 60_000L;
     private static final long CHECK_MILLIS = 2_000L;
@@ -502,7 +502,7 @@ final class CompanionReceiver implements CompanionProtocol.Host {
         boolean failed = false;
         if (server == null && target != null) {
             try {
-                server = new CompanionHttpServer(protocol, target, PREFERRED_PORT);
+                server = bind(protocol, target);
                 server.start();
                 boundTo = target;
             } catch (IOException ex) {
@@ -518,6 +518,11 @@ final class CompanionReceiver implements CompanionProtocol.Host {
             publish();
             scheduleCheck();
         }
+    }
+
+    /** Tests replace this: not every computer has the addresses they make up. */
+    CompanionHttpServer bind(CompanionProtocol protocol, InetAddress address) throws IOException {
+        return new CompanionHttpServer(protocol, address, PREFERRED_PORT);
     }
 
     /** Looks at the network while listening, and at the clock while a pass waits. Otherwise stays idle. */

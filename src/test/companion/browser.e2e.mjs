@@ -498,11 +498,51 @@ function suite(engine) {
       const data = await stored(viewer);
       assert.deepEqual(data.local, {});
       assert.deepEqual(data.web, [0, 0]);
-      // Only the numbers of the downloads that have been looked at.
-      assert.deepEqual(Object.keys(data.session), ['downloads']);
-      assert.doesNotMatch(JSON.stringify(data.session), new RegExp(`${SECRET}|issuer|wallet`));
+      // In memory: the numbers of the downloads that have been looked at, and the pass while the viewer is open.
+      assert.deepEqual(Object.keys(data.session).sort(), ['downloads', 'viewer']);
+      assert.doesNotMatch(JSON.stringify(data.session.downloads), new RegExp(`${SECRET}|issuer|wallet`));
       await checkConsole(browser, expected);
+      await browser.closePages();
+      const later = await browser.open(`${browser.base}viewer.html`);
+      assert.deepEqual(Object.keys((await stored(later)).session), ['downloads'], 'forgotten with the viewer');
     });
+
+    test('reloading the viewer keeps the pass, also after the background was stopped', async () => {
+      // Firefox has the only copy. Chromium gets the file again, as it did the first time.
+      const path = `/${firefox ? 'once' : 'permission'}-reload-${SECRET}.pkpass`;
+      let viewer = await open('link', path);
+      await expectStatus(viewer, 'ready');
+      await browser.stopBackground();
+      await viewer.eval(() => { window.old = true; setTimeout(() => location.reload()); });
+      await sleep(500);
+      viewer = await browser.viewer();
+      await until(() => viewer.eval(() => !window.old && !document.getElementById('card').hidden), 'the pass to show again');
+      await deliver(viewer, issuer.passAt(path));
+      await browser.stopBackground();
+      await browser.closePages();
+      viewer = await browser.open(`${browser.base}viewer.html`);
+      await sleep(300);
+      assert.equal(await viewer.eval(() => document.getElementById('card').hidden), true, 'forgotten with the viewer');
+    });
+
+    if (firefox) {
+      test('a pass from a private window stays out of the normal downloads', async () => {
+        const separate = await launch(engine, { extension: testExtension, hosts: HOSTS, publicSites: [issuer.address] });
+        try {
+          const page = await separate.openPrivateWindow();
+          const name = `permission-private-${SECRET}.pkpass`;
+          await page.goto(issuer.url('/site'));
+          await page.eval((href) => {
+            document.body.replaceChildren(Object.assign(document.createElement('a'), { id: 'get', href, textContent: 'Add' }));
+          }, issuer.url(`/${name}`));
+          await page.click('#get');
+          await until(async () => (await separate.downloadList(true)).includes(name), 'the private download');
+          assert.ok(!(await separate.downloadList(false)).includes(name));
+        } finally {
+          await separate.close();
+        }
+      });
+    }
 
     test('unmodified build asks for the site only when that is clicked', async () => {
       const unmodified = await launch(engine, { extension: join(BUILD, engine), hosts: HOSTS, publicSites: [issuer.address] });

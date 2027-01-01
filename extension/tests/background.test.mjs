@@ -51,7 +51,7 @@ globalThis.chrome = {
     onCreated: event('created'),
     onChanged: event('changed'),
     search: async ({ id }) => (downloads.has(id) ? [downloads.get(id)] : []),
-    download: async ({ filename }) => { calls.push(`save ${filename}`); },
+    download: async ({ filename, incognito }) => { calls.push(`save ${filename}${incognito ? ' privately' : ''}`); },
   },
   webRequest: {
     onHeadersReceived: { addListener: (listener, filter, extra) => { events.headers = listener; events.filter = [filter, extra]; } },
@@ -68,16 +68,18 @@ const item = (id, more = {}) => ({
   id, url: 'https://example.com/get', filename: '', mime: '', state: 'in_progress', startTime: new Date().toISOString(), ...more,
 });
 /** What a viewer gets when it has loaded. */
-function ready() {
-  let reply;
-  events.message({ do: 'ready', since: 1 }, { tab: { id: 5 } }, (value) => { reply = value; });
+async function ready() {
+  const reply = await new Promise((resolve) => {
+    assert.equal(events.message({ do: 'ready', since: 1 }, { tab: { id: 5 } }, resolve), true);
+  });
   return reply.pass;
 }
 await settle();
 const afterSwitch = { calls, local: { ...local } };
 
-beforeEach(() => {
-  ready(); // No viewer is loading.
+beforeEach(async () => {
+  await events.removed(5);
+  await ready(); // No viewer is loading.
   viewer = null;
   loadable = true;
   calls = [];
@@ -97,16 +99,16 @@ test('a pass download opens the viewer once, however often it is reported', asyn
   await events.changed({ id: 1, filename: { current: download.filename } });
   await events.changed({ id: 1, state: { current: 'complete' } });
   assert.deepEqual(calls, ['create ext/viewer.html']);
-  const { id, ...pass } = ready();
+  const { id, ...pass } = await ready();
   assert.deepEqual(pass, { kind: 'file', url: 'https://example.com/get', filename: 'a.pkpass', download: 1 });
-  assert.deepEqual(session, { downloads: [[1, 'done']] }, 'nothing about the pass is stored');
+  assert.deepEqual(session.downloads, [[1, 'done']]);
 });
 
 test('there is one viewer, and it shows the newest pass', async () => {
   await events.created(item(11, { filename: '/tmp/a.pkpass' }));
   await events.created(item(12, { filename: '/tmp/b.pkpass' })); // The viewer is still loading.
   assert.deepEqual(calls, ['create ext/viewer.html']);
-  assert.equal(ready().filename, 'b.pkpass');
+  assert.equal((await ready()).filename, 'b.pkpass');
   viewer = [];
   calls = [];
   await events.created(item(13, { filename: '/tmp/c.pkpass' }));
@@ -118,11 +120,13 @@ test('there is one viewer, and it shows the newest pass', async () => {
 
 test('a pass is forgotten when its tab is closed, and kept when the page reloads', async () => {
   await events.created(item(21, { filename: '/tmp/a.pkpass' }));
-  assert.equal(ready().filename, 'a.pkpass');
-  events.removed(4);
-  assert.equal(ready().filename, 'a.pkpass');
-  events.removed(5);
-  assert.equal(ready(), null);
+  assert.equal((await ready()).filename, 'a.pkpass');
+  await events.removed(4);
+  assert.equal((await ready()).filename, 'a.pkpass');
+  assert.equal(session.viewer.pass.filename, 'a.pkpass');
+  await events.removed(5);
+  assert.equal(await ready(), null);
+  assert.equal('viewer' in session, false);
 });
 
 test('a filename that arrives later still counts', async () => {
@@ -131,10 +135,10 @@ test('a filename that arrives later still counts', async () => {
   assert.deepEqual(calls, []);
   downloads.set(9, item(9, { mime: PASS, filename: '/tmp/d.pkpass' }));
   await events.changed({ id: 9, filename: { current: '/tmp/d.pkpass' } });
-  assert.equal(ready().filename, 'd.pkpass');
+  assert.equal((await ready()).filename, 'd.pkpass');
   downloads.set(2, item(2, { filename: '/tmp/b.pkpass' }));
   await events.changed({ id: 2, filename: { current: '/tmp/b.pkpass' } });
-  assert.equal(ready().filename, 'b.pkpass');
+  assert.equal((await ready()).filename, 'b.pkpass');
 });
 
 test('old, interrupted, own, unrelated and unseen downloads are ignored', async () => {
@@ -164,7 +168,7 @@ test('context menu', async () => {
   events.menu({ menuItemId: 'send-link', linkUrl: 'https://example.com/offer' });
   await settle();
   assert.deepEqual(calls, ['create ext/viewer.html']);
-  assert.equal(ready().text, 'https://example.com/offer');
+  assert.equal((await ready()).text, 'https://example.com/offer');
 });
 
 const answer = (more = {}, headers = { 'Content-Type': PASS, 'Content-Disposition': 'attachment; filename="x.pkpass"' }) => ({
@@ -182,15 +186,37 @@ test('Firefox: a pass opens in its own tab and is saved as well', async () => {
   assert.deepEqual(responseHeaders, [{ name: 'Server', value: 'x' }, { name: 'Content-Type', value: 'text/html' }]);
   await deliver([0x50, 0x4b], [3, 4]);
   assert.deepEqual(calls.sort(), ['save x.pkpass', 'update 3 ext/viewer.html']);
-  const pass = ready();
+  const pass = await ready();
   assert.deepEqual([pass.filename, [...pass.bytes], pass.download], ['x.pkpass', [0x50, 0x4b, 3, 4], undefined]);
+});
+
+test('Firefox: a pass from a private window is saved as a private download', async () => {
+  events.headers(answer({ incognito: true }));
+  await deliver([1]);
+  assert.ok(calls.includes('save x.pkpass privately'), String(calls));
+});
+
+test('the pass survives a stop of the background, without its bytes if there is no room', async () => {
+  const { set } = chrome.storage.session;
+  chrome.storage.session.set = async (values) => {
+    if (values.viewer?.pass.bytes) throw new Error('QuotaExceededError');
+    return set(values);
+  };
+  events.headers(answer());
+  await deliver([1]);
+  await ready();
+  chrome.storage.session.set = set;
+  await settle();
+  assert.equal(session.viewer.pass.filename, 'x.pkpass');
+  await import('../background.js?restarted');
+  assert.equal((await ready()).url, 'https://example.com/get');
 });
 
 test('Firefox: a page with a frame stays, and so does the pass if its tab is gone', async () => {
   events.headers(answer({ type: 'sub_frame' }));
   await deliver([1]);
   assert.ok(calls.includes('create ext/viewer.html') && !calls.some((call) => call.startsWith('update')), String(calls));
-  ready();
+  await ready();
   calls = [];
   loadable = false;
   events.headers(answer());

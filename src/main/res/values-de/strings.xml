@@ -20,8 +20,6 @@
     <string name="btn_copy_redacted">Gekürzte URL kopieren</string>
     <string name="btn_copy_full">Volle URL kopieren</string>
     <string name="btn_copy">Kopieren</string>
-    <string name="btn_show">Anzeigen</string>
-    <string name="btn_hide">Ausblenden</string>
     <string name="btn_fetch">Abrufen</string>
     <string name="btn_poll">Abfragen</string>
     <string name="btn_load_hero">Titelbild laden (optionales HTTPS)</string>

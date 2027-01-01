@@ -1,6 +1,6 @@
 // Notices passes and opens them in viewer.html, which does everything else. There is one viewer and one pass: a new
-// pass takes the place of the one before. Nothing about a pass is logged or stored. storage.session lives in memory
-// and only holds the numbers of downloads that have been looked at.
+// pass takes the place of the one before. Nothing about a pass is logged or written to disk. storage.session lives in
+// memory. It holds the numbers of downloads that have been looked at, and the pass for as long as the viewer is open.
 
 import { api } from './lib/api.js';
 import { filenameFrom, isPassDownload, isPassResponse } from './lib/detect.js';
@@ -24,6 +24,18 @@ let nextId = Date.now(); // Ids of an earlier run of this script must not come b
 let loadingSince = 0;
 let viewerTab;
 
+// Browsers stop this script after 30 seconds without work, while the viewer stays open.
+const restored = api.storage.session.get('viewer').then(({ viewer }) => {
+  if (viewer) ({ pass: current, tab: viewerTab } = viewer);
+}).catch(() => {});
+
+async function keepPass() {
+  if (!current) return api.storage.session.remove('viewer');
+  const keep = (pass) => api.storage.session.set({ viewer: { pass, tab: viewerTab } });
+  // There is room for 10 MB. Without its bytes, a larger pass has to be fetched again.
+  return keep(current).catch(() => keep({ ...current, bytes: undefined })).catch(() => {});
+}
+
 /** Shows the viewer, in its tab if it is open. `tabId` is a tab that turns into the viewer. */
 async function showViewer(message, tabId) {
   const url = api.runtime.getURL(VIEWER);
@@ -44,21 +56,30 @@ async function showViewer(message, tabId) {
   await api.tabs.create({ url });
 }
 
-function openPass(handoff, tabId) {
+async function openPass(handoff, tabId) {
+  await restored;
   current = { ...handoff, id: (nextId += 1) };
+  keepPass();
   return showViewer({ do: 'show', pass: current }, tabId);
 }
 
 api.runtime.onMessage.addListener((message, sender, answer) => {
-  if (message.do !== 'ready') return;
-  loadingSince = 0;
-  viewerTab = sender.tab.id;
-  answer({ pass: current });
+  if (message.do !== 'ready') return undefined;
+  restored.then(() => {
+    loadingSince = 0;
+    viewerTab = sender.tab.id;
+    if (current) keepPass();
+    answer({ pass: current });
+  });
+  return true; // The answer comes later.
 });
 
 // Whoever closes the tab is done with the pass.
-api.tabs.onRemoved.addListener((tabId) => {
-  if (tabId === viewerTab && !loadingSince) current = null;
+api.tabs.onRemoved.addListener(async (tabId) => {
+  await restored;
+  if (tabId !== viewerTab || loadingSince) return;
+  current = null;
+  await keepPass();
 });
 
 api.action.onClicked.addListener(() => showViewer({ do: 'focus' }));
@@ -112,7 +133,7 @@ function takeResponse(details) {
     filter.close();
     const file = new Blob(chunks, { type: 'application/octet-stream' });
     const filename = filenameFrom(disposition, details.url);
-    saveFile(file, filename);
+    saveFile(file, filename, details.incognito);
     const bytes = new Uint8Array(await file.arrayBuffer());
     // A frame is part of a page that must stay.
     openPass({ kind: 'file', url: details.url, filename, bytes }, details.type === 'main_frame' ? details.tabId : undefined);
@@ -122,10 +143,10 @@ function takeResponse(details) {
   return { responseHeaders: [...kept, { name: 'Content-Type', value: 'text/html' }] };
 }
 
-/** The download that the user asked for. */
-async function saveFile(file, filename) {
+/** The download that the user asked for. One from a private window must not show up in the normal list. */
+async function saveFile(file, filename, incognito) {
   const url = URL.createObjectURL(file);
-  const save = (name) => api.downloads.download({ url, filename: name, saveAs: false });
+  const save = (name) => api.downloads.download({ url, filename: name, saveAs: false, incognito });
   await save(filename ?? 'pass.pkpass').catch(() => save('pass.pkpass')).catch(() => {});
   setTimeout(() => URL.revokeObjectURL(url), 20_000);
 }

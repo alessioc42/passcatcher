@@ -272,11 +272,12 @@ final class CompanionHttpServer implements Closeable {
     }
 
     private CompanionProtocol.Reply receive(TimedInput in, int length) throws IOException {
+        // Before taking the slot, or a silent connection without a session could keep everyone else out.
+        byte[] sid = new byte[CompanionCrypto.SID_BYTES];
+        in.readFully(sid, 0, sid.length);
         // One upload at a time bounds memory: a sniffed session id is enough to start sending bytes.
         if (!upload.tryAcquire()) return CompanionProtocol.Reply.error(503);
         try {
-            byte[] sid = new byte[CompanionCrypto.SID_BYTES];
-            in.readFully(sid, 0, sid.length);
             CompanionProtocol.Session session = protocol.claim(sid);
             if (session == null) return CompanionProtocol.Reply.error(410);
             in.allow(TRANSFER_MILLIS);

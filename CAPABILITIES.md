@@ -64,7 +64,7 @@ The optional receiver accepts passes from a paired browser extension on the same
 - **Opening passes:** on websites that the user has allowed, Firefox opens a pass directly, also from links that work once and from forms. Chromium reads the finished download from disk if the user turns on **Allow access to file URLs** for the extension. Without that it downloads the pass a second time after asking for access to the site. If the site refuses that, the user picks the downloaded file. In Firefox this only remains for files that a page made itself and has already deleted.
 - **Viewer:** the browser shows title, issuer, date, colour and logo of one pass, never a barcode. Like in the app, nothing of this is verified.
 - **Limits:** 16 MiB per file, 8 paired browsers, one waiting pass. IPv4 only. No support for proxies or for networks that isolate devices from each other.
-- **Verified on:** an Android 16 emulator with a forwarded port, including the complete path from headless Chromium and Firefox. Choosing a VPN address was checked there with a simulated interface. Hotspots, real VPNs and GrapheneOS have not been tested yet.
+- **Verified on:** an Android 16 emulator with a forwarded port, including the complete path from headless Chromium and Firefox. Choosing a VPN address was checked there with a simulated interface. Receiving was also tried by hand on a physical phone with GrapheneOS and over a NetBird VPN. Hotspots have not been tested yet.
 
 ## 7. Verification
 

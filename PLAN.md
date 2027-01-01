@@ -334,7 +334,7 @@ Every file must start with a ZIP signature, which catches login pages. The exten
 - The page shows what is needed now: connect the phone, allow the site, send, wait, done. Buttons say what they do, for example **Send to Pixel 9**.
 - It shows title, issuer, date, colour and logo of the pass. The file comes from anywhere, so sizes, entries and image dimensions are limited, texts never become HTML and colours are parsed. It shows no barcode.
 - The page fetches, waits and sends. Closing the tab ends that and forgets the pass. While waiting it tries the saved address every 2 seconds. Browsers slow this down in hidden tabs, so it also tries when the tab is seen again.
-- The background keeps the current pass in memory, so that reloading the page works. `storage.session` (memory only) holds the numbers of downloads already seen. `storage.local` only ever holds that the user went to switch the access to files.
+- The background keeps the current pass in `storage.session` (memory only) while the viewer is open, so that reloading the page works even after the browser has stopped the background. The numbers of downloads already seen are there too. `storage.local` only ever holds that the user went to switch the access to files.
 
 **Firefox: requests to the phone come from the background page.** Firefox's Local Network Access does not let a tab that came from a public website reach a local address, not even once it shows an extension page. The background page never was anywhere else. The browser tests declare the fake issuer public, because on one computer the difference would not show.
 
@@ -440,4 +440,4 @@ Also reviewed by Gemini 4 Neon (`high`), round after round until nothing substan
 
 Not adopted: a separate parser that reads only the title and issuer (a second parser is a second risk), and a token for the launcher shortcut (it only opens the sheet), and a hard limit when ten passes are already on their way (it would silently drop one that the user has sent).
 
-Not yet verified by anyone: real Wi-Fi, hotspots, VPNs, sleep and GrapheneOS on a physical phone, and local network prompts on Windows and macOS.
+Tried by hand on a physical phone: GrapheneOS and a NetBird VPN. Not yet verified by anyone: hotspots and sleep on a physical phone, and local network prompts on Windows and macOS.

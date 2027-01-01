@@ -1,5 +1,5 @@
-// The cases of the test page that need a server. Cloudflare Pages runs this as a function, astro.config.mjs runs it
-// for "npm run dev". It keeps nothing: a request by a script, such as a second download by the extension, counts as
+// The cases of the test page that need a server. Cloudflare runs this for /test-interactions/get/ only, see
+// wrangler.jsonc, and astro.config.mjs runs it for "npm run dev". All else is static. It keeps nothing: a request by a script, such as a second download by the extension, counts as
 // the second use of a link.
 const PASS = 'application/vnd.apple.pkpass';
 const LIMIT = 16 * 1024 * 1024;
@@ -39,11 +39,14 @@ const answers = {
   },
 };
 
-export async function onRequest({ request, params, env }) {
-  if (!Object.hasOwn(answers, params.name)) return reply(404, '<p>Not found.');
-  return answers[params.name]({
-    method: request.method,
-    again: request.headers.get('Sec-Fetch-Dest') === 'empty',
-    event: async () => new Uint8Array(await (await env.ASSETS.fetch(new URL('../files/event.pkpass', request.url))).arrayBuffer()),
-  });
-}
+export default {
+  async fetch(request, env) {
+    const [, name] = /^\/test-interactions\/get\/([^/]+)$/.exec(new URL(request.url).pathname) ?? [];
+    if (!Object.hasOwn(answers, name)) return reply(404, '<p>Not found.');
+    return answers[name]({
+      method: request.method,
+      again: request.headers.get('Sec-Fetch-Dest') === 'empty',
+      event: async () => new Uint8Array(await (await env.ASSETS.fetch(new URL('../files/event.pkpass', request.url))).arrayBuffer()),
+    });
+  },
+};

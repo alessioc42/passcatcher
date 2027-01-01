@@ -458,6 +458,16 @@ final class CompanionTest {
         int port = server.port();
         String head = " HTTP/1.1\r\nHost: 127.0.0.1\r\n" + ORIGIN;
         try {
+            // Anyone on the network can connect and say nothing. That must not keep a paired browser out.
+            try (Socket silent = new Socket(local, port)) {
+                silent.getOutputStream().write(("POST /pcc1/transfer" + head + "Content-Length: 1000\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+                silent.getOutputStream().flush();
+                Thread.sleep(150);
+                Browser paired = new Browser(key);
+                paired.accept(call(port, "POST /pcc1/hello" + head + "Content-Length: 129\r\n\r\n", paired.hello).body);
+                byte[] sent = join(paired.sid, paired.seal(header("text", 9, ""), "https://a.example".getBytes(StandardCharsets.UTF_8)));
+                eq(200, call(port, "POST /pcc1/transfer" + head + "Content-Length: " + sent.length + "\r\n\r\n", sent).status, "a silent connection blocks nobody");
+            }
             Browser slow = new Browser(key);
             slow.accept(call(port, "POST /pcc1/hello" + head + "Content-Length: 129\r\n\r\n", slow.hello).body);
             Browser second = new Browser(key);
@@ -649,12 +659,22 @@ final class CompanionTest {
         final CompanionReceiver receiver;
         volatile List<CompanionNetworks.Candidate> networks = new ArrayList<>();
         int renders;
+        volatile InetAddress bound;
+        /** Further addresses of the phone. This computer does not have them: macOS only has 127.0.0.1. */
+        static final List<String> MADE_UP = Arrays.asList("192.168.1.2", "192.168.1.3", "100.101.102.103");
 
         Rig(File dir) throws Exception {
             this.dir = dir;
             networks.add(candidate("127.0.0.1"));
             receiver = new CompanionReceiver(new CompanionPairings(dir, xorCipher()), () -> "Pixel\u202e", () -> networks, worker,
-                    (task, delay) -> { synchronized (scheduled) { scheduled.add(new Object[]{now.get() + delay, task}); } }, now::get);
+                    (task, delay) -> { synchronized (scheduled) { scheduled.add(new Object[]{now.get() + delay, task}); } }, now::get) {
+                @Override
+                CompanionHttpServer bind(CompanionProtocol protocol, InetAddress address) throws IOException {
+                    bound = address;
+                    boolean made = MADE_UP.contains(address.getHostAddress());
+                    return super.bind(protocol, made ? InetAddress.getByName("127.0.0.1") : address);
+                }
+            };
             receiver.setListener(() -> renders++);
         }
 
@@ -850,23 +870,24 @@ final class CompanionTest {
             r.startAgain();
             rig.networks = new ArrayList<>();
             eq(CompanionReceiver.Phase.NO_NETWORK, rig.advance(4000).phase, "network lost");
-            rig.networks = Arrays.asList(Rig.candidate("127.0.0.1"), Rig.candidate("127.0.0.2"));
+            rig.networks = Arrays.asList(Rig.candidate("127.0.0.1"), Rig.candidate("192.168.1.2"));
             s = rig.advance(4000);
             eq(listening, s.phase, "network is back");
             eq(2, s.addresses.size(), "two addresses");
             r.choose(s.addresses.get(1).address);
-            check(rig.state().address.startsWith("127.0.0.2"), "alternative chosen");
+            check(rig.state().address.startsWith("192.168.1.2"), "alternative chosen");
+            eq("192.168.1.2", rig.bound.getHostAddress(), "listens on the chosen address");
             rig.networks = Arrays.asList(Rig.candidate("127.0.0.1"));
             check(rig.advance(4000).address.startsWith("127.0.0.1"), "falls back");
-            rig.networks = Arrays.asList(Rig.candidate("127.0.0.3"), Rig.candidate("127.0.0.1"));
+            rig.networks = Arrays.asList(Rig.candidate("192.168.1.3"), Rig.candidate("127.0.0.1"));
             check(rig.advance(4000).address.startsWith("127.0.0.1"), "a new network does not move a working one");
-            CompanionNetworks.Candidate vpn = new CompanionNetworks.Candidate("tun0", InetAddress.getByName("127.0.0.4"));
+            CompanionNetworks.Candidate vpn = new CompanionNetworks.Candidate("tun0", InetAddress.getByName("100.101.102.103"));
             rig.networks = Arrays.asList(vpn);
-            check(rig.advance(4000).address.startsWith("127.0.0.4"), "only a VPN");
+            check(rig.advance(4000).address.startsWith("100.101.102.103"), "only a VPN");
             rig.networks = Arrays.asList(Rig.candidate("127.0.0.1"), vpn);
             check(rig.advance(4000).address.startsWith("127.0.0.1"), "Wi-Fi goes before a VPN nobody chose");
             r.choose(vpn.address);
-            check(rig.advance(4000).address.startsWith("127.0.0.4"), "a chosen VPN stays");
+            check(rig.advance(4000).address.startsWith("100.101.102.103"), "a chosen VPN stays");
             rig.networks = Arrays.asList(Rig.candidate("127.0.0.1"));
             check(rig.advance(4000).address.startsWith("127.0.0.1"), "VPN turned off");
 

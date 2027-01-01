@@ -459,6 +459,12 @@ class Chromium extends Browser {
     return new ChromiumPage(this.cdp, worker, await this.session(worker)).eval(fn, ...args);
   }
 
+  /** Stops the background worker, as Chromium does after 30 seconds without work. */
+  async stopBackground() {
+    await this.cdp.send('Target.closeTarget', { targetId: await this.worker() });
+    await until(async () => !(await this.worker()), 'the background to stop');
+  }
+
   /** Writes to the console of the background worker. Proves that its messages are collected. */
   logInBackground(text) {
     return this.inBackground((message) => console.log(message), text);
@@ -577,6 +583,36 @@ class Firefox extends Browser {
   async console() {
     // Console calls arrive on stdout, errors and warnings are kept in the browser window.
     return [...this.messages, ...await this.window.eval(() => window.collected)];
+  }
+
+  /** Stops the background page, as Firefox does after 30 seconds without work. */
+  stopBackground() {
+    return this.window.eval((id) => WebExtensionPolicy.getByID(id).extension
+      .terminateBackground({ ignoreDevToolsAttached: true, disableResetIdleForTest: true }), this.id);
+  }
+
+  /** Lets the extension into private windows, opens one and returns its tab. Starts the extension again. */
+  async openPrivateWindow() {
+    await this.window.eval(async (id) => {
+      const { ExtensionPermissions } = ChromeUtils.importESModule('resource://gre/modules/ExtensionPermissions.sys.mjs');
+      const { AddonManager } = ChromeUtils.importESModule('resource://gre/modules/AddonManager.sys.mjs');
+      await ExtensionPermissions.add(id, { permissions: ['internal:privateBrowsingAllowed'], origins: [] });
+      await (await AddonManager.getAddonByID(id)).reload();
+    }, this.id);
+    const known = new Set((await this.tabs()).map((tab) => tab.id));
+    await this.window.eval(() => { OpenBrowserWindow({ private: true }); });
+    const page = await this.newPage('about:privatebrowsing', known);
+    await page.waitFor(() => document.readyState === 'complete');
+    return page;
+  }
+
+  /** The names of the files in the list of downloads of normal or private windows. */
+  downloadList(isPrivate) {
+    return this.window.eval(async (wanted) => {
+      const { Downloads } = ChromeUtils.importESModule('resource://gre/modules/Downloads.sys.mjs');
+      const all = await (await Downloads.getList(wanted ? Downloads.PRIVATE : Downloads.PUBLIC)).getAll();
+      return all.filter((entry) => entry.succeeded).map((entry) => entry.target.path.split('/').pop());
+    }, isPrivate);
   }
 
   async logInBackground(text) {
