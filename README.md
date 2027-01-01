@@ -13,7 +13,7 @@
 - **Tutu companion:** Forwards `.pkpass`, `.pkpasses`, `.espass`, and static Google Wallet JWTs directly into verified Tutu (`is.tutu.app`) with **zero clicks in PassCatcher**.
 
 <p align="center">
-  <img src="docs/screenshots/settings-browser-demo.gif" width="280" alt="Enabling Google Wallet links, choosing No local copy in PassCatcher, and adding a demo ticket from the browser to Tutu Wallet">
+  <img src="docs/screenshots/settings-browser-demo.gif" width="280" alt="Enabling Google Wallet links, choosing Tutu only in PassCatcher, and adding a demo ticket from the browser to Tutu Wallet">
 </p>
 
 ## Supported links &amp; route registry
