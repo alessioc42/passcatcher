@@ -1,5 +1,5 @@
 {
-  // Cloudflare builds and deploys the site with this. Without it, previews of pull requests fail.
+  // Cloudflare deploys the site with this.
   "name": "passcatcher",
   "main": "worker.js",
   "compatibility_date": "2026-12-17",
@@ -8,5 +8,7 @@
     "binding": "ASSETS",
     "not_found_handling": "404-page",
     "run_worker_first": ["/test-interactions/get/*"]
-  }
+  },
+  // Pull requests are deployed with "wrangler preview", which refuses to run without this.
+  "previews": {}
 }
