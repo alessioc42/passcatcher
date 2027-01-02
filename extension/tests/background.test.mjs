@@ -11,6 +11,7 @@ const event = (name) => ({ addListener: (listener) => { events[name] = listener;
 let viewer = null;
 let calls = [];
 let loadable = true;
+let windows = [];
 const area = (data) => ({
   get: async (key) => (key in data ? { [key]: structuredClone(data[key]) } : {}),
   set: async (values) => { Object.assign(data, structuredClone(values)); },
@@ -21,7 +22,11 @@ globalThis.chrome = {
   runtime: {
     id: 'self',
     getURL: (path) => `ext/${path}`,
-    onMessage: event('message'),
+    onMessage: { addListener: (listener) => {
+      const before = events.message;
+      events.message = (...args) => before?.(...args) ?? listener(...args);
+    } },
+    onConnect: event('connect'),
     onInstalled: event('installed'),
     sendMessage: async (message) => {
       if (!viewer) throw new Error('Receiving end does not exist.');
@@ -39,22 +44,27 @@ globalThis.chrome = {
   action: { onClicked: event('action') },
   tabs: {
     onRemoved: event('removed'),
-    create: async ({ url }) => { calls.push(`create ${url}`); },
+    create: async ({ url, windowId }) => { calls.push(`create ${url}${windowId ? ` in ${windowId}` : ''}`); },
     update: async (id, change) => {
       if (change.url && !loadable) throw new Error('no such tab');
       calls.push(`update ${id} ${change.url ?? 'active'}`);
       return { windowId: 1 };
     },
   },
-  windows: { update: async (id) => { calls.push(`focus ${id}`); } },
+  windows: {
+    getAll: async () => windows,
+    update: async (id) => { calls.push(`focus ${id}`); },
+  },
   downloads: {
     onCreated: event('created'),
     onChanged: event('changed'),
     search: async ({ id }) => (downloads.has(id) ? [downloads.get(id)] : []),
-    download: async ({ filename, incognito }) => { calls.push(`save ${filename}${incognito ? ' privately' : ''}`); },
+    download: async ({ url, filename, incognito }) => { calls.push(`save ${filename}${url.startsWith('blob:') ? '' : ` from ${url}`}${incognito ? ' privately' : ''}`); },
   },
   webRequest: {
     onHeadersReceived: { addListener: (listener, filter, extra) => { events.headers = listener; events.filter = [filter, extra]; } },
+    onCompleted: event('completed'),
+    onErrorOccurred: event('failed'),
     filterResponseData: () => (globalThis.filter = { close() {} }),
   },
   i18n: { getMessage: (key) => key },
@@ -68,9 +78,9 @@ const item = (id, more = {}) => ({
   id, url: 'https://example.com/get', filename: '', mime: '', state: 'in_progress', startTime: new Date().toISOString(), ...more,
 });
 /** What a viewer gets when it has loaded. */
-async function ready() {
+async function ready(tab = { id: 5 }) {
   const reply = await new Promise((resolve) => {
-    assert.equal(events.message({ do: 'ready', since: 1 }, { tab: { id: 5 } }, resolve), true);
+    assert.equal(events.message({ do: 'ready', since: 1 }, { tab }, resolve), true);
   });
   return reply.pass;
 }
@@ -78,8 +88,12 @@ await settle();
 const afterSwitch = { calls, local: { ...local } };
 
 beforeEach(async () => {
-  await events.removed(5);
-  await ready(); // No viewer is loading.
+  for (const tab of [{ id: 5 }, { id: 6, incognito: true }]) {
+    await ready(tab); // No viewer is loading.
+    await events.removed(tab.id);
+    await ready(tab);
+  }
+  windows = [];
   viewer = null;
   loadable = true;
   calls = [];
@@ -172,12 +186,13 @@ test('context menu', async () => {
 });
 
 const answer = (more = {}, headers = { 'Content-Type': PASS, 'Content-Disposition': 'attachment; filename="x.pkpass"' }) => ({
-  requestId: '1', statusCode: 200, tabId: 3, type: 'main_frame', url: 'https://example.com/get',
+  requestId: '1', method: 'GET', statusCode: 200, tabId: 3, type: 'main_frame', url: 'https://example.com/get',
   responseHeaders: Object.entries({ Server: 'x', ...headers }).map(([name, value]) => ({ name, value })), ...more,
 });
 async function deliver(...chunks) {
   for (const chunk of chunks) globalThis.filter.ondata({ data: new Uint8Array(chunk).buffer });
-  globalThis.filter.onstop();
+  globalThis.filter.onstop?.();
+  events.completed({ requestId: '1' });
   await settle();
 }
 
@@ -208,6 +223,7 @@ test('the pass survives a stop of the background, without its bytes if there is 
   chrome.storage.session.set = set;
   await settle();
   assert.equal(session.viewer.pass.filename, 'x.pkpass');
+  events.message = undefined;
   await import('../background.js?restarted');
   assert.equal((await ready()).url, 'https://example.com/get');
 });
@@ -229,4 +245,67 @@ test('Firefox: pages, large files and requests without a tab are left alone', ()
   assert.equal(events.headers(answer({ url: 'https://example.com/a.pkpass' }, { 'Content-Type': 'text/html' })), undefined);
   assert.equal(events.headers(answer({}, { 'Content-Type': PASS, 'Content-Length': String(16 * 1024 * 1024 + 1) })), undefined);
   assert.equal(events.headers(answer({ tabId: -1 })), undefined);
+});
+
+test('Firefox: passes from private windows have a viewer of their own', async () => {
+  windows = [{ id: 1, incognito: false, focused: true }, { id: 2, incognito: true, focused: false }];
+  await events.created(item(31, { filename: '/tmp/normal.pkpass' }));
+  await events.created(item(32, { filename: '/tmp/private.pkpass', incognito: true }));
+  assert.deepEqual(calls, ['create ext/viewer.html in 1', 'create ext/viewer.html in 2', 'focus 2']);
+  const secret = { id: 6, incognito: true };
+  assert.equal((await ready()).filename, 'normal.pkpass');
+  assert.equal((await ready(secret)).filename, 'private.pkpass');
+  viewer = [];
+  events.menu({ menuItemId: 'send-link', linkUrl: 'https://example.com/offer' }, secret);
+  await settle();
+  await events.action(secret);
+  await events.action({ id: 3, incognito: false });
+  assert.deepEqual(viewer.map((message) => [message.do, message.isPrivate]), [['show', true], ['focus', true], ['focus', false]]);
+  assert.equal((await ready()).filename, 'normal.pkpass');
+  await events.removed(6);
+  assert.equal(await ready(secret), null);
+  assert.equal((await ready()).filename, 'normal.pkpass');
+  assert.deepEqual(Object.keys(session).sort(), ['downloads', 'viewer']);
+});
+
+test('Firefox: a pass without a length is not read for ever, and still downloaded', async () => {
+  for (const [method, saved] of [['GET', ['save x.pkpass from https://example.com/get']], ['POST', []]]) {
+    calls = [];
+    events.headers(answer({ method }));
+    await deliver(new Uint8Array(16 * 1024 * 1024), [1]);
+    assert.deepEqual(calls, [...saved, 'update 3 ext/viewer.html']);
+    const pass = await ready();
+    assert.deepEqual([pass.problem, pass.bytes], ['too_large', undefined]);
+  }
+});
+
+test('Firefox: half a pass is not shown or saved, and nothing happens if the user has left', async () => {
+  for (const [error, expected] of [['NS_ERROR_NET_PARTIAL_TRANSFER', ['update 3 ext/viewer.html']], ['NS_BINDING_ABORTED', []]]) {
+    for (const end of ['onstop', 'onerror']) {
+      calls = [];
+      events.headers(answer());
+      globalThis.filter.ondata({ data: new Uint8Array([0x50, 0x4b]).buffer });
+      globalThis.filter[end]();
+      await settle();
+      assert.deepEqual(calls, [], 'the reason is not known yet');
+      events.failed({ requestId: '1', error });
+      await settle();
+      assert.deepEqual(calls, expected);
+      if (expected.length) assert.equal((await ready()).problem, 'broken');
+    }
+  }
+});
+
+test('a pass that does not fit is not brought back over the next one', async () => {
+  const { set } = chrome.storage.session;
+  let refuse;
+  chrome.storage.session.set = (values) => (values.viewer?.pass.bytes
+    ? new Promise((_, reject) => { refuse = () => reject(new Error('QuotaExceededError')); }) : set(values));
+  events.headers(answer());
+  await deliver([1]);
+  await events.created(item(41, { filename: '/tmp/next.pkpass' }));
+  refuse();
+  await settle();
+  chrome.storage.session.set = set;
+  assert.equal(session.viewer.pass.filename, 'next.pkpass');
 });

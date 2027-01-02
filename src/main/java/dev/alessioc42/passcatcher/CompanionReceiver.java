@@ -202,6 +202,18 @@ class CompanionReceiver implements CompanionProtocol.Host {
         update();
     }
 
+    /**
+     * The window is being rebuilt, for example because the phone was turned. That must not end a running
+     * transfer. But if no window shows the sheet soon after, nobody sees it, and listening stops.
+     */
+    void pauseUnlessShownAgain() {
+        main.schedule(() -> {
+            synchronized (this) {
+                if (listener == null) pause();
+            }
+        }, CHECK_MILLIS);
+    }
+
     synchronized void resume() {
         if (!open) return;
         visible = true;
@@ -239,6 +251,7 @@ class CompanionReceiver implements CompanionProtocol.Host {
 
     synchronized void retryLoading() {
         loadFailed = false;
+        restartWindow();
         update();
     }
 
@@ -248,6 +261,7 @@ class CompanionReceiver implements CompanionProtocol.Host {
                 pairings.reset();
                 synchronized (this) {
                     loadFailed = false;
+                    restartWindow();
                 }
             } catch (IOException ex) {
                 synchronized (this) {
@@ -360,7 +374,7 @@ class CompanionReceiver implements CompanionProtocol.Host {
 
     @Override
     public synchronized boolean offer(CompanionProtocol.Incoming incoming) {
-        if (!open || !visible || pending != null) return false;
+        if (!open || !visible || timedOut || pending != null) return false;
         pending = incoming;
         preview = null;
         unreadable = false;

@@ -6,7 +6,7 @@ set -euo pipefail
 # With --emulator it instead drives the installed development app on a running Android emulator.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [ "${1:-}" = "--emulator" ]; then
-  export ADB="${ADB:-${ANDROID_HOME:-$HOME/Android/Sdk}/platform-tools/adb}"
+  export ADB="${ADB:-${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}/platform-tools/adb}"
   exec node --test "$ROOT/src/test/companion/android.e2e.mjs"
 fi
 [ $# -eq 0 ] || { echo "Usage: $0 [--emulator]" >&2; exit 2; }

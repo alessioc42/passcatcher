@@ -3,7 +3,7 @@ import { afterEach, mock, test } from 'node:test';
 import { CompanionError } from '../lib/protocol.js';
 import { Transfer } from '../lib/transfer.js';
 
-const PHONE = { address: 'one:1', key: {} };
+const PHONE = { address: 'one:1' };
 const PASS = { text: 'https://a.example' };
 const flush = async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); };
 afterEach(() => mock.timers.reset());
@@ -13,11 +13,11 @@ function setup(...answers) {
   mock.timers.enable({ apis: ['setTimeout'] });
   const rig = { sent: [], states: [] };
   rig.transfer = new Transfer({
-    send: async (what) => {
-      rig.sent.push(what);
+    send: async (what, { signal, connected }) => {
+      rig.sent.push({ ...what, signal, connected });
       const answer = answers.length > 1 ? answers.shift() : answers[0];
       if (answer instanceof Error) throw answer;
-      if (answer === 'received') what.connected();
+      if (answer === 'received') connected();
       return answer === 'hang' ? new Promise(() => {}) : answer;
     },
     changed: () => rig.states.push(`${rig.transfer.state} ${rig.transfer.reason}`.trim()),
@@ -47,7 +47,7 @@ test('sending again is a new transfer, trying again is not', async () => {
   await flush();
   transfer.start(PASS, PHONE);
   await flush();
-  assert.deepEqual(sent.map(({ address }) => address), ['one:1', 'one:2', 'one:1']);
+  assert.deepEqual(sent.map(({ phone }) => phone.address), ['one:1', 'one:2', 'one:1']);
   assert.equal(sent[0].transferId, sent[1].transferId);
   assert.notEqual(sent[1].transferId, sent[2].transferId);
 });

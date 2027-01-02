@@ -98,7 +98,7 @@ async function translations(bytes, files, languages) {
   const quoted = '"((?:[^"\\\\]|\\\\[^])*)"';
   const plain = (raw) => raw.replace(/\\(?:[uU]([\da-fA-F]{4})|([^]))/g, (_, hex, character) => (
     hex ? String.fromCharCode(parseInt(hex, 16)) : { n: '\n', r: '\n', t: ' ' }[character] ?? character));
-  for (const [, key, value] of new TextDecoder(charset).decode(data).matchAll(new RegExp(`^\\s*${quoted}\\s*=\\s*${quoted}\\s*;`, 'gm'))) {
+  for (const [, key, value] of new TextDecoder(charset).decode(data).matchAll(new RegExp(`^[ \\t]*${quoted}\\s*=\\s*${quoted}\\s*;`, 'gm'))) {
     found.set(plain(key), plain(value));
   }
   return found;
@@ -211,7 +211,7 @@ async function logoOf(bytes, files) {
  * `{title, issuer, date, expires, colour, logo, code, fields, details, count}`, null or empty if unknown. `logo` is a
  * PNG file, `code` see codeOf(), and fields are `{label, value}`. A file with several passes has only the basics.
  */
-export async function summarize(bytes, languages = ['en']) {
+export async function summarize(bytes, languages = ['en'], inBundle = false) {
   const summary = { title: null, issuer: null, date: null, expires: null, colour: null, logo: null, code: null, fields: [], details: [], count: 1 };
   try {
     const files = entries(bytes);
@@ -219,9 +219,9 @@ export async function summarize(bytes, languages = ['en']) {
     if (files.has('pass.json')) {
       const pass = await parse(bytes, files.get('pass.json'));
       Object.assign(summary, readPass(pass, await translations(bytes, files, languages), languages[0]), { logo: await logoOf(bytes, files) });
-    } else if (passes.length) {
+    } else if (passes.length && !inBundle) { // Bundles in bundles could go on for ever.
       const first = await read(bytes, files.get(passes[0]), 16 * MAX_JSON);
-      if (looksLikeZip(first)) Object.assign(summary, await summarize(first, languages));
+      if (looksLikeZip(first)) Object.assign(summary, await summarize(first, languages, true));
       if (passes.length > 1) Object.assign(summary, { expires: null, code: null, fields: [], details: [] });
       summary.count = passes.length;
     } else if (files.has('order.json')) {

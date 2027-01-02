@@ -2,7 +2,7 @@
 
 Send a wallet pass from a desktop browser to PassCatcher on a phone in the same network. No cloud, no account, no desktop helper, and no runtime dependency on either side.
 
-Status: revised after one external review and the owner's decisions (sections 10 and 11). Phases 1 to 4 are implemented. Phases 5 and 6 are open. Branch: `feature/browser-companion`.
+Status: revised after one external review and the owner's decisions (sections 10 and 11). Phases 1 to 4 are implemented, and so are the documentation, the website and the release scripts of phase 6. Phase 5 and the first submission to the stores are open. Branch: `feature/browser-companion`.
 
 ## 1. What we are building
 
@@ -267,6 +267,8 @@ extension/
 ├── lib/summary.js         reads title, issuer, date, colour and logo for the viewer
 ├── lib/transfer.js        sends and waits; no browser-extension APIs
 ├── lib/protocol.js        PCC1 client, no browser-extension APIs
+├── lib/phones.js          the list of phones, connecting and sending: all that needs a key
+├── lib/bridge.js          Firefox: lets the viewer use phones.js in the background
 ├── lib/pairings.js        IndexedDB, non-extractable PSK
 ├── lib/detect.js          content type and URL ending
 ├── _locales/en, _locales/de
@@ -337,7 +339,7 @@ Every file must start with a ZIP signature, which catches login pages. The exten
 - The page fetches, waits and sends. Closing the tab ends that and forgets the pass. While waiting it tries the saved address every 2 seconds. Browsers slow this down in hidden tabs, so it also tries when the tab is seen again.
 - The background keeps the current pass in `storage.session` (memory only) while the viewer is open, so that reloading the page works even after the browser has stopped the background. The numbers of downloads already seen are there too. `storage.local` only ever holds that the user went to switch the access to files.
 
-**Firefox: requests to the phone come from the background page.** Firefox's Local Network Access does not let a tab that came from a public website reach a local address, not even once it shows an extension page. The background page never was anywhere else. The browser tests declare the fake issuer public, because on one computer the difference would not show.
+**Firefox: everything with keys and the phone happens in the background page.** Firefox's Local Network Access does not let a tab that came from a public website reach a local address, not even once it shows an extension page. The background page never was anywhere else. Besides, a private window has no access to IndexedDB, and Firefox cannot pass a `CryptoKey` between pages. So the viewer calls `lib/phones.js` in the background through `lib/bridge.js`. Private windows have a viewer of their own, so a private pass does not show up in a normal window. The browser tests declare the fake issuer public, because on one computer the difference would not show.
 
 If the phone answers but does not recognise the browser, the viewer suggests connecting again and keeps the stored key, because that answer is unauthenticated. Connecting the same phone again replaces it.
 
@@ -441,4 +443,4 @@ Also reviewed by Gemini 4 Neon (`high`), round after round until nothing substan
 
 Not adopted: a separate parser that reads only the title and issuer (a second parser is a second risk), and a token for the launcher shortcut (it only opens the sheet), and a hard limit when ten passes are already on their way (it would silently drop one that the user has sent).
 
-Tried by hand on a physical phone: GrapheneOS and a NetBird VPN. Not yet verified by anyone: hotspots and sleep on a physical phone, and local network prompts on Windows and macOS.
+Tried by hand on a physical phone: GrapheneOS, a NetBird VPN and a hotspot. Not yet verified by anyone: sleep on a physical phone, and local network prompts on Windows and macOS.

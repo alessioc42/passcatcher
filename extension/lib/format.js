@@ -9,6 +9,9 @@ export function formatCode(raw, caret = raw.length) {
   return { value: group(characters), caret: group(characters.slice(0, before)).length };
 }
 
+/** What names of phones and browsers may take. */
+export const NAME_BYTES = 64;
+
 /** Cuts to at most `maxBytes` of UTF-8 without splitting a character. */
 export function truncateUtf8(text, maxBytes) {
   const encoder = new TextEncoder();

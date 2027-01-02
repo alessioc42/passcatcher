@@ -20,6 +20,7 @@ import build_extension  # noqa: E402
 import publish_extension as publisher  # noqa: E402
 
 VERSION = build_extension.app_version()
+UNCHANGED_SINCE = publisher.unchanged_since  # The other tests replace it.
 
 
 def decode(part):
@@ -103,6 +104,7 @@ class PublishTest(unittest.TestCase):
             ("GET", "/amo/accounts/profile/"): (200, {}),
             ("GET", self.ADDON): (200, {"id": 1}),
             ("GET", f"{self.ADDON}versions/"): (200, {"results": [self.firefox("1.0.0", "public")]}),
+            ("GET", f"{self.ADDON}eula_policy/"): (200, {"privacy_policy": {"en-US": "x"}}),
             ("POST", "/amo/addons/upload/"): (201, {"uuid": "u1"}),
             ("GET", "/amo/addons/upload/u1/"): (200, {"processed": True, "valid": True}),
             ("POST", f"{self.ADDON}versions/"): (201, {}),
@@ -112,7 +114,7 @@ class PublishTest(unittest.TestCase):
         }
 
     def changed(self, value):
-        patch = mock.patch.object(publisher, "unchanged_since", lambda _: not value)
+        patch = mock.patch.object(publisher, "unchanged_since", lambda *_: not value)
         patch.start()
         self.addCleanup(patch.stop)
 
@@ -144,7 +146,7 @@ class PublishTest(unittest.TestCase):
     def run_script(self, *args, config=None):
         output = io.StringIO()
         with mock.patch.object(sys, "argv", ["publish", *args]), \
-                mock.patch.dict(os.environ, {"PASSCATCHER_STORES": str(config or self.config)}), \
+                mock.patch.dict(os.environ, {"PASSCATCHER_STORES": str(self.config if config is None else config)}), \
                 contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
             try:
                 publisher.main()
@@ -193,15 +195,27 @@ class PublishTest(unittest.TestCase):
 
     def test_first_firefox_submission_creates_the_listing(self):
         self.replies["GET", self.ADDON] = self.replies["GET", f"{self.ADDON}versions/"] = (404, {})
+        self.replies["GET", f"{self.ADDON}eula_policy/"] = (200, {"privacy_policy": None})
         self.replies["PUT", self.ADDON] = self.replies["PATCH", f"{self.ADDON}eula_policy/"] = (200, {})
         self.replies["POST", f"{self.ADDON}previews/"] = (201, {})
-        code, output = self.run_script("submit", VERSION)
-        self.assertEqual(code, 0, output)
+        only = self.base / "firefox.json"
+        only.write_text(json.dumps({"firefox": {"issuer": "user:1", "secret": "s3cret"}}))
+        only.chmod(0o600)
+        # It breaks off after the first step. Mozilla then knows the version, and has one of the pictures.
+        code, output = self.run_script("submit", VERSION, config=only)
+        self.assertEqual(code, 1, output)
         listing = json.loads(self.body("PUT", self.ADDON))
         self.assertEqual(listing["version"]["upload"], "u1")
         self.assertLessEqual(max(map(len, listing["summary"].values())), 132)  # Chrome's limit, Mozilla allows 250.
         self.assertEqual(set(listing["description"]), {"en-US", "de"})
-        self.assertTrue(any(path.endswith("previews/") for _, path in self.sent()))
+        self.assertEqual(self.sent()[-1], ("PUT", self.ADDON))
+        self.calls.clear()
+        self.replies["GET", self.ADDON] = (200, {"previews": [{"id": 1}]})
+        self.replies["GET", f"{self.ADDON}versions/"] = (200, {"results": [self.firefox(VERSION, "unreviewed")]})
+        code, output = self.run_script("submit", VERSION, config=only)
+        self.assertEqual(code, 0, output)
+        pictures = len(list((publisher.STORE / "screenshots").glob("*.png")))
+        self.assertEqual(self.sent(), [("POST", f"{self.ADDON}previews/")] * (pictures - 1) + [("PATCH", f"{self.ADDON}eula_policy/")])
 
     def test_a_problem_in_one_store_does_not_stop_the_other(self):
         self.replies["GET", f"/v2/{self.ITEM}:fetchStatus"] = (200, self.chrome("1.0.0", "1.0.1"))
@@ -231,9 +245,37 @@ class PublishTest(unittest.TestCase):
         self.assertNotIn("other", output.replace("another", ""))
         wrong.chmod(0o644)
         self.assertIn("others can read", str(self.run_script("check", config=wrong)[0]))
-        code, output = self.run_script("check", config=self.base / "missing.json")
+        code, _ = self.run_script("check", config=self.base / "missing.json")
+        self.assertIn("missing.json from PASSCATCHER_STORES is missing", str(code))
+        with mock.patch.object(publisher, "SIGNING", self.base / "nothing"):
+            code, output = self.run_script("check", config="")
         self.assertEqual(code, 0)
         self.assertIn("No store is set up", output)
+
+    def test_compares_with_the_release_and_not_with_later_work(self):
+        repository = self.base / "repository"
+        file = repository / "extension/a.js"
+        file.parent.mkdir(parents=True)
+
+        def git(*args):
+            subprocess.run(["git", "-c", "user.name=x", "-c", "user.email=x@example.com", "-c", "commit.gpgsign=false",
+                            "-c", "tag.gpgsign=false", *args], cwd=repository, check=True, capture_output=True)
+
+        def commit(content, tag=None, path=file):
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(content)
+            git("add", ".")
+            git("commit", "-m", "x")
+            if tag:
+                git("tag", tag)
+        git("init")
+        commit("one", "v1.0.0")
+        commit("test", "v1.0.1", repository / "extension/tests/a.js")
+        commit("two")
+        with mock.patch.object(publisher, "ROOT", repository):
+            self.assertTrue(UNCHANGED_SINCE("1.0.0", "1.0.1"))
+            self.assertFalse(UNCHANGED_SINCE("1.0.0", "1.0.2"))
+            self.assertFalse(UNCHANGED_SINCE("0.9.0", "1.0.1"))
 
 
 if __name__ == "__main__":

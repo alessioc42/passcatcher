@@ -171,6 +171,9 @@
   "retry": {
     "message": "Try again"
   },
+  "problemBroken": {
+    "message": "The download was interrupted. Click the pass on the website again."
+  },
   "problemAgain": {
     "message": "The website didn’t hand out this pass a second time. Download it there again: now that the site is allowed, it opens here directly. Or choose the file you already have."
   },

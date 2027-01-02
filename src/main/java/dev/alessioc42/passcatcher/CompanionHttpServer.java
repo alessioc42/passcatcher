@@ -51,6 +51,7 @@ final class CompanionHttpServer implements Closeable {
 
     /** Binds immediately. Falls back to a free port if the preferred one is taken. */
     CompanionHttpServer(CompanionProtocol protocol, InetAddress address, int preferredPort) throws IOException {
+        if (!isAllowedAddress(address)) throw new IOException("Not a private address");
         this.protocol = protocol;
         this.address = address;
         ServerSocket bound;
@@ -110,6 +111,12 @@ final class CompanionHttpServer implements Closeable {
         int n = 0;
         for (Socket s : open) if (peer.equals(s.getInetAddress())) n++;
         return n;
+    }
+
+    /** Never all addresses at once, and never one that the internet can reach. */
+    static boolean isAllowedAddress(InetAddress address) {
+        return address instanceof Inet4Address && (address.isLoopbackAddress() || address.isSiteLocalAddress()
+                || CompanionNetworks.isSharedAddress(address));
     }
 
     static boolean isAllowedPeer(InetAddress peer, InetAddress boundTo) {

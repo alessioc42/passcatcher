@@ -30,7 +30,7 @@ They are in `~/.local/share/passcatcher-signing/stores.json`, or the file in `PA
 1. Sign in at [addons.mozilla.org](https://addons.mozilla.org/developers/) and accept the developer agreement.
 2. Create an [API key](https://addons.mozilla.org/developers/addon/api/key/) and put it into `stores.json`.
 
-The first submission creates the listing from the files in this directory. Later ones only add a version, so change texts and pictures on the website.
+The first submission creates the listing from the files in this directory. If it breaks off, run `submit` again: it adds what is missing. Later ones only add a version, so change texts and pictures on the website.
 
 ## Chrome, once
 
@@ -53,7 +53,7 @@ The API can't create the first version.
 | `contextMenus` | Adds the entry that sends a wallet link or opens a pass. |
 | `storage` | Keeps the open pass in memory, so it survives a reload of its tab. |
 | `scripting` | Reads a pass that exists only inside the page where the user clicked it (a `blob:` address). Runs only there. |
-| Host permissions | `file:///*` reads the pass that was just downloaded, if the user allows access to files. Website access is optional. It is requested to read the pass the user clicked, and to reach the user's phone in the local network. |
+| Host permissions | `file:///*` reads the pass that was just downloaded, if the user allows access to files. Website access is optional. It is requested to read the pass the user clicked. |
 
 **Remote code:** No.
 

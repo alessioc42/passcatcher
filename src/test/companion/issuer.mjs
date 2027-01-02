@@ -64,6 +64,10 @@ export async function startIssuer(directory) {
       response.writeHead(200, { 'Content-Type': PASS_TYPE }); // No length: the extension has to count.
       response.on('error', () => {});
       response.end(makePass(17 * MiB));
+    } else if (path.startsWith('/broken-')) { // The connection ends, or hangs until the browser ends it.
+      response.writeHead(200, { 'Content-Type': PASS_TYPE, ...(path.includes('length') ? { 'Content-Length': 4096 } : {}) });
+      response.write(makePass());
+      if (!path.includes('hangs')) setTimeout(() => response.destroy(), 200);
     } else reply(404, { 'Content-Type': 'text/plain' }, 'Not found');
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));

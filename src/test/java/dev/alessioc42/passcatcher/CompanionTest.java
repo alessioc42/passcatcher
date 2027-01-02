@@ -384,6 +384,14 @@ final class CompanionTest {
         host.pairings.add(new CompanionPairings.Pairing("a", "A", key, 1L));
         CompanionProtocol protocol = new CompanionProtocol(host, System::currentTimeMillis);
         InetAddress local = InetAddress.getByName("127.0.0.1");
+        for (String open : new String[]{"0.0.0.0", "::", "8.8.8.8", "fe80::1"}) {
+            try {
+                new CompanionHttpServer(protocol, InetAddress.getByName(open), 0).close();
+                check(false, "listens on " + open);
+            } catch (IOException expected) {
+                eq("Not a private address", expected.getMessage(), "refuses " + open);
+            }
+        }
         CompanionHttpServer server = new CompanionHttpServer(protocol, local, 0);
         server.start();
         try {
@@ -910,6 +918,28 @@ final class CompanionTest {
             eq(CompanionReceiver.Phase.TIMED_OUT, rig.advance(CompanionReceiver.WINDOW_MILLIS + 4000).phase, "timed out again");
             eq(0, rig.waitingTasks(), "idle after the time limit");
 
+            // Turning the phone goes on, but only if a window shows the sheet again.
+            r.startAgain();
+            rig.settle();
+            Runnable window = () -> { };
+            r.setListener(window);
+            r.clearListener(window);
+            r.pauseUnlessShownAgain();
+            rig.now.addAndGet(500);
+            eq(listening, rig.state().phase, "listening while the window is rebuilt");
+            r.setListener(window);
+            eq(listening, rig.advance(4000).phase, "the new window shows it");
+            port = rig.port();
+            check(rig.reachable(port), "still listening in the new window");
+            r.clearListener(window);
+            r.pauseUnlessShownAgain();
+            rig.advance(4000);
+            check(!rig.reachable(port), "closed if no window comes back");
+            r.setListener(window);
+            r.resume();
+            rig.advance(CompanionReceiver.WINDOW_MILLIS + 4000);
+            check(!r.offer(new CompanionProtocol.Incoming("x", ticket, null, null)), "no pass after the time limit");
+
             // After sleep the main thread's timer lags behind the clock. An old check must not stop new ones.
             r.startAgain();
             rig.settle();
@@ -959,7 +989,7 @@ final class CompanionTest {
             r.decline();
 
             // The address exists but cannot be used, as without the Network permission on GrapheneOS.
-            rig.networks = Arrays.asList(Rig.candidate("192.0.2.1"));
+            rig.networks = Arrays.asList(Rig.candidate("10.255.255.254"));
             eq(CompanionReceiver.Phase.BLOCKED, rig.advance(4000).phase, "blocked");
             rig.networks = Arrays.asList(Rig.candidate("127.0.0.1"));
             eq(listening, rig.advance(4000).phase, "works once allowed");
@@ -1022,6 +1052,7 @@ final class CompanionTest {
             eq(null, s.code, "no pairing over a damaged list");
             rig.receiver.retryLoading();
             eq(CompanionReceiver.Phase.LOAD_FAILED, rig.state().phase, "still damaged");
+            rig.now.addAndGet(CompanionReceiver.WINDOW_MILLIS); // The user took a while to decide.
             rig.receiver.resetPairings();
             s = rig.state();
             eq(CompanionReceiver.Phase.LISTENING, s.phase, "usable after reset");

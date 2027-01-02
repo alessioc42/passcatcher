@@ -1,5 +1,6 @@
 // Draws QR codes and Code 128. A port of QrCodeEncoder.java and Code128Encoder.java, which give exactly the same
-// result: src/test/companion/codes.test.mjs compares them. Pure functions, no browser APIs.
+// result: src/test/companion/codes.test.mjs compares them. Only Shift_JIS is missing,
+// because browsers and Java read a few of its characters differently. Pure functions, no browser APIs.
 
 // ---- QR, byte mode, versions 1 to 20 ----
 

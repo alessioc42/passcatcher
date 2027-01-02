@@ -23,7 +23,7 @@ if [ -n "$EMULATOR" ]; then
   WORK="$ROOT/build/companion-browser-emulator"
   rm -rf "$WORK"
   python3 "$ROOT/scripts/build_extension.py" --work-dir "$WORK/extension" --out-dir "$WORK/dist"
-  export ADB="${ADB:-${ANDROID_HOME:-$HOME/Android/Sdk}/platform-tools/adb}"
+  export ADB="${ADB:-${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}/platform-tools/adb}"
   PASSCATCHER_EXTENSION_BUILD="$WORK/extension" exec node --test "$ROOT/src/test/companion/browser-android.e2e.mjs"
 fi
 

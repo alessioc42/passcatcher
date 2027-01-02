@@ -98,6 +98,7 @@ public final class PassDetailActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
+        state.putString("passId", passId); // Not always the one from the intent, see switchToSibling().
         state.putLong("exportRevision", exportRevision);
         state.putString("exportId", exportId);
         state.putStringArray("saveIds", saveIds);
@@ -127,7 +128,8 @@ public final class PassDetailActivity extends Activity {
 
         UiKit.applyScreenPrivacy(getWindow(), app.isScreenPrivacyEnabled());
 
-        passId = getIntent().getStringExtra(EXTRA_PASS_ID);
+        if (savedInstanceState != null) passId = savedInstanceState.getString("passId");
+        if (passId == null) passId = getIntent().getStringExtra(EXTRA_PASS_ID);
         if (passId == null || passId.isEmpty()) {
             finish();
             return;
@@ -169,6 +171,8 @@ public final class PassDetailActivity extends Activity {
         app.getMainHandler().postDelayed(this::startTransition, 500);
     }
 
+    private ValueAnimator imageMotion;
+
     /** The card in the list has no images. They unfold and fold together with the card's own motion. */
     private final class ImageMotion extends TransitionListenerAdapter {
         private final boolean opening;
@@ -186,7 +190,9 @@ public final class PassDetailActivity extends Activity {
             TicketView card = ticketView;
             if (card == null) return;
             card.showImages(opening ? 0f : 1f);
-            ValueAnimator motion = ValueAnimator.ofFloat(opening ? 0f : 1f, opening ? 1f : 0f);
+            // Going back right after opening: both would move the images.
+            if (imageMotion != null) imageMotion.cancel();
+            ValueAnimator motion = imageMotion = ValueAnimator.ofFloat(opening ? 0f : 1f, opening ? 1f : 0f);
             motion.setDuration(transition.getDuration());
             motion.setInterpolator(UiKit.EASE);
             motion.addUpdateListener(a -> card.showImages((float) a.getAnimatedValue()));
@@ -565,12 +571,11 @@ public final class PassDetailActivity extends Activity {
 
     private int slideDirection;
 
-    /** Stays on this page. The intent changes too, so a rotation comes back to the same ticket. */
+    /** Stays on this page. */
     private void switchToSibling(int index) {
         if (index < 0 || index >= bundleMembers.size()) return;
         slideDirection = index > memberIndex(pass.id) ? 1 : -1;
         passId = bundleMembers.get(index).id;
-        getIntent().putExtra(EXTRA_PASS_ID, passId);
         loadPassAsync();
     }
 

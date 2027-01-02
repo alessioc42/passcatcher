@@ -2,23 +2,25 @@
 // the setup and the settings. background.js opens it and hands over the pass.
 
 import { api } from './lib/api.js';
+import * as bridge from './lib/bridge.js';
 import { baseName, looksLikeZip } from './lib/detect.js';
-import { browserAndSystem, formatCode, truncateUtf8 } from './lib/format.js';
+import { NAME_BYTES, browserAndSystem, formatCode, truncateUtf8 } from './lib/format.js';
 import { hostOf, isInline, originPattern } from './lib/handoff.js';
 import { localize, t } from './lib/i18n.js';
-import * as pairings from './lib/pairings.js';
-import { CompanionError, DEFAULT_PORT, MAX_ARCHIVE_BYTES, normalizeCode, pair, parseAddress, send, setRequest } from './lib/protocol.js';
+import * as ownPhones from './lib/phones.js';
+import { CompanionError, DEFAULT_PORT, MAX_ARCHIVE_BYTES, normalizeCode, parseAddress } from './lib/protocol.js';
 import { readDownload, readUrl } from './lib/source.js';
 import { isDark, summarize } from './lib/summary.js';
 import { Transfer } from './lib/transfer.js';
 
-const NAME_BYTES = 64;
 const FETCH_TIMEOUT_MILLIS = 60_000;
 const ALL_SITES = ['https://*/*', 'http://*/*'];
 const $ = (id) => document.getElementById(id);
 
 /** Only Firefox can open passes before they become downloads, only Chromium can read finished ones. */
 const opensDirectly = api.webRequest?.filterResponseData !== undefined;
+/** What needs the key of a phone. */
+const keeper = opensDirectly ? bridge.phones : ownPhones;
 
 let phones = [];
 let phonesFailed = false;
@@ -49,10 +51,11 @@ function open(next) {
   transfer?.stop();
   if (pass?.logo) URL.revokeObjectURL(pass.logo);
   pass = { host: hostOf(next.url ?? next.text), ...next, summary: null, logo: null, abort: null, stage: 'opening', reason: '' };
-  transfer = new Transfer({ send, changed: render });
+  transfer = new Transfer({ send: keeper.deliver, changed: render });
   settingsOpen = pairingAnother = addressOpen = false;
   notice = null;
   if (next.text) setStage(pass, 'ready');
+  else if (next.problem) setStage(pass, 'problem', next.problem);
   else if (next.bytes) take(pass, next.bytes);
   else load(pass);
 }
@@ -133,6 +136,7 @@ function message() {
   if (pass.stage === 'problem') {
     const { reason } = pass;
     if (reason === 'too_large') return ['problem', reason, t('problemTooLarge')];
+    if (reason === 'broken') return ['problem', reason, t('problemBroken')];
     if (pass.chosen || pass.bytes) return ['problem', reason, reason === 'not_zip' ? t('problemNotPass') : t('problemUnreadable')];
     if (pass.download === undefined) return ['problem', reason, t('problemLink')];
     if (opensDirectly && originPattern(pass.url)) return ['problem', reason, t('problemAgain')];
@@ -384,7 +388,7 @@ function renderPhones() {
       remove.classList.toggle('danger', value);
     };
     remove.addEventListener('blur', () => arm(false));
-    remove.addEventListener('click', () => (armed ? changePhones(() => pairings.remove(entry.id)) : arm(true)));
+    remove.addEventListener('click', () => (armed ? changePhones(() => keeper.remove(entry.id)) : arm(true)));
     item.append(text, remove);
     return item;
   }));
@@ -426,13 +430,15 @@ $('help').addEventListener('click', () => {
 });
 $('address-form').addEventListener('submit', async (event) => {
   event.preventDefault();
+  const of = pass;
   const address = parseAddress($('address').value);
   markAddress(address !== null);
   if (!address) return;
   addressOpen = false;
-  if (address !== phone().address) await changePhones(() => pairings.updateAddress(phone().id, address));
+  if (address !== phone().address) await changePhones(() => keeper.updateAddress(phone().id, address));
   else render();
-  if (pass?.stage === 'ready' && transfer.state !== 'sent') transfer.resume(content(), phone());
+  // Meanwhile another pass may have opened. The user has not sent that one.
+  if (pass === of && pass?.stage === 'ready' && transfer.state !== 'sent') transfer.resume(content(), phone());
 });
 
 // Only the user can change this, on the browser's page about the extension. The extension then starts again.
@@ -451,7 +457,8 @@ async function takeFile(file) {
   if (!problem && !bytes) problem = 'unreadable';
   if (!problem && !looksLikeZip(bytes)) problem = 'not_zip';
   if (!problem) {
-    open({ kind: 'file', filename, bytes, host: pass?.download === undefined ? null : pass.host });
+    // The file is the download that could not be opened, or any other once a pass is open.
+    open({ kind: 'file', filename, bytes, host: pass?.download === undefined || pass.stage === 'ready' ? null : pass.host });
   } else if (pass && pass.stage !== 'ready') {
     pass.chosen = true;
     setStage(pass, 'problem', problem);
@@ -487,7 +494,7 @@ document.addEventListener('drop', (event) => {
 
 async function loadPhones() {
   try {
-    phones = await pairings.list();
+    phones = await keeper.list();
     phonesFailed = false;
   } catch {
     phonesFailed = true;
@@ -557,14 +564,8 @@ $('pair-form').addEventListener('submit', async (event) => {
   const { browser, system } = browserAndSystem(navigator);
   const browserName = truncateUtf8(system ? t('defaultBrowserName', browser, system) : browser, NAME_BYTES);
   try {
-    const reply = await pair({ address, code, browserName });
-    if (reply.result !== 'paired') throw new CompanionError(reply.result);
-    const name = truncateUtf8(reply.phoneName.trim(), NAME_BYTES) || t('defaultPhoneName');
-    // Pairing the same phone again replaces it: the phone would not recognise the old key.
-    const old = phones.filter((entry) => entry.name === name && entry.address === address);
-    const added = await pairings.add({ name, address, key: reply.key });
-    for (const { id } of old) await pairings.remove(id);
-    phoneId = added.id;
+    const { id, name } = await keeper.connect({ address, code, browserName, defaultName: t('defaultPhoneName') });
+    phoneId = id;
     pairing = { state: '' };
     pairingAnother = false;
     $('code').value = $('pair-address').value = '';
@@ -587,21 +588,22 @@ $('code').addEventListener('input', () => {
 
 // ---------------------------------------------------------------------------------------------- start
 
-if (opensDirectly) { // See there for the reason.
-  setRequest(async (url, options) => (await api.runtime.getBackgroundPage()).fetchFromBackground(url, options));
-}
-const { id: tabId } = await api.tabs.getCurrent();
+const { id: tabId, incognito: isPrivate } = await api.tabs.getCurrent();
+let loaded = false;
 api.runtime.onMessage.addListener((request, sender, answer) => {
+  // There is one viewer, and one for private windows. The newest one stays.
+  if (request.do === 'ready' && sender.tab.incognito === isPrivate && request.since > performance.timeOrigin) api.tabs.remove(tabId);
+  if (!loaded || request.isPrivate !== isPrivate) return; // The background then waits for this page to ask, see below.
   if (request.do === 'show' || request.do === 'focus') answer({ tabId });
   if (request.do === 'show') open(request.pass);
-  // There is one viewer. The newest one stays.
-  if (request.do === 'ready' && request.since > performance.timeOrigin) api.tabs.remove(tabId);
 });
 api.permissions.onAdded.addListener(accessChanged);
 api.permissions.onRemoved.addListener(accessChanged);
 
 localize();
 await Promise.all([loadPhones(), loadAccess()]);
+loaded = true;
 const waiting = await api.runtime.sendMessage({ do: 'ready', since: performance.timeOrigin }).catch(() => null);
-if (waiting?.pass) open(waiting.pass);
+// A newer one may have come before this answer.
+if (waiting?.pass && !(pass?.id >= waiting.pass.id)) open(waiting.pass);
 render();

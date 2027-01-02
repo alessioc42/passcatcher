@@ -77,15 +77,11 @@ async function bootKey(code) {
   return subtle.deriveKey(hkdf(new Uint8Array(32), 'PCC1 pairing code'), ikm, HMAC, false, ['sign']);
 }
 
-let request = (url, options) => fetch(url, options);
-/** Makes the requests to the phone go through something else that works like fetch(). */
-export const setRequest = (own) => { request = own; };
-
 async function post(address, path, body, timeoutMs, signal) {
   const timeout = AbortSignal.timeout(timeoutMs);
   let response;
   try {
-    response = await request(`http://${address}/pcc1/${path}`, {
+    response = await fetch(`http://${address}/pcc1/${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/octet-stream' },
       body,

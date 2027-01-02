@@ -171,6 +171,9 @@
   "retry": {
     "message": "Erneut versuchen"
   },
+  "problemBroken": {
+    "message": "Der Download wurde unterbrochen. Klicke den Pass auf der Website noch einmal an."
+  },
   "problemAgain": {
     "message": "Die Website hat diesen Pass kein zweites Mal herausgegeben. Lade ihn dort noch einmal herunter: Die Website ist jetzt erlaubt, darum öffnet er sich hier direkt. Oder wähle die Datei aus, die du schon hast."
   },

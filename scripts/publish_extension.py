@@ -32,7 +32,7 @@ GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"
 MOZILLA = "https://addons.mozilla.org/api/v5/addons"
 SITE = "https://passcatcher.alessioc42.dev"
 # What ends up in the packages. Without a change here, a store already has the current extension.
-SOURCES = ["extension", "scripts/build_extension.py", "LICENSE"]
+SOURCES = ["extension", ":!extension/tests", "scripts/build_extension.py", "LICENSE"]
 WAIT = 5
 ATTEMPTS = 120
 
@@ -98,12 +98,16 @@ def poll(ask, what):
     raise StoreError(f"{what} takes too long. Look at the store and run this again.")
 
 
-def unchanged_since(version):
-    """Whether the store's version has the same extension as this commit, apart from the version number."""
-    tag = f"v{version}"
-    known = subprocess.run(["git", "rev-parse", "-q", "--verify", f"refs/tags/{tag}"], cwd=ROOT, stdout=subprocess.DEVNULL)
-    return known.returncode == 0 and subprocess.run(
-        ["git", "diff", "--quiet", tag, "HEAD", "--", *SOURCES], cwd=ROOT).returncode == 0
+def released(version):
+    tag = f"refs/tags/v{version}"
+    return subprocess.run(["git", "rev-parse", "-q", "--verify", tag], cwd=ROOT, stdout=subprocess.DEVNULL).returncode == 0
+
+
+def unchanged_since(known, version):
+    """Whether the store's `known` version has the same extension as `version`, apart from the version number."""
+    target = f"v{version}" if released(version) else "HEAD"  # Work may have gone on since the release.
+    return released(known) and subprocess.run(
+        ["git", "diff", "--quiet", f"v{known}", target, "--", *SOURCES], cwd=ROOT).returncode == 0
 
 
 class Chrome:
@@ -154,6 +158,9 @@ class Chrome:
                       for channel in revision.get("distributionChannels", [])[:1] if channel.get("crxVersion")]
         return found
 
+    def complete(self):
+        pass  # The listing is filled in by hand.
+
     def submit(self, version, package, versions):
         waiting = [found for found, state in versions if state == "PENDING_REVIEW"]
         if waiting:
@@ -191,7 +198,7 @@ class Firefox:
         # An unknown add-on has no versions. The profile tells that from a wrong login.
         request("GET", f"{MOZILLA.removesuffix('/addons')}/accounts/profile/", self.login())
         answer = request("GET", f"{self.addon}versions/?filter=all_with_unlisted", self.login(), missing_ok=True)
-        return [(entry["version"], entry["file"]["status"]) for entry in (answer or {"results": []})["results"]
+        return [(entry["version"], (entry.get("file") or {}).get("status", "?")) for entry in (answer or {"results": []})["results"]
                 if entry.get("channel") == "listed"]
 
     def submit(self, version, package, versions):
@@ -215,10 +222,18 @@ class Firefox:
             return
         print(f"{self.name}: creating the listing")
         request("PUT", self.addon, self.login(), {**self.listing(), "version": details})
-        request("PATCH", f"{self.addon}eula_policy/", self.login(), {"privacy_policy": {"en-US": (STORE / "privacy.txt").read_text()}})
-        for position, image in enumerate(sorted((STORE / "screenshots").glob("*.png"))):
+
+    def complete(self):
+        """Adds what the first submission could not send along. The privacy policy comes last and marks the end."""
+        policy = f"{self.addon}eula_policy/"
+        if request("GET", policy, self.login()).get("privacy_policy"):
+            return
+        there = len(request("GET", self.addon, self.login()).get("previews") or [])
+        for position, image in list(enumerate(sorted((STORE / "screenshots").glob("*.png"))))[there:]:
             body, kind = form({"position": position}, "image", image.name, image.read_bytes(), "image/png")
             request("POST", f"{self.addon}previews/", self.login(), body, kind)
+        request("PATCH", policy, self.login(), {"privacy_policy": {"en-US": (STORE / "privacy.txt").read_text()}})
+        print(f"{self.name}: the listing is complete")
 
     @staticmethod
     def listing():
@@ -243,8 +258,11 @@ def private(path):
 
 
 def stores():
-    path = Path(os.environ.get("PASSCATCHER_STORES") or SIGNING / "stores.json")
+    chosen = os.environ.get("PASSCATCHER_STORES")
+    path = Path(chosen or SIGNING / "stores.json").expanduser()
     if not path.is_file():
+        if chosen:
+            raise StoreError(f"{path} from PASSCATCHER_STORES is missing")
         print(f"No store is set up, {path} is missing. See store/README.md.")
         return []
     config = json.loads(private(path).read_text())
@@ -275,14 +293,16 @@ def run(command, store, version):
         return
     if version in dict(versions):
         print(f"{store.name}: already has {version} ({dict(versions)[version]})")
+        store.complete()
         return
     # Rejected and cancelled versions don't count: there is something to submit again.
     good = [found for found, state in versions if state not in ("REJECTED", "CANCELLED", "disabled")]
-    if good and unchanged_since(good[0]):
+    if good and unchanged_since(good[0], version):
         print(f"{store.name}: nothing changed since {good[0]}, nothing to submit")
         return
     store.submit(version, package_of(store, version), versions)
     print(f"{store.name}: submitted {version} for review")
+    store.complete()
 
 
 def main():
@@ -300,9 +320,9 @@ def main():
     for store in available:  # One store must not hold up the other.
         try:
             run(args.command, store, args.version)
-        except (StoreError, KeyError) as error:
+        except (StoreError, LookupError, TypeError, ValueError, AttributeError, OSError) as error:
             failed = True
-            print(f"{store.name}: FAILED, {error}", file=sys.stderr)
+            print(f"{store.name}: FAILED, {error if isinstance(error, StoreError) else repr(error)}", file=sys.stderr)
     sys.exit(1 if failed else 0)
 
 

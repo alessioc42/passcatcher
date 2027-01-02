@@ -210,7 +210,8 @@ public final class MainActivity extends Activity implements PassCatcherApp.Impor
     protected void onStop() {
         // Another window of the app may have taken over already. Then this one must not stop it.
         boolean inCharge = companionSheet != null && companionSheet.detach();
-        if (inCharge && !isChangingConfigurations()) app.getCompanion().pause();
+        if (inCharge && isChangingConfigurations()) app.getCompanion().pauseUnlessShownAgain();
+        else if (inCharge) app.getCompanion().pause();
         super.onStop();
     }
 

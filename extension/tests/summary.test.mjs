@@ -166,3 +166,11 @@ test('colours are never passed on as text', () => {
   for (const value of ['rgb(300,0,0)', 'url(https://a.example)', 'red', '#fff', null, undefined, {}]) assert.equal(colour(value), null);
   assert.deepEqual(['#121826', '#cc0000', '#ffffff', '#ffcc00'].map(isDark), [true, true, false, false]);
 });
+
+test('files made to keep the browser busy end soon', async () => {
+  const bundle = zip({ 'a.pkpass': zip({ 'b.pkpass': zip({ 'pass.json': '{"description":"deep"}' }) }) });
+  assert.equal((await summarize(bundle)).title, null, 'a bundle in a bundle is not opened');
+  const start = Date.now();
+  await pass({ description: 'x' }, { 'en.lproj/pass.strings': '\n'.repeat(200_000) });
+  assert.ok(Date.now() - start < 2000, 'many empty lines');
+});

@@ -557,21 +557,70 @@ function suite(engine) {
     });
 
     if (firefox) {
-      test('a pass from a private window stays out of the normal downloads', async () => {
+      test('private windows have their own viewer, the same phones and their own downloads', async () => {
         const separate = await launch(engine, { extension: testExtension, hosts: HOSTS, publicSites: [issuer.address] });
         try {
           const page = await separate.openPrivateWindow();
+          const normal = await separate.open(`${separate.base}viewer.html`);
+          await pairWith(normal, phone.address, (await phone.ask('code')).code);
+          await expectStatus(normal, 'paired');
+          const click = async (path, script) => {
+            await page.goto(issuer.url('/site'));
+            await page.eval((href, base64) => {
+              const link = Object.assign(document.createElement('a'), { id: 'get', href, textContent: 'Add' });
+              if (base64) {
+                link.href = URL.createObjectURL(new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))]));
+                link.download = href.split('/').pop();
+              }
+              document.body.replaceChildren(link);
+            }, issuer.url(path), script?.toString('base64') ?? '');
+            await page.click('#get');
+          };
+          const viewers = () => separate.pagesAt(`${separate.base}viewer.html`);
+
           const name = `permission-private-${SECRET}.pkpass`;
-          await page.goto(issuer.url('/site'));
-          await page.eval((href) => {
-            document.body.replaceChildren(Object.assign(document.createElement('a'), { id: 'get', href, textContent: 'Add' }));
-          }, issuer.url(`/${name}`));
-          await page.click('#get');
+          await click(`/${name}`);
           await until(async () => (await separate.downloadList(true)).includes(name), 'the private download');
           assert.ok(!(await separate.downloadList(false)).includes(name));
+          assert.equal(await page.eval(() => browser.extension.inIncognitoContext), true);
+          await deliver(page, issuer.passAt(`/${name}`), 'sent from the private window');
+          assert.equal(await normal.eval(() => document.getElementById('card').hidden), true, 'not in the normal window');
+
+          // One that the page has made opens in a tab of its own, in the private window too.
+          const made = makePass();
+          await click(`/made-private-${SECRET}.pkpass`, made);
+          const opened = await until(async () => {
+            for (const { id } of await viewers()) {
+              const viewer = await separate.attach(id);
+              if ((await viewer.text('#name')).startsWith('made-private')) return viewer;
+            }
+            return null;
+          }, 'the second viewer');
+          assert.equal(await opened.eval(() => browser.extension.inIncognitoContext), true);
+          await deliver(opened, made);
+          assert.equal(await normal.eval(() => document.getElementById('card').hidden), true);
+          const kinds = [];
+          for (const { id } of await viewers()) {
+            kinds.push(await (await separate.attach(id)).eval(() => [browser.extension.inIncognitoContext, document.title]));
+          }
+          assert.deepEqual(kinds.map(([isPrivate]) => isPrivate).sort(), [false, true], JSON.stringify(kinds));
         } finally {
           await separate.close();
         }
+      });
+
+      test('half a pass is not taken for one, and nothing opens once the user has left', async () => {
+        for (const path of ['/broken-length', '/broken-chunked']) {
+          const viewer = await open('link', path);
+          await expectStatus(viewer, 'problem', 'broken');
+        }
+        const site = await get(browser, 'link', '/broken-hangs');
+        await until(() => issuer.requests.some(({ path }) => path === '/broken-hangs'), 'the request');
+        await sleep(300);
+        await site.goto(issuer.url('/login'));
+        await sleep(1000);
+        assert.equal((await browser.pagesAt(issuer.url('/login'))).length, 1);
+        assert.equal((await browser.pagesAt(`${browser.base}viewer.html`)).length, 0);
       });
     }
 

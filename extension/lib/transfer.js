@@ -13,7 +13,7 @@ export class Transfer {
   #job = null;
   #id = null;
 
-  /** `changed` is called after every change. */
+  /** `send` is deliver() of lib/phones.js. `changed` is called after every change. */
   constructor({ send, changed }) {
     Object.assign(this, { send, changed });
   }
@@ -29,7 +29,7 @@ export class Transfer {
     this.changed();
   }
 
-  /** `content` is `{text}` or `{bytes, filename}`, `phone` is `{address, key}`. Whatever was going on ends. */
+  /** `content` is `{text}` or `{bytes, filename}`, `phone` is for `send`. Whatever was going on ends. */
   start(content, phone) {
     this.#id = newTransferId(); // The phone ignores one that it already had.
     this.#run(content, phone);
@@ -79,8 +79,8 @@ export class Transfer {
     let outcome;
     try {
       outcome = await this.send({
-        ...job.content, address: job.phone.address, key: job.phone.key, transferId: this.#id, signal: job.abort.signal, connected,
-      });
+        ...job.content, phone: job.phone, transferId: this.#id,
+      }, { signal: job.abort.signal, connected });
     } catch (error) {
       outcome = error instanceof CompanionError ? error.reason : 'protocol';
     }
