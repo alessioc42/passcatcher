@@ -52,7 +52,7 @@ The app resolves each HTTPS destination, rejects private or reserved addresses, 
 
 Apple JSON and single-object Google JWT payloads retain the source text. Multi-object tickets store a per-ticket JSON envelope and share one encrypted original source. Deleting one ticket removes the shared source before deleting its individual record. The remaining tickets retain their own payloads and lose access to the original link and provider refresh. PassCatcher also hides shared links for incomplete groups from older installations. Samsung and Huawei views export inspection summaries. Exports are plaintext and require confirmation. Rotating periods must be whole milliseconds from 1,000 through 86,400,000. The default for an omitted period is 30 seconds.
 
-## 6. Browser companion (unreleased)
+## 6. Browser companion
 
 The optional receiver accepts passes from a paired browser extension on the same network. Everything it receives is encrypted and authenticated. It uses HTTP only as framing, because browsers cannot open an encrypted connection to a phone without a certificate. PassCatcher still never sends cleartext HTTP.
 

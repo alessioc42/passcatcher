@@ -43,9 +43,10 @@ python3 scripts/build_extension.py
 # Reproducible clean-build check (two release builds with umask 022 vs 077)
 ./scripts/verify_reproducible.sh
 
-# Full release gate: test.sh -> verify_reproducible.sh -> test-android.sh -> build.sh --release -> manifest and website download JSON
+# Full release gate: test.sh -> verify_reproducible.sh -> test-android.sh -> test-companion.sh -> test-companion-browser.sh -> build_extension.py -> build.sh --release -> manifest and website download JSON
 ./scripts/release.sh                    # add --allow-no-device only for non-release local checks
-./scripts/publish.sh X.Y.Z              # Publishes to GitHub and pushes main after public APK verification
+./scripts/publish.sh X.Y.Z              # Publishes to GitHub, pushes main after public APK verification, submits the extension to the stores
+python3 scripts/publish_extension.py status   # Extension versions and reviews in the stores, setup in store/README.md
 ```
 
 ### Installing Host Test Decoder Dependency
@@ -140,6 +141,7 @@ All app code lives in `src/main/java/dev/alessioc42/passcatcher/`:
   ```bash
   python3 -c 'import re,xml.etree.ElementTree as ET; g=lambda s:{(e.tag,e.get("name")):sorted(re.findall(r"%[0-9]+\$[sd]","".join(e.itertext()))) for e in ET.parse("src/main/res/values"+s+"/strings.xml").getroot()}; a,b=g(""),g("-de"); assert a==b, set(a)^set(b); print(len(a), "OK")'
   ```
+- **Old extensions stay in use:** store reviews take days to weeks, so a new app must keep working with the extension before it. A change of permissions or of the data that leaves the browser also changes `store/`, `website/src/pages/privacy.astro` and `data_collection_permissions` in `extension/manifest.firefox.json`.
 - **Keep `README.md` and `CAPABILITIES.md` truthful:** Update version/assertion counts and distinguish emulator instrumentation (`androidInstrumentation: true`) from physical GrapheneOS hardware (`liveDeviceInstrumentation: false` unless actually run on a physical device).
 
 ## Known Pitfalls

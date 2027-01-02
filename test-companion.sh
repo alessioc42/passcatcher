@@ -10,7 +10,7 @@ if [ "${1:-}" = "--emulator" ]; then
   exec node --test "$ROOT/src/test/companion/android.e2e.mjs"
 fi
 [ $# -eq 0 ] || { echo "Usage: $0 [--emulator]" >&2; exit 2; }
-for cmd in java javac node python3; do
+for cmd in java javac node python3 openssl; do
   command -v "$cmd" >/dev/null 2>&1 || { echo "ERROR: required command '$cmd' not found on PATH" >&2; exit 1; }
 done
 
@@ -28,5 +28,6 @@ cmp <(node "$ROOT/src/test/companion/generate_vectors.mjs") "$ROOT/src/test/reso
   || { echo "ERROR: companion test vectors are out of date" >&2; exit 1; }
 
 export PASSCATCHER_TEST_CLASSES="$OUT"
+python3 "$ROOT/src/test/scripts/publish_extension_test.py"
 node --test "$ROOT"/src/test/companion/*.test.mjs "$ROOT"/extension/tests/*.test.mjs
 echo "COMPANION TESTS PASSED"

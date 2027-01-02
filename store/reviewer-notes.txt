@@ -1,0 +1,11 @@
+The extension opens wallet passes (.pkpass and similar) and sends them to the Android app PassCatcher in the user's local network.
+
+Why there are plain HTTP requests to private addresses: the receiver is the user's own phone, for which no browser-trusted certificate can exist. Everything inside these requests is encrypted and authenticated with WebCrypto (HKDF-SHA-256, HMAC-SHA-256, AES-256-GCM, P-256 ECDH), using a key from a one-time pairing code. Specification: https://github.com/alessioc42/passcatcher/blob/main/docs/companion-protocol.md
+
+Data: a pass can contain a name and a seat or membership number. It goes to the paired phone when the user clicks Send, and nowhere else.
+
+Host access is optional and requested when needed. It is used to read the pass the user clicked. Firefox uses webRequest to open a pass in a tab instead of downloading it. Other responses are not changed.
+
+The code is not minified, has no dependencies and loads nothing remote. Source: https://github.com/alessioc42/passcatcher/tree/main/extension
+
+To test without a phone: open https://passcatcher.alessioc42.dev/test-interactions/ and click any pass under "Ordinary downloads". It opens in the extension. Sending needs the app: https://github.com/alessioc42/passcatcher/releases/latest (menu, "Receive from browser", "Pair a browser").

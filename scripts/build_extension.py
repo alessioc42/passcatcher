@@ -122,6 +122,7 @@ def write_unpacked(directory, files, manifest):
     if directory.exists():
         shutil.rmtree(directory)
     content = {name: (SOURCE / name).read_bytes() for name in files}
+    content["LICENSE"] = (ROOT / "LICENSE").read_bytes()
     content["manifest.json"] = (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
     for name, data in content.items():
         target = directory / name
@@ -164,7 +165,7 @@ def main():
         if unpacked == SOURCE or SOURCE in unpacked.parents:
             fail(["--work-dir must not be inside extension/"])
         content = write_unpacked(unpacked, files, manifests[target])
-        archive = args.out_dir.resolve() / f"PassCatcher-Companion-{version}-{target}.zip"
+        archive = args.out_dir.resolve() / f"PassCatcher-Companion-{version}-{target}-unsigned.zip"
         write_zip(archive, content)
         print(f"{target}: {unpacked} and {archive}")
 

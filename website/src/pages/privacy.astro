@@ -1,0 +1,55 @@
+---
+import '../style.css';
+import icon from '../../../docs/app-icon.png';
+import { repo } from '../release.mjs';
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PassCatcher privacy policy</title>
+  <meta name="description" content="What the PassCatcher app, browser extension and website do with your data." />
+  <link rel="canonical" href={new URL('/privacy/', Astro.site)} />
+  <link rel="icon" href={icon.src} />
+</head>
+<body>
+  <main>
+    <a href="/">← PassCatcher</a>
+    <h1>Privacy policy</h1>
+    <p>PassCatcher has no accounts, analytics or advertising. Your passes stay on your devices, and the developer never receives them.</p>
+
+    <h2>Browser extension</h2>
+    <p>PassCatcher Companion handles the wallet passes you open. A pass can contain personal data such as your name, a seat or a membership number.</p>
+    <ul>
+      <li><strong>Sending:</strong> a pass goes only to the phone you paired, directly over your local network, and only after you click Send. The transfer is encrypted.</li>
+      <li><strong>In the browser:</strong> the open pass stays in memory until you close its tab. The name, address and key of each paired phone are stored until you remove the phone or the extension. A file that your browser saved in your downloads folder stays there.</li>
+      <li><strong>Websites:</strong> if you allow access to a website, the extension uses it only to recognise and read passes. If a pass has to be downloaded again, your browser requests it from that website with your cookies for it.</li>
+    </ul>
+
+    <h2>Android app</h2>
+    <ul>
+      <li><strong>Storage:</strong> passes are encrypted on your phone and excluded from backups. Deleting a pass or the app removes them.</li>
+      <li><strong>Network:</strong> the app contacts a pass provider when you open a link, load an image or check for updates. The provider then sees your IP address and the request.</li>
+      <li><strong>Other apps:</strong> a pass goes to Tutu Wallet or another app only if you choose this.</li>
+    </ul>
+
+    <h2>Website and downloads</h2>
+    <p>Cloudflare hosts this website and GitHub hosts the downloads. Both process technical data such as your IP address to deliver them. This website sets no cookies and has no analytics.</p>
+
+    <h2>Contact</h2>
+    <p>For questions about privacy, write to <a href="mailto:passcatcher@alessioc42.dev">passcatcher@alessioc42.dev</a>. You can also <a href={repo + '/issues'}>open an issue on GitHub</a>, but issues are public, so don’t include personal data there. Changes to this policy are visible in <a href={repo + '/commits/main/website/src/pages/privacy.astro'}>its history</a>.</p>
+  </main>
+  <footer>
+    <a href="/#download">Download</a>
+    <a href="/faq/">FAQ</a>
+    <a href={repo}>Source on GitHub</a>
+  </footer>
+</body>
+</html>
+<style>
+  main { margin: 3rem auto; }
+  h1 { margin: 1rem 0 2rem; }
+  h2 { margin: 2.5rem 0 .75rem; }
+  li { margin: .5rem 0; }
+</style>

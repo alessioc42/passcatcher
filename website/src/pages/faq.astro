@@ -23,7 +23,7 @@ import { repo } from '../release.mjs';
     </details>
     <details>
       <summary>How do I make Google Wallet links open in PassCatcher?</summary>
-      <p>In Android’s app settings, open <strong>Google Play services → Open by default</strong> and turn off <strong>Open supported links</strong>. Repeat for Google Wallet if it’s installed. In PassCatcher, tap <strong>Links → Add link</strong> and select <code>pay.google.com</code>.</p>
+      <p>In Android’s app settings, open <strong>Google Play services → Open by default</strong> and turn off <strong>Open supported links</strong>. Repeat for Google Wallet if it’s installed. In PassCatcher, tap <strong>Turn on</strong> next to <strong>Supported links</strong>, then <strong>Add link</strong>, and select <code>pay.google.com</code>.</p>
       <p>This also changes how Android opens other links handled by Play services. To keep your current defaults, use <strong>Share → PassCatcher</strong> for individual links.</p>
     </details>
     <details>
@@ -32,7 +32,7 @@ import { repo } from '../release.mjs';
     </details>
     <details>
       <summary>How do I forward passes to Tutu Wallet?</summary>
-      <p>Install <a href="https://tutu.is/downloads">Tutu Wallet</a>, then tap <strong>Configure Tutu Wallet</strong> in PassCatcher. Choose <strong>Auto-forward</strong> to keep a local copy or <strong>No local copy</strong> to skip it for eligible passes. Tickets with rotating codes stay in PassCatcher.</p>
+      <p>Install <a href="https://tutu.is/downloads">Tutu Wallet</a>, then tap <strong>Change</strong> below the field in PassCatcher. Choose <strong>Both apps</strong> to keep a copy or <strong>Tutu only</strong> to skip it for eligible passes. Tickets with rotating codes stay in PassCatcher.</p>
     </details>
     <details>
       <summary>When does PassCatcher need internet access?</summary>
@@ -45,6 +45,7 @@ import { repo } from '../release.mjs';
   </main>
   <footer>
     <a href="/#download">Download</a>
+    <a href="/privacy/">Privacy</a>
     <a href={repo + '/blob/main/docs/hosts.md'}>Supported links</a>
     <a href={repo + '/issues'}>Report an issue</a>
   </footer>

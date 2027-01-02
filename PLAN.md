@@ -408,8 +408,8 @@ Each phase ends in something testable. Phase 1 can stop the project cheaply.
 | 1 | How to confirm pairing? | The more secure option, then the simpler one. The typed code wins on both (section 4.3) |
 | 2 | Confirm each transfer on the phone? | Yes, showing only title, issuer and sender (section 5.3) |
 | 3 | Separate app version for the companion? | No, one app. The receiver stays off until the user opens it |
-| 4 | Firefox data disclosure in the manifest | Deferred to release. Ask Mozilla whether `none` is correct |
-| 5 | Store publishing | Deferred. Release Firefox installs only signed extensions. Review notes must explain the encryption, because reviewers will see plain HTTP requests carrying personal data |
+| 4 | Firefox data disclosure in the manifest | Declared as personally identifying information and website content, because Mozilla counts everything that leaves the browser, also to the user's own phone |
+| 5 | Store publishing | `scripts/publish.sh` submits to both stores after the app is public. Texts, reviewer notes and setup are in `store/` |
 
 ## 11. Review record
 

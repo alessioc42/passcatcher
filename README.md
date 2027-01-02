@@ -83,9 +83,9 @@ Opening Tutu does not confirm that Tutu finished importing the pass.
 
 Auto-forward pins Tutu's official signing certificate (`is.tutu.app`, legacy `is.walt.app`) and streams staged bytes from memory over a non-exported `ContentProvider`.
 
-## Browser Companion (unreleased)
+## Browser Companion
 
-A browser extension opens wallet passes on your computer, like a PDF viewer, and sends them to PassCatcher over your local network. There is no cloud service and no helper program. It is part of the development branch and not in a release yet.
+A browser extension opens wallet passes on your computer, like a PDF viewer, and sends them to PassCatcher over your local network. There is no cloud service and no helper program. It needs PassCatcher 1.10.0 or later and is not in the browser stores yet.
 
 1. In PassCatcher, tap the computer icon in the field, or open **⋮ → Receive from browser**. The app shows its address and a one-time code.
 2. The extension opens a page after you install it. Enter both there. You do this once per browser.
@@ -97,7 +97,7 @@ To open passes without further questions, do this once:
 - **Firefox:** choose **Allow all websites** in the extension. It then opens every pass directly, also from links that work only once. Otherwise it asks once per website.
 - **Chrome and other Chromium browsers:** turn on **Allow access to file URLs** in the extension's details. The extension then reads each downloaded pass. Otherwise it asks for access to the website and downloads the pass a second time. If the link works only once, you choose the downloaded file yourself.
 
-PassCatcher listens only while that screen is open, for at most 5 minutes. Both devices must be on the same Wi-Fi, hotspot or VPN such as Tailscale, NetBird or WireGuard. If the phone has several addresses, tap the one your computer can reach. Guest networks and always-on VPNs often block the connection. See [the protocol](docs/companion-protocol.md) and [the limits](CAPABILITIES.md#6-browser-companion-unreleased).
+PassCatcher listens only while that screen is open, for at most 5 minutes. Both devices must be on the same Wi-Fi, hotspot or VPN such as Tailscale, NetBird or WireGuard. If the phone has several addresses, tap the one your computer can reach. Guest networks and always-on VPNs often block the connection. See [the protocol](docs/companion-protocol.md) and [the limits](CAPABILITIES.md#6-browser-companion).
 
 To try it, install the app from `./build.sh` and run `./run-browser.sh` or `./run-browser.sh firefox`. It opens a browser with its own profile, the extension pinned to the toolbar, and a [test page](website/README.md#test-page) with made-up passes for the extension and the app. To load it into your own browser, run `python3 scripts/build_extension.py`, then load `build/extension/chromium` under `chrome://extensions` (**Load unpacked**) or `build/extension/firefox/manifest.json` under `about:debugging` (**Load Temporary Add-on**).
 
@@ -140,10 +140,16 @@ Release builds require `PASSCATCHER_KEYSTORE`, `PASSCATCHER_PASS_FILE` (or `PASS
 
 ### Publish a release
 
-Start on a clean local `main` with the signing environment above, an ADB device or emulator, Node 24, npm, curl and an authenticated GitHub CLI. Commit the app changes locally first. Run `./scripts/publish.sh X.Y.Z` with the intended version. Optionally set `RELEASE_NOTES_FILE` to a Markdown file outside the repository.
+Start on a clean local `main` with the signing environment above, an ADB device or emulator, Node 24, npm, curl, openssl, Chromium, Firefox and an authenticated GitHub CLI. Commit the app changes locally first. Run `./scripts/publish.sh X.Y.Z` with the intended version. Optionally set `RELEASE_NOTES_FILE` to a Markdown file outside the repository.
 
-The publisher increments the version code once per new version, runs the full release gate, builds the site and commits the version and download metadata. It pushes the tag, publishes the signed APK and verifies its public SHA-256 before pushing `main` for Cloudflare. It never replaces an existing release asset. After a publication interruption, rerun with the same version from the clean release commit.
+The publisher increments the version code once per new version, runs the full release gate, builds the site and commits the version and download metadata. It pushes the tag, publishes the signed APK and verifies its public SHA-256 before pushing `main` for Cloudflare. Last, it submits the browser extension to the stores that are [set up](store/README.md). It never replaces an existing release asset. After a publication interruption, rerun with the same version from the clean release commit.
 
 **Current status (`v1.9.3` / code `13`):** All 800 host assertions passed. Two clean release builds produced identical APKs, and all 9 instrumentation tests passed on an Android 16 (API 36) emulator. Physical GrapheneOS device instrumentation has not been run yet (`liveDeviceInstrumentation: false`).
 
-**Browser companion (unreleased):** 1332 host assertions, 68 protocol and extension tests, 36 tests in headless Chromium and Firefox, all 10 instrumentation tests and the complete path from both browsers into the app passed. Android tests ran on an API 36 emulator. On a physical phone, receiving was tried by hand with GrapheneOS and over a NetBird VPN.
+**Browser companion:** 1332 host assertions, 68 protocol and extension tests, 36 tests in headless Chromium and Firefox, all 10 instrumentation tests and the complete path from both browsers into the app passed. Android tests ran on an API 36 emulator. On a physical phone, receiving was tried by hand with GrapheneOS and over a NetBird VPN.
+
+The release also has `PassCatcher-Companion-X.Y.Z-chromium-unsigned.zip` and `PassCatcher-Companion-X.Y.Z-firefox-unsigned.zip`. These are the packages for the stores, not downloads for users: Firefox refuses to install them permanently, and Chromium only loads them unpacked in developer mode.
+
+## License
+
+[GPL-3.0-only](LICENSE). The website is based on a template by Sandoche Adittane under the [MIT license](website/license.txt). Logos of other companies belong to their owners.
