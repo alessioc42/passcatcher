@@ -1,4 +1,4 @@
-PassCatcher Companion sends a wallet pass only to the phone you paired, directly over your local network, and only when you click Send. The transfer is encrypted. The developer receives no data. There are no servers, analytics or advertising.
+The PassCatcher extension sends a wallet pass only to the phone you paired, directly over your local network, and only when you click Send. The transfer is encrypted. The developer receives no data. There are no servers, analytics or advertising.
 
 The browser keeps the open pass in memory until you close its tab. It stores the name, address and key of each paired phone until you remove the phone or the extension.
 

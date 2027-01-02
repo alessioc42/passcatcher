@@ -238,10 +238,10 @@
     <string name="companion_title">Receive from browser</string>
     <string name="companion_shortcut">Receive</string>
     <string name="companion_listening">Waiting for a pass…</string>
-    <string name="companion_listening_desc">Keep this open. In the browser, choose this phone in the PassCatcher Companion extension.</string>
+    <string name="companion_listening_desc">Keep this open. In the browser, choose this phone in the PassCatcher extension.</string>
     <string name="companion_address">This phone’s address</string>
     <string name="companion_pair_title">Pair a browser</string>
-    <string name="companion_pair_desc">Open the PassCatcher Companion extension on your computer, add a phone, and enter this address and code. Both devices must be on the same network.</string>
+    <string name="companion_pair_desc">Open the PassCatcher extension on your computer, add a phone, and enter this address and code. Both devices must be on the same network.</string>
     <string name="companion_code">One-time code</string>
     <string name="companion_code_desc">Works once, for 5 minutes. Only enter it on your own computer.</string>
     <string name="companion_paired">%1$s is paired.</string>

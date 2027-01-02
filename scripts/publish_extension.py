@@ -240,7 +240,7 @@ class Firefox:
         def summary(language):
             return json.loads((ROOT / f"extension/_locales/{language}/messages.json").read_text())["extDescription"]["message"]
         return {
-            "name": {"en-US": "PassCatcher Companion"},
+            "name": {"en-US": "PassCatcher"},
             "default_locale": "en-US",
             "categories": {"firefox": ["other"]},
             "summary": {"en-US": summary("en"), "de": summary("de")},

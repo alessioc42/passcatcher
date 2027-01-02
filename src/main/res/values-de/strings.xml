@@ -238,10 +238,10 @@
     <string name="companion_title">Vom Browser empfangen</string>
     <string name="companion_shortcut">Empfangen</string>
     <string name="companion_listening">Warte auf einen Pass …</string>
-    <string name="companion_listening_desc">Lass dieses Fenster offen. Wähle dieses Handy im Browser in der Erweiterung PassCatcher Companion aus.</string>
+    <string name="companion_listening_desc">Lass dieses Fenster offen. Wähle dieses Handy im Browser in der Erweiterung PassCatcher aus.</string>
     <string name="companion_address">Adresse dieses Handys</string>
     <string name="companion_pair_title">Browser koppeln</string>
-    <string name="companion_pair_desc">Öffne auf dem Computer die Erweiterung PassCatcher Companion, füge ein Handy hinzu und gib diese Adresse und diesen Code ein. Beide Geräte müssen im selben Netzwerk sein.</string>
+    <string name="companion_pair_desc">Öffne auf dem Computer die Erweiterung PassCatcher, füge ein Handy hinzu und gib diese Adresse und diesen Code ein. Beide Geräte müssen im selben Netzwerk sein.</string>
     <string name="companion_code">Einmalcode</string>
     <string name="companion_code_desc">Gilt einmal und 5 Minuten lang. Gib ihn nur an deinem eigenen Computer ein.</string>
     <string name="companion_paired">%1$s ist gekoppelt.</string>
