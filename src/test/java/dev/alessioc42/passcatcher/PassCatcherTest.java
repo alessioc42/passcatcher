@@ -1658,6 +1658,7 @@ public final class PassCatcherTest {
                 throw new AssertionError("Duplicate ID allowed");
             } catch (IOException expected) { passed++; }
             assertEq(1, store.listSummaries().size(), "ID collision preserves existing batch");
+            checkSlowImages();
             byte[] image = {1, 2, 3};
             store.saveImageIfRevisionMatches("one", 1L, "hero.png", image);
             PassModel current = store.load("one");
@@ -2086,5 +2087,62 @@ public final class PassCatcherTest {
             return;
         }
         throw new AssertionError("FAIL [" + label + "]: expected exception");
+    }
+
+    /** While the secure hardware works on a large image, other passes must still open. */
+    private static void checkSlowImages() throws Exception {
+        java.io.File root = java.nio.file.Files.createTempDirectory("pc-slow").toFile();
+        java.util.concurrent.CountDownLatch started = new java.util.concurrent.CountDownLatch(2);
+        java.util.concurrent.CountDownLatch finish = new java.util.concurrent.CountDownLatch(1);
+        boolean[] slow = {false};
+        byte[] image = new byte[5000];
+        java.util.concurrent.ExecutorService threads = java.util.concurrent.Executors.newCachedThreadPool();
+        try {
+            PassStore store = new PassStore(root, new StoreCipher() {
+                private byte[] work(byte[] data) throws IOException {
+                    if (slow[0] && data.length == image.length) {
+                        started.countDown();
+                        try {
+                            finish.await();
+                        } catch (InterruptedException ex) {
+                            throw new IOException(ex);
+                        }
+                    }
+                    return data.clone();
+                }
+                @Override public byte[] encrypt(byte[] data) throws IOException { return work(data); }
+                @Override public byte[] decrypt(byte[] data) throws IOException { return work(data); }
+            });
+            for (String id : new String[]{"large", "other"}) {
+                PassModel p = new PassModel();
+                p.id = id;
+                p.title = id;
+                p.payload.rawJson = "{\"id\":1}";
+                p.payload.originalPkpassBytes = new byte[]{7, 7};
+                p.payload.extractedImages.put("strip.png", image);
+                store.saveNew(p);
+            }
+            slow[0] = true;
+            java.util.concurrent.Future<byte[]> reading = threads.submit(() -> store.readImageBytes("large", "strip.png"));
+            java.util.concurrent.Future<?> saving = threads.submit(() -> {
+                store.saveImageIfRevisionMatches("large", 1L, "hero.png", image);
+                return null;
+            });
+            assertTrue(started.await(5, java.util.concurrent.TimeUnit.SECONDS), "both images are being worked on");
+            PassModel other = threads.submit(() -> store.load("other")).get(5, java.util.concurrent.TimeUnit.SECONDS);
+            assertEq("other", other.title, "another pass opens meanwhile");
+            finish.countDown();
+            assertEq(image.length, reading.get(5, java.util.concurrent.TimeUnit.SECONDS).length, "image read");
+            saving.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            PassModel saved = store.load("large");
+            assertEq(2L, saved.revision, "revision after saving an image");
+            assertEq("{\"id\":1}", saved.payload.rawJson, "raw data kept");
+            assertEq(2, store.readOriginalPkpass("large").length, "original kept");
+            assertTrue(store.hasImage("large", "strip.png") && store.hasImage("large", "hero.png"), "both images there");
+        } finally {
+            finish.countDown();
+            threads.shutdownNow();
+            PassStore.deleteRecursiveVerified(root);
+        }
     }
 }

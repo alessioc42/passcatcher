@@ -97,6 +97,21 @@ public final class PassCatcherTestRunner extends Instrumentation {
             if (!new String(dec, StandardCharsets.UTF_8).equals("totp-seed-and-auth-token")) {
                 throw new AssertionError("Keystore decrypt mismatch");
             }
+            byte[] large = new byte[300_000];
+            new java.util.Random(1).nextBytes(large);
+            byte[] sealed = cipher.encrypt(large);
+            if (!Arrays.equals(large, cipher.decrypt(sealed))) throw new AssertionError("Large decrypt mismatch");
+            // More often than the hardware has room for: each one must really end.
+            for (int i = 0; i < 40; i++) {
+                int[] asked = {0};
+                try {
+                    cipher.decrypt(sealed, () -> ++asked[0] < 3);
+                    throw new AssertionError("Decryption was not stopped");
+                } catch (java.io.InterruptedIOException expected) {
+                    if (asked[0] != 3) throw new AssertionError("Stopped late");
+                }
+            }
+            if (!Arrays.equals(large, cipher.decrypt(sealed))) throw new AssertionError("Decrypt after stopping");
             byte[] tampered = Arrays.copyOf(enc, enc.length);
             tampered[tampered.length - 1] ^= 0x01;
             boolean caughtTamper = false;

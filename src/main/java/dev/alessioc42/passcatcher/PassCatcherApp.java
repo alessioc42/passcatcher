@@ -172,6 +172,7 @@ public final class PassCatcherApp extends Application {
     private PassStore store;
     private PassImportService importService;
     private ExecutorService ioExecutor;
+    private ExecutorService imageExecutor;
     private ExecutorService barcodeExecutor;
     private Handler mainHandler;
     private CompanionReceiver companion;
@@ -195,6 +196,7 @@ public final class PassCatcherApp extends Application {
         super.onCreate();
         mainHandler = new Handler(Looper.getMainLooper());
         ioExecutor = Executors.newFixedThreadPool(2);
+        imageExecutor = Executors.newFixedThreadPool(2);
         barcodeExecutor = Executors.newSingleThreadExecutor();
         File passesDir = new File(getFilesDir(), PassStore.DIR_NAME);
         AndroidKeystoreCipher cipher = new AndroidKeystoreCipher();
@@ -251,6 +253,11 @@ public final class PassCatcherApp extends Application {
 
     public ExecutorService getIoExecutor() {
         return ioExecutor;
+    }
+
+    /** For images, which can take long: a page never waits behind them. Two, so that a download holds up no other. */
+    ExecutorService getImageExecutor() {
+        return imageExecutor;
     }
 
     public ExecutorService getBarcodeExecutor() {

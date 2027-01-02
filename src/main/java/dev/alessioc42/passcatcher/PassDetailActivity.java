@@ -224,6 +224,7 @@ public final class PassDetailActivity extends Activity {
         for (Runnable collapse : collapseJson) collapse.run();
         revealGen++;
         urlsRevealed = false;
+        if (isFinishing()) imageLoad++; // Nobody sees these images any more. The next page needs the time.
         if (barcodeController != null) {
             barcodeController.onPause();
         }

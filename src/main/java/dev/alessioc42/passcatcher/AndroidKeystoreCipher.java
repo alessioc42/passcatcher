@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
+import java.util.function.BooleanSupplier;
 
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
@@ -28,6 +29,7 @@ public final class AndroidKeystoreCipher implements StoreCipher {
     private static final byte[] MAGIC = {'P', 'C', 'E', '1'};
     private static final int IV_LEN = 12;
     private static final int TAG_BITS = 128;
+    private static final int PART = 64 * 1024; // What Android hands to the secure hardware at once.
 
     private final String keyAlias;
     private volatile SecretKey cachedKey;
@@ -148,6 +150,12 @@ public final class AndroidKeystoreCipher implements StoreCipher {
 
     @Override
     public byte[] decrypt(byte[] stored) throws IOException {
+        return decrypt(stored, () -> true);
+    }
+
+    /** The secure hardware of some phones needs seconds for a large image, so this asks between its parts. */
+    @Override
+    public byte[] decrypt(byte[] stored, BooleanSupplier wanted) throws IOException {
         if (stored == null) return new byte[0];
         if (!hasMagic(stored)) {
             throw new StoreCipher.DecryptionException("Unencrypted record rejected");
@@ -163,14 +171,36 @@ public final class AndroidKeystoreCipher implements StoreCipher {
             int ctLen = stored.length - ctOffset;
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(TAG_BITS, iv));
-            return cipher.doFinal(stored, ctOffset, ctLen);
+            java.io.ByteArrayOutputStream plain = new java.io.ByteArrayOutputStream(ctLen);
+            int end = ctOffset + ctLen;
+            for (int at = ctOffset; at < end; at += PART) {
+                if (!wanted.getAsBoolean()) {
+                    endEarly(cipher);
+                    throw new java.io.InterruptedIOException("No longer wanted");
+                }
+                byte[] part = cipher.update(stored, at, Math.min(PART, end - at));
+                if (part != null) plain.write(part);
+            }
+            plain.write(cipher.doFinal()); // Checks the tag. Android returns nothing before.
+            return plain.toByteArray();
         } catch (GeneralSecurityException | java.security.ProviderException ex) {
             cachedKey = null;
             throw new StoreCipher.DecryptionException(
                     "Cannot decrypt stored pass (Keystore key changed or data corrupted)", ex);
+        } catch (java.io.InterruptedIOException ex) {
+            throw ex;
         } catch (IOException ex) {
             throw new StoreCipher.DecryptionException(
                     "Cannot access Keystore key to decrypt stored pass", ex);
+        }
+    }
+
+    /** The hardware only has room for a few operations at a time. Without the rest, the tag is wrong, and that ends it. */
+    private static void endEarly(Cipher cipher) {
+        try {
+            cipher.doFinal();
+        } catch (GeneralSecurityException | java.security.ProviderException expected) {
+            // Nothing has been returned.
         }
     }
 

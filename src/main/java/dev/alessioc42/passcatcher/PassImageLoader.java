@@ -63,7 +63,7 @@ final class PassImageLoader {
     private Bitmap decodeBounded(String name, int maxDestDim) {
         byte[] bytes;
         try {
-            bytes = store.readImageBytes(passId, name);
+            bytes = store.readImageBytes(passId, name, wanted);
         } catch (IOException ignored) {
             return null;
         }

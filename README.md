@@ -146,7 +146,7 @@ The publisher increments the version code once per new version, runs the full re
 
 **Current status (`v1.9.3` / code `13`):** All 800 host assertions passed. Two clean release builds produced identical APKs, and all 9 instrumentation tests passed on an Android 16 (API 36) emulator. Physical GrapheneOS device instrumentation has not been run yet (`liveDeviceInstrumentation: false`).
 
-**Browser companion:** 1341 host assertions, 74 protocol and extension tests, 37 tests in headless Chromium and Firefox, all 10 instrumentation tests and the complete path from both browsers into the app passed. Android tests ran on an API 36 emulator. On a physical phone, receiving was tried by hand with GrapheneOS, over a NetBird VPN and over a hotspot.
+**Browser companion:** 1348 host assertions, 74 protocol and extension tests, 37 tests in headless Chromium and Firefox, all 10 instrumentation tests and the complete path from both browsers into the app passed. Android tests ran on an API 36 emulator. On a physical phone, receiving was tried by hand with GrapheneOS, over a NetBird VPN and over a hotspot.
 
 The release also has `PassCatcher-Companion-X.Y.Z-chromium-unsigned.zip` and `PassCatcher-Companion-X.Y.Z-firefox-unsigned.zip`. These are the packages for the stores, not downloads for users: Firefox refuses to install them permanently, and Chromium only loads them unpacked in developer mode.
 

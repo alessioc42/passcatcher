@@ -60,7 +60,7 @@ final class PassDetailCoordinator {
 
     /** @param wanted is asked on a background thread */
     void loadImages(String passId, BooleanSupplier wanted, Consumer<PassImageLoader.Images> callback) {
-        app.getIoExecutor().execute(() -> {
+        app.getImageExecutor().execute(() -> {
             PassImageLoader.Images images =
                     PassImageLoader.load(app.getStore(), passId, () -> !destroyed && wanted.getAsBoolean());
             app.getMainHandler().post(() -> {
@@ -91,7 +91,7 @@ final class PassDetailCoordinator {
         final String pid = pass.id;
         final long expectedRev = pass.revision;
         final String heroUrl = pass.heroImageUrl;
-        app.getIoExecutor().execute(() -> {
+        app.getImageExecutor().execute(() -> {
             boolean ok = false;
             try {
                 byte[] bytes = PassFetcher.fetchImage(heroUrl);
