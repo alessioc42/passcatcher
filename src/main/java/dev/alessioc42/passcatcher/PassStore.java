@@ -249,7 +249,7 @@ public final class PassStore {
                 }
 
                 for (PassModel p : passes) {
-                    staged.add(stageGeneration(p));
+                    staged.add(stageGeneration(p, stageDir -> writePayload(stageDir, p)));
                 }
 
                 for (StagedPass sp : staged) {
@@ -335,30 +335,40 @@ public final class PassStore {
                 File hero = new File(new File(resolveActiveGenDir(new File(rootDir, safeId)), IMAGES_DIR), "hero.png");
                 if (hero.isFile()) updated.payload.extractedImages.put("hero.png", cipher.decrypt(readRawBytes(hero)));
             }
-            StagedPass staged = stageGeneration(updated);
-            boolean committed = false;
-            try {
-                writeBytesAtomic(new File(staged.passDir, POINTER_FILE),
-                        staged.genName.getBytes(StandardCharsets.UTF_8));
-                committed = true;
-            } finally {
-                if (!committed) {
-                    deleteRecursiveVerified(staged.finalGenDir);
-                }
-            }
-            if (oldGen != null && !oldGen.equals(staged.genName)) {
-                deleteRecursiveVerified(new File(staged.passDir, oldGen));
-            }
-            cleanLegacyRootFiles(staged.passDir);
-            updated.payload.originalPkpassBytes = null;
-            summaryCache.put(updated.id, new CachedRecord(updated.toSummary(), null, updated.bundleSourceRef));
-            rebuildBundleIndex();
-            return updated;
+            return replaceGenerationLocked(updated, oldGen, stageDir -> writePayload(stageDir, updated));
         }
     }
 
+    private interface Contents {
+        void writeTo(File stageDir) throws IOException;
+    }
+
+    private PassModel replaceGenerationLocked(PassModel updated, String oldGen, Contents contents) throws IOException {
+        StagedPass staged = stageGeneration(updated, contents);
+        boolean committed = false;
+        try {
+            writeBytesAtomic(new File(staged.passDir, POINTER_FILE),
+                    staged.genName.getBytes(StandardCharsets.UTF_8));
+            committed = true;
+        } finally {
+            if (!committed) {
+                deleteRecursiveVerified(staged.finalGenDir);
+            }
+        }
+        if (oldGen != null && !oldGen.equals(staged.genName)) {
+            deleteRecursiveVerified(new File(staged.passDir, oldGen));
+        }
+        cleanLegacyRootFiles(staged.passDir);
+        updated.payload.originalPkpassBytes = null;
+        summaryCache.put(updated.id, new CachedRecord(updated.toSummary(), null, updated.bundleSourceRef));
+        rebuildBundleIndex();
+        return updated;
+    }
+
+    /** All other files stay as they are. Encrypting them again would hold up the store for seconds. */
     public void saveImageIfRevisionMatches(String passId, long expectedRevision,
                                            String filename, byte[] data) throws IOException {
+        byte[] sealed = cipher.encrypt(data);
         synchronized (lock) {
             ensureInitializedLocked();
             String safeId = sanitizeId(passId);
@@ -370,21 +380,26 @@ public final class PassStore {
                     || currentRes.pass.revision != expectedRevision) {
                 throw new ConflictException("Pass changed or was deleted");
             }
-            LoadResult full = loadInternalDetailed(safeId, true);
-            if (full.pass == null) throw new IOException("Cannot read pass");
-            File activeGen = resolveActiveGenDir(new File(rootDir, safeId));
-            File dir = new File(activeGen, IMAGES_DIR);
-            if (dir.exists()) {
-                for (File image : listChecked(dir)) {
-                    if (image.isFile()) full.pass.payload.extractedImages.put(image.getName(), cipher.decrypt(readRawBytes(image)));
+            File active = resolveActiveGenDir(new File(rootDir, safeId));
+            PassModel pass = currentRes.pass;
+            pass.revision = expectedRevision + 1L;
+            replaceGenerationLocked(pass, readPointerName(new File(rootDir, safeId)), stageDir -> {
+                for (String name : new String[]{RAW_FILE, ARCHIVE_FILE}) {
+                    File file = new File(active, name);
+                    if (file.isFile()) writeBytesSync(new File(stageDir, name), readRawBytes(file));
                 }
-            }
-            File archive = new File(activeGen, ARCHIVE_FILE);
-            if (archive.isFile()) {
-                full.pass.payload.originalPkpassBytes = cipher.decrypt(readRawBytes(archive));
-            }
-            full.pass.payload.extractedImages.put(safeName, data);
-            updateIfRevisionMatches(full.pass, expectedRevision);
+                File images = new File(stageDir, IMAGES_DIR);
+                if (!images.mkdirs()) throw new IOException("Cannot create staged images directory");
+                File old = new File(active, IMAGES_DIR);
+                if (old.exists()) {
+                    for (File image : listChecked(old)) {
+                        if (image.isFile() && !image.getName().equals(safeName)) {
+                            writeBytesSync(new File(images, image.getName()), readRawBytes(image));
+                        }
+                    }
+                }
+                writeBytesSync(new File(images, safeName), sealed);
+            });
         }
     }
 
@@ -481,12 +496,19 @@ public final class PassStore {
     }
 
     public byte[] readImageBytes(String passId, String filename) throws IOException {
+        return readImageBytes(passId, filename, () -> true);
+    }
+
+    /** Decrypts without the lock: that can take seconds, and other passes must open meanwhile. */
+    byte[] readImageBytes(String passId, String filename, java.util.function.BooleanSupplier wanted) throws IOException {
+        byte[] stored;
         synchronized (lock) {
             ensureInitializedLocked();
             File f = resolveImageFileInternal(passId, filename);
             if (f == null || !f.isFile()) return null;
-            return cipher.decrypt(readRawBytes(f));
+            stored = readRawBytes(f);
         }
+        return cipher.decrypt(stored, wanted);
     }
 
     public File getImageFile(String passId, String filename) {
@@ -859,7 +881,7 @@ public final class PassStore {
         writeBytesAtomic(new File(bundleDir, BUNDLE_SOURCE_FILE), encrypted);
     }
 
-    private StagedPass stageGeneration(PassModel pass) throws IOException {
+    private StagedPass stageGeneration(PassModel pass, Contents contents) throws IOException {
         // Enforce aggregate bounds & verify MiniJson round-trip BEFORE writing to disk (BUG-02)
         String metaJsonStr;
         try {
@@ -890,25 +912,7 @@ public final class PassStore {
             byte[] metaPlain = metaJsonStr.getBytes(StandardCharsets.UTF_8);
             writeBytesSync(new File(stageDir, META_FILE), cipher.encrypt(metaPlain));
 
-            if (pass.payload.rawJson != null) {
-                byte[] rawPlain = pass.payload.rawJson.getBytes(StandardCharsets.UTF_8);
-                writeBytesSync(new File(stageDir, RAW_FILE), cipher.encrypt(rawPlain));
-            }
-            if (pass.payload.originalPkpassBytes != null && pass.payload.originalPkpassBytes.length > 0) {
-                writeBytesSync(new File(stageDir, ARCHIVE_FILE), cipher.encrypt(pass.payload.originalPkpassBytes));
-            }
-            if (pass.payload.extractedImages != null && !pass.payload.extractedImages.isEmpty()) {
-                File imgDir = new File(stageDir, IMAGES_DIR);
-                if (!imgDir.mkdirs()) {
-                    throw new IOException("Cannot create staged images directory");
-                }
-                for (Map.Entry<String, byte[]> entry : pass.payload.extractedImages.entrySet()) {
-                    String safeImgName = sanitizeFileName(entry.getKey());
-                    if (safeImgName != null && entry.getValue() != null) {
-                        writeBytesSync(new File(imgDir, safeImgName), cipher.encrypt(entry.getValue()));
-                    }
-                }
-            }
+            contents.writeTo(stageDir);
 
             if (!stageDir.renameTo(finalGenDir)) {
                 throw new IOException("Failed to finalize staged pass generation");
@@ -921,6 +925,28 @@ public final class PassStore {
                 deleteRecursiveVerified(finalGenDir);
                 if (createdPassDir) {
                     deleteRecursiveVerified(passDir);
+                }
+            }
+        }
+    }
+
+    private void writePayload(File stageDir, PassModel pass) throws IOException {
+        if (pass.payload.rawJson != null) {
+            byte[] rawPlain = pass.payload.rawJson.getBytes(StandardCharsets.UTF_8);
+            writeBytesSync(new File(stageDir, RAW_FILE), cipher.encrypt(rawPlain));
+        }
+        if (pass.payload.originalPkpassBytes != null && pass.payload.originalPkpassBytes.length > 0) {
+            writeBytesSync(new File(stageDir, ARCHIVE_FILE), cipher.encrypt(pass.payload.originalPkpassBytes));
+        }
+        if (pass.payload.extractedImages != null && !pass.payload.extractedImages.isEmpty()) {
+            File imgDir = new File(stageDir, IMAGES_DIR);
+            if (!imgDir.mkdirs()) {
+                throw new IOException("Cannot create staged images directory");
+            }
+            for (Map.Entry<String, byte[]> entry : pass.payload.extractedImages.entrySet()) {
+                String safeImgName = sanitizeFileName(entry.getKey());
+                if (safeImgName != null && entry.getValue() != null) {
+                    writeBytesSync(new File(imgDir, safeImgName), cipher.encrypt(entry.getValue()));
                 }
             }
         }

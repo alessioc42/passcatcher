@@ -19,6 +19,7 @@ import dev.alessioc42.passcatcher.Code128View;
 import dev.alessioc42.passcatcher.JwtPassParser;
 import dev.alessioc42.passcatcher.MainActivity;
 import dev.alessioc42.passcatcher.PassCatcherApp;
+import dev.alessioc42.passcatcher.PassImportService;
 import dev.alessioc42.passcatcher.PassDetailActivity;
 import dev.alessioc42.passcatcher.PassModel;
 import dev.alessioc42.passcatcher.PassStore;
@@ -56,7 +57,7 @@ public final class PassCatcherTestRunner extends Instrumentation {
     public void onStart() {
         Bundle results = new Bundle();
         int passed = 0;
-        final int total = 9;
+        final int total = 10;
 
         Context targetCtx = getTargetContext();
         PassCatcherApp app = (PassCatcherApp) targetCtx.getApplicationContext();
@@ -96,6 +97,21 @@ public final class PassCatcherTestRunner extends Instrumentation {
             if (!new String(dec, StandardCharsets.UTF_8).equals("totp-seed-and-auth-token")) {
                 throw new AssertionError("Keystore decrypt mismatch");
             }
+            byte[] large = new byte[300_000];
+            new java.util.Random(1).nextBytes(large);
+            byte[] sealed = cipher.encrypt(large);
+            if (!Arrays.equals(large, cipher.decrypt(sealed))) throw new AssertionError("Large decrypt mismatch");
+            // More often than the hardware has room for: each one must really end.
+            for (int i = 0; i < 40; i++) {
+                int[] asked = {0};
+                try {
+                    cipher.decrypt(sealed, () -> ++asked[0] < 3);
+                    throw new AssertionError("Decryption was not stopped");
+                } catch (java.io.InterruptedIOException expected) {
+                    if (asked[0] != 3) throw new AssertionError("Stopped late");
+                }
+            }
+            if (!Arrays.equals(large, cipher.decrypt(sealed))) throw new AssertionError("Decrypt after stopping");
             byte[] tampered = Arrays.copyOf(enc, enc.length);
             tampered[tampered.length - 1] ^= 0x01;
             boolean caughtTamper = false;
@@ -342,6 +358,10 @@ public final class PassCatcherTestRunner extends Instrumentation {
             }
             passed++;
 
+            // 10. Companion: pairings under a test alias, and the receive sheet across recreation and close
+            checkCompanion(app, targetCtx, new File(isolatedTestRoot, "companion"), cipher);
+            passed++;
+
             results.putString(Instrumentation.REPORT_KEY_STREAMRESULT,
                     "PASSCATCHER INSTRUMENTED TESTS PASSED (" + passed + "/" + total + ")\n");
 
@@ -361,19 +381,96 @@ public final class PassCatcherTestRunner extends Instrumentation {
         }
     }
 
+    private static Object call(Object target, String method, Class<?>[] types, Object... args) throws Exception {
+        java.lang.reflect.Method m = target.getClass().getDeclaredMethod(method, types);
+        m.setAccessible(true);
+        return m.invoke(target, args);
+    }
+
+    private static Object field(Object target, String name) throws Exception {
+        java.lang.reflect.Field f = target.getClass().getDeclaredField(name);
+        f.setAccessible(true);
+        return f.get(target);
+    }
+
+    private void checkCompanion(PassCatcherApp app, Context ctx, File dir, StoreCipher cipher) throws Exception {
+        java.lang.reflect.Constructor<?> create = Class.forName("dev.alessioc42.passcatcher.CompanionPairings")
+                .getDeclaredConstructor(File.class, StoreCipher.class);
+        create.setAccessible(true);
+        byte[] key = new byte[32];
+        new java.security.SecureRandom().nextBytes(key);
+        call(create.newInstance(dir, cipher), "add", new Class<?>[]{String.class, byte[].class, long.class}, "Inst Browser", key, 1L);
+        List<?> loaded = (List<?>) call(create.newInstance(dir, cipher), "load", new Class<?>[0]);
+        if (loaded.size() != 1 || !Arrays.equals(key, (byte[]) field(loaded.get(0), "key"))) {
+            throw new AssertionError("Pairing did not survive a reload");
+        }
+        for (File f : dir.listFiles()) {
+            if (new String(readAll(f), StandardCharsets.ISO_8859_1).contains("Inst Browser")) {
+                throw new AssertionError("Pairing stored in plaintext");
+            }
+        }
+
+        app.setScreenPrivacyEnabled(true);
+        Object receiver = call(app, "getCompanion", new Class<?>[0]);
+        Activity activity = startActivitySync(new Intent(ctx, MainActivity.class)
+                .setAction("dev.alessioc42.passcatcher.action.RECEIVE").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        awaitPhase(receiver, "LISTENING", "NO_NETWORK");
+        android.app.Dialog dialog = (android.app.Dialog) field(field(activity, "companionSheet"), "dialog");
+        if (!dialog.isShowing() || (dialog.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) == 0) {
+            throw new AssertionError("Receive sheet missing or insecure");
+        }
+        ActivityMonitor monitor = addMonitor(MainActivity.class.getName(), null, false);
+        runOnMainSync(activity::recreate);
+        Activity replacement = waitForMonitorWithTimeout(monitor, 8000);
+        waitForIdleSync();
+        awaitPhase(receiver, "LISTENING", "NO_NETWORK");
+        if (replacement == null || !((android.app.Dialog) field(field(replacement, "companionSheet"), "dialog")).isShowing()) {
+            throw new AssertionError("Receive sheet lost on recreation");
+        }
+        runOnMainSync(replacement::finish);
+        awaitPhase(receiver, "OFF");
+
+        // A companion import never queues behind an undecided one.
+        Class<?> request = PassCatcherApp.ImportRequest.class;
+        app.enqueueImport(PassCatcherApp.ImportRequest.fromText("https://unknown-host.example/pass"));
+        for (int i = 0; i < 80 && field(app, "pendingConfirmation") == null; i++) Thread.sleep(50);
+        Object next = PassCatcherApp.ImportRequest.fromText("not a pass");
+        if ((Boolean) call(app, "enqueueIfIdle", new Class<?>[]{request}, next)) {
+            throw new AssertionError("Started next to an undecided import");
+        }
+        Class<?>[] outcome = {PassImportService.Outcome.class};
+        Object question = field(app, "pendingConfirmation");
+        call(app, "confirmPendingConfirmation", outcome, new Object[]{null});
+        if (field(app, "pendingConfirmation") != question) throw new AssertionError("Confirmed another question");
+        call(app, "cancelPendingConfirmation", outcome, question);
+        if (!(Boolean) call(app, "enqueueIfIdle", new Class<?>[]{request}, next)) {
+            throw new AssertionError("Refused although idle");
+        }
+        for (int i = 0; i < 80 && field(app, "lastErrorOutcome") == null; i++) Thread.sleep(50);
+        app.dismissError();
+    }
+
+    private static void awaitPhase(Object receiver, String... wanted) throws Exception {
+        String phase = null;
+        for (int i = 0; i < 80; i++) {
+            phase = String.valueOf(field(call(receiver, "state", new Class<?>[0]), "phase"));
+            if (Arrays.asList(wanted).contains(phase)) return;
+            Thread.sleep(100);
+        }
+        throw new AssertionError("Receiver is " + phase + ", expected " + Arrays.toString(wanted));
+    }
+
     private void checkPendingLaunchCancelled(Activity activity) throws Exception {
-        java.lang.reflect.Method getSheet = MainActivity.class.getDeclaredMethod("getForwardingSheet");
-        getSheet.setAccessible(true);
         java.util.concurrent.atomic.AtomicBoolean launched = new java.util.concurrent.atomic.AtomicBoolean();
         runOnMainSync(() -> {
             try {
-                Object sheet = getSheet.invoke(activity);
+                Object sheet = field(activity, "catchField");
                 java.lang.reflect.Method success = sheet.getClass().getDeclaredMethod(
                         "showSuccess", boolean.class, Runnable.class);
                 success.setAccessible(true);
                 success.invoke(sheet, true, (Runnable) () -> launched.set(true));
                 callActivityOnPause(activity);
-            } catch (ReflectiveOperationException ex) {
+            } catch (Exception ex) {
                 throw new AssertionError(ex);
             }
         });
@@ -443,18 +540,26 @@ public final class PassCatcherTestRunner extends Instrumentation {
             }
             runOnMainSync(() -> button.get().performClick());
             if (!revealed.getBoolean(activity)) throw new AssertionError("Reveal did not activate");
-            String show = activity.getString(dev.alessioc42.passcatcher.R.string.btn_show);
-            String hide = activity.getString(dev.alessioc42.passcatcher.R.string.btn_hide);
+            String jsonTitle = activity.getString(dev.alessioc42.passcatcher.R.string.label_decoded_payload_json);
+            java.util.concurrent.atomic.AtomicReference<View> json = new java.util.concurrent.atomic.AtomicReference<>();
             runOnMainSync(() -> {
-                View root = activity.getWindow().getDecorView();
-                View inspector = findLabel(root, show);
-                inspector.performClick();
-                View json = findLabel(root, show);
-                if (json == null) throw new AssertionError("Missing JSON toggle");
-                json.performClick();
-                if (!hide.contentEquals(((android.widget.TextView) json).getText())) throw new AssertionError("JSON not shown");
+                View row = findLabel(activity.getWindow().getDecorView(), jsonTitle);
+                while (row != null && !row.hasOnClickListeners()) row = (View) row.getParent();
+                if (row == null) throw new AssertionError("Missing decoded data section");
+                row.performClick();
+                json.set(((android.view.ViewGroup) row.getParent()).getChildAt(1));
+            });
+            boolean loaded = false;
+            for (int i = 0; i < 60 && !loaded; i++) {
+                Thread.sleep(50);
+                loaded = json.get().getVisibility() == View.VISIBLE && containsText(json.get(), "savetowallet");
+            }
+            if (!loaded) throw new AssertionError("Decoded data not shown");
+            runOnMainSync(() -> {
                 callActivityOnPause(activity);
-                if (!show.contentEquals(((android.widget.TextView) json).getText())) throw new AssertionError("JSON not hidden");
+                if (json.get().getVisibility() == View.VISIBLE || containsText(json.get(), "savetowallet")) {
+                    throw new AssertionError("Decoded data not hidden on pause");
+                }
             });
             if (revealed.getBoolean(activity) || !label.contentEquals(((android.widget.TextView) button.get()).getText())) {
                 throw new AssertionError("URL toggle not reset on pause");
@@ -474,6 +579,14 @@ public final class PassCatcherTestRunner extends Instrumentation {
             return;
         }
         throw new AssertionError("Detail reveal control missing");
+    }
+
+    private static boolean containsText(View view, String part) {
+        if (view instanceof android.widget.TextView && ((android.widget.TextView) view).getText().toString().contains(part)) return true;
+        if (!(view instanceof android.view.ViewGroup)) return false;
+        android.view.ViewGroup group = (android.view.ViewGroup) view;
+        for (int i = 0; i < group.getChildCount(); i++) if (containsText(group.getChildAt(i), part)) return true;
+        return false;
     }
 
     private static View findLabel(View view, String label) {

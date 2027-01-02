@@ -2,12 +2,19 @@ package dev.alessioc42.passcatcher;
 
 import android.app.Application;
 import android.content.ClipData;
+import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ShortcutInfo;
+import android.content.pm.ShortcutManager;
 import android.database.Cursor;
+import android.graphics.drawable.Icon;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -20,6 +27,9 @@ import java.util.Deque;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Application-scoped coordinator holding:
@@ -35,6 +45,7 @@ public final class PassCatcherApp extends Application {
     private static final String KEY_SCREEN_PRIVACY = "screen_privacy";
     private static final String KEY_TUTU_AUTO_FORWARD = "tutu_auto_forward";
     private static final String KEY_TUTU_PASS_THROUGH = "tutu_pass_through";
+    private static final String COMPANION_KEY_ALIAS = "passcatcher_companion_v1";
     private static final int MAX_LOCAL_ARCHIVE_BYTES = 16 * 1024 * 1024;
     static final int MAX_COERCED_TEXT_CHARS = 512 * 1024;
     private static final int MAX_IMPORT_QUEUE_SIZE = 16;
@@ -46,7 +57,7 @@ public final class PassCatcherApp extends Application {
     }
 
     public static final class ImportRequest {
-        enum Type { TEXT, LOCAL_URI, CLIP_ITEM, CONFIRMED_URL }
+        enum Type { TEXT, LOCAL_URI, CLIP_ITEM, CONFIRMED_URL, MEMORY_ARCHIVE }
 
         final Type type;
         final String text;
@@ -56,6 +67,8 @@ public final class PassCatcherApp extends Application {
         java.util.concurrent.Future<InputStream> queuedStream;
         final ClipData.Item clipItem;
         final PassImportService.Outcome confirmedOutcome;
+        private byte[] archive;
+        private String archiveName;
 
         private ImportRequest(Type type, String text, String originatingManualText,
                               boolean externalIntent, Uri uri, ClipData.Item clipItem,
@@ -87,6 +100,17 @@ public final class PassCatcherApp extends Application {
 
         public static ImportRequest fromClipItem(ClipData.Item item) {
             return new ImportRequest(Type.CLIP_ITEM, null, null, true, null, item, null);
+        }
+
+        /** A pass the user has just accepted from the browser companion. */
+        static ImportRequest fromCompanion(CompanionProtocol.Incoming incoming) {
+            if (incoming.archive == null) {
+                return new ImportRequest(Type.TEXT, incoming.text, null, false, null, null, null);
+            }
+            ImportRequest request = new ImportRequest(Type.MEMORY_ARCHIVE, null, null, false, null, null, null);
+            request.archive = incoming.archive;
+            request.archiveName = incoming.filename;
+            return request;
         }
 
         public static ImportRequest fromConfirmed(PassImportService.Outcome outcome,
@@ -148,8 +172,10 @@ public final class PassCatcherApp extends Application {
     private PassStore store;
     private PassImportService importService;
     private ExecutorService ioExecutor;
+    private ExecutorService imageExecutor;
     private ExecutorService barcodeExecutor;
     private Handler mainHandler;
+    private CompanionReceiver companion;
 
     private final Object importLock = new Object();
     private final Deque<ImportRequest> pendingQueue = new ArrayDeque<>();
@@ -170,16 +196,49 @@ public final class PassCatcherApp extends Application {
         super.onCreate();
         mainHandler = new Handler(Looper.getMainLooper());
         ioExecutor = Executors.newFixedThreadPool(2);
+        imageExecutor = Executors.newFixedThreadPool(2);
         barcodeExecutor = Executors.newSingleThreadExecutor();
         File passesDir = new File(getFilesDir(), PassStore.DIR_NAME);
         AndroidKeystoreCipher cipher = new AndroidKeystoreCipher();
         store = new PassStore(passesDir, cipher);
         importService = new PassImportService(store);
+        companion = createCompanion();
         // Perform startup crash recovery & legacy plaintext migration off the main thread!
         ioExecutor.execute(() -> {
             store.initializeAndMigrate();
             keySecurityLevel = cipher.queryKeySecurityLevel();
+            publishReceiveShortcut();
         });
+    }
+
+    private CompanionReceiver createCompanion() {
+        CompanionPairings pairings = new CompanionPairings(getFilesDir(), new AndroidKeystoreCipher(COMPANION_KEY_ALIAS));
+        ThreadPoolExecutor worker = new ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS, new LinkedBlockingQueue<>());
+        worker.allowCoreThreadTimeOut(true);
+        return new CompanionReceiver(pairings, () -> {
+            String name = Settings.Global.getString(getContentResolver(), Settings.Global.DEVICE_NAME);
+            return name == null || name.isEmpty() ? Build.MODEL : name;
+        }, CompanionNetworks::find, worker, mainHandler::postDelayed, SystemClock::elapsedRealtime);
+    }
+
+    CompanionReceiver getCompanion() {
+        return companion;
+    }
+
+    /** Dynamic, because a shortcut in XML would name the release package in development builds. */
+    private void publishReceiveShortcut() {
+        try {
+            ShortcutManager manager = getSystemService(ShortcutManager.class);
+            if (manager == null) return;
+            manager.setDynamicShortcuts(Collections.singletonList(new ShortcutInfo.Builder(this, "receive")
+                    .setShortLabel(getString(R.string.companion_shortcut))
+                    .setLongLabel(getString(R.string.companion_title))
+                    .setIcon(Icon.createWithResource(this, R.drawable.ic_devices_shortcut))
+                    .setIntent(new Intent(this, MainActivity.class).setAction(MainActivity.ACTION_RECEIVE))
+                    .build()));
+        } catch (RuntimeException ignored) {
+            // The menu item does the same.
+        }
     }
 
     volatile String keySecurityLevel = "…";
@@ -194,6 +253,11 @@ public final class PassCatcherApp extends Application {
 
     public ExecutorService getIoExecutor() {
         return ioExecutor;
+    }
+
+    /** For images, which can take long: a page never waits behind them. Two, so that a download holds up no other. */
+    ExecutorService getImageExecutor() {
+        return imageExecutor;
     }
 
     public ExecutorService getBarcodeExecutor() {
@@ -240,15 +304,15 @@ public final class PassCatcherApp extends Application {
                 .apply();
     }
 
-    public boolean isSetupSheetShown() {
+    public boolean isLinkIntroShown() {
         return getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
                 .getBoolean("setup_sheet_shown", false);
     }
 
-    public void setSetupSheetShown(boolean shown) {
+    public void setLinkIntroShown() {
         getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
                 .edit()
-                .putBoolean("setup_sheet_shown", shown)
+                .putBoolean("setup_sheet_shown", true)
                 .apply();
     }
 
@@ -277,6 +341,17 @@ public final class PassCatcherApp extends Application {
                     retryableRequest != null);
         }
         listener.onImportStateChanged(snapshot);
+    }
+
+    /**
+     * In split screen two windows are resumed. Questions and results belong where the user starts an
+     * import, unless another window is still showing something about an earlier one.
+     */
+    void showImportsIn(ImportListener window) {
+        synchronized (importLock) {
+            // Idle means there is nothing to tell the window. The import that follows does that.
+            if (activeListener != window && isImportIdle()) activeListener = window;
+        }
     }
 
     public void detachImportListener(ImportListener listener) {
@@ -308,6 +383,23 @@ public final class PassCatcherApp extends Application {
         }
     }
 
+    /** Nothing is running, waiting, undecided, showing an error or still to be announced. */
+    boolean isImportIdle() {
+        synchronized (importLock) {
+            return !importBusy && pendingConfirmation == null && pendingHandoff == null
+                    && pendingQueue.isEmpty() && lastErrorOutcome == null && savedNotifications.isEmpty();
+        }
+    }
+
+    /** Starts the request only if {@link #isImportIdle()}. */
+    boolean enqueueIfIdle(ImportRequest request) {
+        synchronized (importLock) {
+            if (!isImportIdle()) return false;
+            startRequestLocked(request);
+            return true;
+        }
+    }
+
     public boolean retryLastFailedImport() {
         synchronized (importLock) {
             if (retryableRequest == null) return false;
@@ -330,6 +422,7 @@ public final class PassCatcherApp extends Application {
             lastErrorOutcome = null;
             retryableRequest = null;
             advanceQueueLocked();
+            dispatchStateLocked();
         }
     }
 
@@ -351,21 +444,25 @@ public final class PassCatcherApp extends Application {
         }
     }
 
-    public void confirmPendingConfirmation() {
+    /** Confirms only the question that was on screen. Another window may have settled it already. */
+    boolean confirmPendingConfirmation(PassImportService.Outcome shown) {
         synchronized (importLock) {
+            if (pendingConfirmation != shown) return false;
             PassImportService.Outcome conf = pendingConfirmation;
             String orig = pendingConfirmationOriginText;
             boolean ext = pendingConfirmationExternalIntent;
-            if (conf == null) return;
+            if (conf == null) return false;
             pendingConfirmation = null;
             pendingConfirmationOriginText = null;
             pendingConfirmationExternalIntent = false;
             startRequestLocked(ImportRequest.fromConfirmed(conf, orig, ext));
+            return true;
         }
     }
 
-    public void cancelPendingConfirmation() {
+    void cancelPendingConfirmation(PassImportService.Outcome shown) {
         synchronized (importLock) {
+            if (pendingConfirmation != shown) return;
             pendingConfirmation = null;
             pendingConfirmationOriginText = null;
             pendingConfirmationExternalIntent = false;
@@ -416,7 +513,9 @@ public final class PassCatcherApp extends Application {
 
             if (result.kind == PassImportService.Outcome.Kind.ERROR) {
                 lastErrorOutcome = result;
-                retryableRequest = (request.type == ImportRequest.Type.CLIP_ITEM) ? null : request;
+                // An archive in memory is final: reading the same bytes again cannot succeed.
+                retryableRequest = request.type == ImportRequest.Type.CLIP_ITEM
+                        || request.type == ImportRequest.Type.MEMORY_ARCHIVE ? null : request;
             } else {
                 lastErrorOutcome = null;
                 retryableRequest = null;
@@ -483,6 +582,8 @@ public final class PassCatcherApp extends Application {
                         c.outerChain, c.confirmationKind != PassImportService.ConfirmationKind.HTML_LANDING_PKPASS,
                         now, mode);
             }
+            case MEMORY_ARCHIVE:
+                return importService.importLocalArchive(request.archive, request.archiveName, null, now, mode);
             case CLIP_ITEM:
                 return executeClipItemImport(request.clipItem, now, mode);
             case LOCAL_URI:

@@ -252,6 +252,7 @@ public final class JwtPassParser {
         else if (cardTitle != null) pass.title = cardTitle;
         else if (header != null) pass.title = header;
         else if (programName != null) pass.title = programName;
+        pass.safeTitle = pass.title;
 
         for (String key : new String[]{"passengerName", "boardingAndSeatingInfo", "flightHeader", "origin", "destination",
                 "localScheduledDepartureDateTime", "ticketNumber", "ticketHolderName", "accountId", "accountName",

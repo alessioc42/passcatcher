@@ -283,6 +283,7 @@ public final class PkPassParser {
             } catch (IllegalArgumentException ignored) { /* Keep original field. */ }
         }
         pass.title = labels.getOrDefault(pass.title, pass.title);
+        pass.safeTitle = labels.getOrDefault(pass.safeTitle, pass.safeTitle);
         pass.subtitle = labels.getOrDefault(pass.subtitle, pass.subtitle);
         pass.organization = labels.getOrDefault(pass.organization, pass.organization);
         int remaining = 1024 * 1024;
@@ -406,6 +407,7 @@ public final class PkPassParser {
             pass.title = styleLabel;
         }
 
+        pass.safeTitle = description != null && !description.isEmpty() ? description : logoText;
         if (logoText != null && !logoText.isEmpty() && !logoText.equals(pass.title)) {
             pass.subtitle = logoText;
         } else if (firstPrimary != null && !firstPrimary.equals(pass.title)) {
@@ -441,6 +443,7 @@ public final class PkPassParser {
 
         pass.organization = MiniJson.getString(root, "creator");
         pass.title = MiniJson.getString(root, "description");
+        pass.safeTitle = pass.title;
         if (pass.title == null || pass.title.isEmpty()) pass.title = "PassAndroid Pass";
 
         Integer bg = PassModel.parseColor(MiniJson.getString(root, "accentColor"));

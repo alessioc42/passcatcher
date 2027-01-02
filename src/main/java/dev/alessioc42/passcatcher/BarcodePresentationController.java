@@ -144,7 +144,6 @@ final class BarcodePresentationController {
         int qp = UiKit.dp(activity, 14);
         box.setPaddingRelative(qp, qp, qp, qp);
         LinearLayout.LayoutParams qbLp = UiKit.lpMatchWrap(0);
-        qbLp.topMargin = UiKit.dp(activity, 6);
         box.setLayoutParams(qbLp);
 
         FrameLayout visualHost = new FrameLayout(activity);
@@ -193,7 +192,7 @@ final class BarcodePresentationController {
         box.addView(codeLabel);
         Button showValue = addValueButton(box);
 
-        TextView countdownView = UiKit.text(activity, "", 11f, 0xFF1D4ED8, true);
+        TextView countdownView = UiKit.text(activity, "", 13f, 0xFF9D174D, true);
         countdownView.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams cdLp = UiKit.lpMatchWrap(0);
         cdLp.topMargin = UiKit.dp(activity, 4);
@@ -201,7 +200,7 @@ final class BarcodePresentationController {
         countdownView.setVisibility(View.GONE);
         box.addView(countdownView);
 
-        TextView metaHint = UiKit.text(activity, "", 10f, 0xFF6B7280, false);
+        TextView metaHint = UiKit.text(activity, "", 12f, 0xFF5B5560, false);
         metaHint.setGravity(Gravity.CENTER);
         metaHint.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         LinearLayout.LayoutParams hLp = UiKit.lpMatchWrap(0);
@@ -299,7 +298,7 @@ final class BarcodePresentationController {
         Button showValue = addValueButton(wrap);
 
         // Dedicated TOTP countdown line (NEVER overwrites closeHint!)
-        TextView countdownView = UiKit.text(activity, "", 12f, 0xFF1D4ED8, true);
+        TextView countdownView = UiKit.text(activity, "", 14f, 0xFF9D174D, true);
         countdownView.setGravity(Gravity.CENTER);
         countdownView.setMaxLines(1);
         countdownView.setEllipsize(TextUtils.TruncateAt.END);

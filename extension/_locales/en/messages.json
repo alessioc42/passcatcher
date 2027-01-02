@@ -1,0 +1,323 @@
+{
+  "languageTag": {
+    "message": "en"
+  },
+  "extDescription": {
+    "message": "Opens wallet passes in your browser and sends them to PassCatcher on your phone, directly over your local network."
+  },
+  "actionTitle": {
+    "message": "Open PassCatcher"
+  },
+  "menuSendLink": {
+    "message": "Send link to PassCatcher"
+  },
+  "settings": {
+    "message": "Settings"
+  },
+  "done": {
+    "message": "Done"
+  },
+  "homeHeading": {
+    "message": "Ready for your next pass"
+  },
+  "homeText": {
+    "message": "Click a pass on any website. It opens here, and you send it to your phone."
+  },
+  "chooseFile": {
+    "message": "Open a pass file …"
+  },
+  "setupHeading": {
+    "message": "Connect your phone"
+  },
+  "setupText": {
+    "message": "You only do this once. Computer and phone must be on the same Wi-Fi."
+  },
+  "pairStepOpen": {
+    "message": "Open PassCatcher on your phone."
+  },
+  "pairStepTap": {
+    "message": "Tap the menu, then “Receive from browser” and “Pair a browser”."
+  },
+  "pairStepType": {
+    "message": "Enter the address and code it shows."
+  },
+  "pairAddressLabel": {
+    "message": "Address"
+  },
+  "codeLabel": {
+    "message": "Code"
+  },
+  "pairButton": {
+    "message": "Connect"
+  },
+  "pairWorking": {
+    "message": "Connecting …"
+  },
+  "pairDone": {
+    "message": "Connected to $phone$. Now click a pass on any website, and it opens here.",
+    "placeholders": {
+      "phone": {
+        "content": "$1"
+      }
+    }
+  },
+  "defaultPhoneName": {
+    "message": "Phone"
+  },
+  "defaultBrowserName": {
+    "message": "$browser$ on $system$",
+    "placeholders": {
+      "browser": {
+        "content": "$1"
+      },
+      "system": {
+        "content": "$2"
+      }
+    }
+  },
+  "phoneLabel": {
+    "message": "Phone"
+  },
+  "phonesHeading": {
+    "message": "Your phones"
+  },
+  "pairAnother": {
+    "message": "Connect another phone"
+  },
+  "reconnect": {
+    "message": "Connect phone again"
+  },
+  "remove": {
+    "message": "Remove"
+  },
+  "removeConfirm": {
+    "message": "Click again to remove"
+  },
+  "unnamedPass": {
+    "message": "Pass"
+  },
+  "linkTitle": {
+    "message": "Link to a pass"
+  },
+  "linkFrom": {
+    "message": "$name$ pass",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "morePasses": {
+    "message": "$n$ passes",
+    "placeholders": {
+      "n": {
+        "content": "$1"
+      }
+    }
+  },
+  "fromSite": {
+    "message": "from $site$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "opening": {
+    "message": "Opening the pass …"
+  },
+  "askText": {
+    "message": "PassCatcher needs your permission to open passes from $site$. Your browser asks you to confirm.",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "allowSite": {
+    "message": "Allow $site$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "allowAll": {
+    "message": "Allow all websites"
+  },
+  "chooseDownloaded": {
+    "message": "Choose the downloaded file …"
+  },
+  "readyNoPhone": {
+    "message": "This pass is ready. Connect your phone to send it."
+  },
+  "sendTo": {
+    "message": "Send to $phone$",
+    "placeholders": {
+      "phone": {
+        "content": "$1"
+      }
+    }
+  },
+  "sending": {
+    "message": "Sending …"
+  },
+  "stop": {
+    "message": "Stop"
+  },
+  "sendAgain": {
+    "message": "Send again"
+  },
+  "retry": {
+    "message": "Try again"
+  },
+  "problemBroken": {
+    "message": "The download was interrupted. Click the pass on the website again."
+  },
+  "problemAgain": {
+    "message": "The website didn’t hand out this pass a second time. Download it there again: now that the site is allowed, it opens here directly. Or choose the file you already have."
+  },
+  "problemOnce": {
+    "message": "The website didn’t hand out this pass a second time. Choose the file you’ve just downloaded."
+  },
+  "problemLink": {
+    "message": "This link didn’t lead to a pass. Click it on the website instead, or choose the file."
+  },
+  "problemNotPass": {
+    "message": "This file isn’t a pass."
+  },
+  "problemUnreadable": {
+    "message": "This file couldn’t be read. Choose it again."
+  },
+  "problemTooLarge": {
+    "message": "This file is larger than 16 MB. That’s too large to send."
+  },
+  "errorAddress": {
+    "message": "Enter the address shown on the phone, for example 192.168.1.20."
+  },
+  "errorCode": {
+    "message": "The code has 16 letters and digits. Check it on your phone."
+  },
+  "errorUnrecognized": {
+    "message": "Your phone no longer knows this browser."
+  },
+  "errorProtocol": {
+    "message": "The phone gave an unexpected answer. Update the app and the extension."
+  },
+  "errorUnsupported": {
+    "message": "Your phone can’t open this pass."
+  },
+  "errorStorage": {
+    "message": "The list of phones isn’t available. Private windows can block it."
+  },
+  "pairUnreachable": {
+    "message": "No answer. Are phone and computer on the same Wi-Fi, and does the phone still show the code? Guest networks and VPNs can block the connection."
+  },
+  "pairUnrecognized": {
+    "message": "The phone didn’t accept the code. It is wrong, already used or expired."
+  },
+  "pairBusy": {
+    "message": "The phone is busy. Try again in a moment."
+  },
+  "pairFull": {
+    "message": "The phone already knows 8 browsers. Remove one in PassCatcher, then try again."
+  },
+  "pairProtocol": {
+    "message": "Unexpected answer. Check the address, get a new code, and update the app and the extension."
+  },
+  "accessHeading": {
+    "message": "Open passes without asking"
+  },
+  "accessSitesOff": {
+    "message": "So far you’re asked once per website. Allow all websites, and every pass you click opens here directly. PassCatcher only acts on pass files."
+  },
+  "accessSitesOn": {
+    "message": "All websites are allowed. You can change this in the settings of your browser, under the permissions of this extension."
+  },
+  "accessFilesOff": {
+    "message": "Turn on “Allow access to file URLs” for this extension once. Then every pass you download opens here directly. PassCatcher only reads downloaded pass files."
+  },
+  "accessFilesOn": {
+    "message": "“Allow access to file URLs” is on, so every pass you download opens here directly."
+  },
+  "fileAccessOpen": {
+    "message": "Open the browser setting"
+  },
+  "waitingTitle": {
+    "message": "Waiting for $phone$",
+    "placeholders": {
+      "phone": {
+        "content": "$1"
+      }
+    }
+  },
+  "waitingText": {
+    "message": "In PassCatcher, open “Receive from browser”."
+  },
+  "busyTitle": {
+    "message": "$phone$ is busy",
+    "placeholders": {
+      "phone": {
+        "content": "$1"
+      }
+    }
+  },
+  "busyText": {
+    "message": "This pass is next."
+  },
+  "sentTitle": {
+    "message": "Sent"
+  },
+  "sentText": {
+    "message": "Tap “Import” on $phone$.",
+    "placeholders": {
+      "phone": {
+        "content": "$1"
+      }
+    }
+  },
+  "errorTitle": {
+    "message": "Not sent"
+  },
+  "notConnecting": {
+    "message": "Not connecting?"
+  },
+  "addressHelp": {
+    "message": "Both devices must be on the same Wi-Fi. If the phone shows a different address than this one, enter it here."
+  },
+  "save": {
+    "message": "Save"
+  },
+  "closeTab": {
+    "message": "Close tab"
+  },
+  "backToSite": {
+    "message": "Back to the website"
+  },
+  "clickToShow": {
+    "message": "Click to show code"
+  },
+  "showCode": {
+    "message": "Show code"
+  },
+  "hideCode": {
+    "message": "Hide code"
+  },
+  "codeNotShown": {
+    "message": "This pass has a $format$ code, which can’t be shown here. It is still sent with the pass.",
+    "placeholders": {
+      "format": {
+        "content": "$1"
+      }
+    }
+  },
+  "codeUnknown": {
+    "message": "This pass has a code that can’t be shown here. It is still sent with the pass."
+  },
+  "details": {
+    "message": "Details"
+  },
+  "validUntil": {
+    "message": "Valid until"
+  }
+}

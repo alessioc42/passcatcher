@@ -71,11 +71,18 @@ public final class PassModel {
         public final int bundleIndex;
         public final int bundleSize;
         public final long revision;
+        public final boolean rotating;
+        /** The fields shown on the card, at most {@link #MAX_HIGHLIGHTS}. */
+        public final List<PassField> highlights;
+        private final LifecycleStatus issuerStatus;
+        private final Long expiresAtMillis;
 
         public Summary(String id, long interceptedAtMillis, SourceType sourceType, String title,
                        String subtitle, String organization, Integer backgroundColor,
                        boolean hasBarcode, String barcodeDisplayName,
-                       String bundleId, int bundleIndex, int bundleSize, long revision) {
+                       String bundleId, int bundleIndex, int bundleSize, long revision,
+                       boolean rotating, List<PassField> highlights,
+                       LifecycleStatus issuerStatus, Long expiresAtMillis) {
             this.id = id;
             this.interceptedAtMillis = interceptedAtMillis;
             this.sourceType = sourceType == null ? SourceType.RAW_URL : sourceType;
@@ -89,11 +96,24 @@ public final class PassModel {
             this.bundleIndex = bundleIndex;
             this.bundleSize = bundleSize;
             this.revision = revision;
+            this.rotating = rotating;
+            this.highlights = highlights;
+            this.issuerStatus = issuerStatus;
+            this.expiresAtMillis = expiresAtMillis;
+        }
+
+        /** Same rules as {@link PassModel#computeLifecycleStatus}, also for a cached summary. */
+        public LifecycleStatus lifecycleStatus(long nowMillis) {
+            if (issuerStatus == LifecycleStatus.ACTIVE && expiresAtMillis != null && expiresAtMillis <= nowMillis) {
+                return LifecycleStatus.EXPIRED;
+            }
+            return issuerStatus;
         }
 
         Summary withBundlePosition(int index, int size) {
             return new Summary(id, interceptedAtMillis, sourceType, title, subtitle, organization,
-                    backgroundColor, hasBarcode, barcodeDisplayName, bundleId, index, size, revision);
+                    backgroundColor, hasBarcode, barcodeDisplayName, bundleId, index, size, revision,
+                    rotating, highlights, issuerStatus, expiresAtMillis);
         }
     }
 
@@ -167,6 +187,8 @@ public final class PassModel {
     public String passType;
     public String title;
     public String subtitle;
+    /** The title if the issuer gave one, otherwise null. Never a number, code or field value. Not saved. */
+    transient String safeTitle;
     public String organization;
     public Integer backgroundColor;
     public Integer foregroundColor;
@@ -258,7 +280,21 @@ public final class PassModel {
             bcLabel = sym.displayName;
         }
         return new Summary(id, interceptedAtMillis, sourceType, title, subtitle, organization,
-                backgroundColor, hasBc, bcLabel, bundleId, bundleIndex, bundleSize, revision);
+                backgroundColor, hasBc, bcLabel, bundleId, bundleIndex, bundleSize, revision,
+                rotatingSpec != null, highlights(), computeLifecycleStatus(Long.MIN_VALUE),
+                parseIsoTimestampMillis(expirationDate));
+    }
+
+    static final int MAX_HIGHLIGHTS = 3;
+
+    /** The first header and primary fields. They are what a visitor reads on the ticket itself. */
+    List<PassField> highlights() {
+        List<PassField> found = new ArrayList<>();
+        for (PassField f : fields) {
+            if (found.size() == MAX_HIGHLIGHTS) break;
+            if ("Primary".equals(f.section) || "Header".equals(f.section)) found.add(f);
+        }
+        return found;
     }
 
     /**

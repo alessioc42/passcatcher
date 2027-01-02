@@ -52,6 +52,21 @@ The app resolves each HTTPS destination, rejects private or reserved addresses, 
 
 Apple JSON and single-object Google JWT payloads retain the source text. Multi-object tickets store a per-ticket JSON envelope and share one encrypted original source. Deleting one ticket removes the shared source before deleting its individual record. The remaining tickets retain their own payloads and lose access to the original link and provider refresh. PassCatcher also hides shared links for incomplete groups from older installations. Samsung and Huawei views export inspection summaries. Exports are plaintext and require confirmation. Rotating periods must be whole milliseconds from 1,000 through 86,400,000. The default for an omitted period is 30 seconds.
 
-## 6. Verification
+## 6. Browser companion
+
+The optional receiver accepts passes from a paired browser extension on the same network. Everything it receives is encrypted and authenticated. It uses HTTP only as framing, because browsers cannot open an encrypted connection to a phone without a certificate. PassCatcher still never sends cleartext HTTP.
+
+- **Pairing:** a random 80-bit code shown on the phone, valid once and for 5 minutes. It protects against anyone on the network, but not against someone who reads the code from the screen and is on the same network.
+- **Transfer:** each pass uses new P-256 keys, combined with the paired secret, and AES-256-GCM. Recorded traffic cannot be decrypted later, even with the paired secret. This is not post-quantum secure.
+- **Listening:** only while the receive screen is visible, on one private IPv4 address, for at most 5 minutes. With several networks, including a VPN such as Tailscale, NetBird or WireGuard, the screen lists all addresses and you choose. Wi-Fi goes first. It accepts only private addresses (`100.64.0.0/10` only on such a VPN address) and browser extension origins. Someone on the network can see that a phone is listening and can disturb a transfer, but cannot read or change it.
+- **Confirmation:** the phone shows the sender, title, issuer and number of passes, never a barcode, number or seat. The issuer is what the pass states and is not verified.
+- **Storage:** paired secrets are encrypted with a separate Android Keystore key. The browser stores its copy as a key that scripts cannot export. Malware with access to the browser profile can still use it.
+- **Opening passes:** on websites that the user has allowed, Firefox opens a pass directly, also from links that work once and from forms. Chromium reads the finished download from disk if the user turns on **Allow access to file URLs** for the extension. Without that it downloads the pass a second time after asking for access to the site. If the site refuses that, the user picks the downloaded file. In Firefox this only remains for files that a page made itself and has already deleted.
+- **Viewer:** the browser shows title, issuer, date, colour, logo and fields of one pass, and draws QR codes and Code 128. Until you click it, the code is covered by a made-up one. Aztec, PDF417 and other codes get a note instead. Links on a pass are shown as text. A file with several passes and wallet links show neither fields nor a code. Like in the app, nothing of this is verified.
+- **Private windows:** if the user allows the extension there, Firefox keeps passes from private windows in them, and their downloads out of the normal list. The paired phones are the same everywhere. Chromium opens passes from incognito windows in a normal window.
+- **Limits:** 16 MiB per file, 8 paired browsers, one waiting pass. IPv4 only. No support for proxies or for networks that isolate devices from each other.
+- **Verified on:** an Android 16 emulator with a forwarded port, including the complete path from headless Chromium and Firefox. Choosing a VPN address was checked there with a simulated interface. Receiving was also tried by hand on a physical phone with GrapheneOS, over a NetBird VPN and over a hotspot.
+
+## 7. Verification
 
 The host suite uses Python with NumPy, OpenCV and ZXing-C++ for dense QR symbols. To install the additional test decoder locally, run `python3 -m pip install --target build/test-python zxing-cpp==3.2.2`. The APK contains no external decoder. Run `./test.sh` for host checks and `./test-android.sh --require-device` for Android checks. The release manifest distinguishes emulator runs from physical device runs. Before distributing to GrapheneOS users, repeat the device checks on the target hardware.

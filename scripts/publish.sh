@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Publish the signed APK before Cloudflare sees the new download link on main.
+# Publish the signed APK before Cloudflare sees the new download link on main. The browser stores come last,
+# so a problem there cannot hold up the app.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 fail() { echo "ERROR: $*" >&2; exit 1; }
@@ -8,6 +9,10 @@ version=$1
 tag="v$version"
 repo=alessioc42/passcatcher
 apk="PassCatcher-$version-release.apk"
+assets=("dist/release/$apk")
+for browser in chromium firefox; do
+  assets+=("dist/extension/PassCatcher-Companion-$version-$browser-unsigned.zip")
+done
 site=website/src/release.json
 
 [[ $(git branch --show-current) == main ]] || fail "Publish from main."
@@ -25,6 +30,8 @@ remote_tag=$(git ls-remote origin "refs/tags/$tag")
 if [[ -n $remote_tag && ${remote_tag%%[[:space:]]*} != "$(git rev-parse HEAD)" ]]; then
   fail "$tag already exists at another commit."
 fi
+
+python3 scripts/publish_extension.py check || fail "Fix the store logins first, see store/README.md."
 
 python3 scripts/bump_version.py "$version"
 ./scripts/release.sh
@@ -52,13 +59,20 @@ git push origin "refs/tags/$tag"
 # A retry can verify an already published asset but must never overwrite it.
 if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
   notes=${RELEASE_NOTES_FILE:-}
-  options=(--generate-notes --notes "APK SHA-256: $sha")
+  options=(--generate-notes --notes "APK SHA-256: $sha
+
+The APK is the app. The ZIP files marked unsigned are the packages for the browser stores and can't be installed like a normal extension.")
   if [[ -n $notes ]]; then options=(--notes-file "$notes"); fi
-  gh release create "$tag" "dist/release/$apk" --repo "$repo" --verify-tag --latest \
+  gh release create "$tag" "${assets[@]}" --repo "$repo" --verify-tag --latest \
     --title "PassCatcher $tag" "${options[@]}"
 fi
 download=$(mktemp)
 trap 'rm -f "$download"' EXIT
-curl -fsSL --proto '=https' --retry 5 --retry-all-errors --max-time 60 "$url" -o "$download"
-echo "$sha  $download" | sha256sum --check
+for asset in "${assets[@]}"; do
+  curl -fsSL --proto '=https' --retry 5 --retry-all-errors --max-time 60 "${url%/*}/${asset##*/}" -o "$download"
+  cmp "$asset" "$download" || fail "The published ${asset##*/} differs from the local one."
+done
 git push origin HEAD:refs/heads/main
+
+python3 scripts/publish_extension.py submit "$version" || fail "The app is published, but a browser store is not. \
+Retry with: python3 scripts/publish_extension.py submit $version"

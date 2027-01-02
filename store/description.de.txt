@@ -1,0 +1,15 @@
+Öffnet Wallet-Pässe am Computer und sendet sie an die App PassCatcher auf deinem Android-Handy.
+
+Klicke auf einer Website auf ein Ticket, eine Bordkarte oder eine Mitgliedskarte. Der Pass öffnet sich in einem eigenen Tab mit den wichtigsten Angaben und dem QR- oder Barcode. Ein Klick sendet ihn an dein Handy, direkt im lokalen Netzwerk. Es gibt keinen Cloud-Dienst und kein Konto.
+
+• Öffnet .pkpass, .pkpasses, .espass und .order und sendet Wallet-Links.
+• Der Code bleibt verdeckt, bis du darauf klickst.
+• Jede Übertragung ist verschlüsselt. Du koppelst dein Handy einmal mit einem Code.
+• Auf dem Handy wird erst etwas gespeichert, wenn du es dort bestätigst.
+• Der Zugriff auf Websites ist optional. Die Erweiterung fragt, wenn sie ihn braucht.
+• Keine Analyse, keine Werbung, kein Tracking.
+
+Du brauchst die kostenlose App PassCatcher ab Android 12: https://passcatcher.alessioc42.dev
+Handy und Computer müssen im selben Netzwerk oder VPN sein.
+
+Quelloffen unter GPL-3.0: https://github.com/alessioc42/passcatcher

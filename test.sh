@@ -63,8 +63,18 @@ javac --release 11 -Xlint:all -d "$OUT" \
   "$ROOT/src/main/java/dev/alessioc42/passcatcher/PassImportService.java" \
   "$ROOT/src/main/java/dev/alessioc42/passcatcher/QrCodeEncoder.java" \
   "$ROOT/src/main/java/dev/alessioc42/passcatcher/Code128Encoder.java" \
+  "$ROOT/src/main/java/dev/alessioc42/passcatcher/CompanionCrypto.java" \
+  "$ROOT/src/main/java/dev/alessioc42/passcatcher/CompanionPairings.java" \
+  "$ROOT/src/main/java/dev/alessioc42/passcatcher/CompanionProtocol.java" \
+  "$ROOT/src/main/java/dev/alessioc42/passcatcher/CompanionHttpServer.java" \
+  "$ROOT/src/main/java/dev/alessioc42/passcatcher/CompanionPreview.java" \
+  "$ROOT/src/main/java/dev/alessioc42/passcatcher/CompanionNetworks.java" \
+  "$ROOT/src/main/java/dev/alessioc42/passcatcher/CompanionReceiver.java" \
+  "$ROOT/src/test/java/dev/alessioc42/passcatcher/CompanionTest.java" \
   "$ROOT/src/test/java/dev/alessioc42/passcatcher/PassCatcherTest.java"
 
-java -Xmx128m -Dpasscatcher.fixtures="$FIX_DIR" -cp "$OUT" dev.alessioc42.passcatcher.PassCatcherTest
+java -Xmx128m -Dpasscatcher.fixtures="$FIX_DIR" \
+  -Dpasscatcher.companionVectors="$ROOT/src/test/resources/companion/vectors.json" \
+  -cp "$OUT" dev.alessioc42.passcatcher.PassCatcherTest
 echo "=== Verifying QR (scale 2 & 6, UTF-8 + ISO-8859-1 ECI) & Code128 (ISO 15417 + mod-103) ==="
 java -Xmx128m -Dpasscatcher.fixtures="$FIX_DIR" -cp "$OUT" dev.alessioc42.passcatcher.PassCatcherTest --dump-qr | python3 -O "$ROOT/scripts/verify_qr.py"

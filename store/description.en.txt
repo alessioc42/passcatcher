@@ -1,0 +1,15 @@
+Opens wallet passes on your computer and sends them to the PassCatcher app on your Android phone.
+
+Click a ticket, boarding pass or membership card on any website. It opens in its own tab with its most important details and the QR code or barcode. One click sends it to your phone, directly over your local network. There is no cloud service and no account.
+
+• Opens .pkpass, .pkpasses, .espass and .order files, and sends wallet links.
+• The code stays covered until you click it.
+• Every transfer is encrypted. You pair your phone once with a code.
+• Nothing is saved on the phone until you confirm it there.
+• Access to websites is optional. The extension asks when it needs it.
+• No analytics, no advertising, no tracking.
+
+You need the free PassCatcher app on Android 12 or later: https://passcatcher.alessioc42.dev
+Phone and computer must be on the same network or VPN.
+
+Open source under GPL-3.0: https://github.com/alessioc42/passcatcher

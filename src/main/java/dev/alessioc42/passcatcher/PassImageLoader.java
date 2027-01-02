@@ -2,72 +2,68 @@ package dev.alessioc42.passcatcher;
 
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.view.View;
-import android.widget.ImageView;
 
 import java.io.IOException;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 
 /**
- * Bounded destination-sized image loader reading decrypted image bytes from PassStore
- * under a shared per-screen 12 MB bitmap memory budget.
+ * Decodes the encrypted images of one pass to about the size they are shown at. All of them together
+ * may take 12 MB. The secure hardware decrypts them, which can take longer than the user should wait.
  */
 final class PassImageLoader {
     private static final int MAX_IMAGE_SOURCE_DIM = 8192;
     private static final int MAX_COMBINED_BITMAP_BYTES = 12 * 1024 * 1024;
 
-    private final PassCatcherApp app;
-    private volatile AtomicInteger decodedBitmapBytes = new AtomicInteger(0);
-    private volatile boolean destroyed;
-
-    PassImageLoader(PassCatcherApp app) {
-        this.app = app;
+    /** Each is null if the pass has no such image, or none that can be shown. */
+    static final class Images {
+        Bitmap logo;
+        Bitmap banner;
+        Bitmap thumbnail;
     }
 
-    void resetBudget() {
-        decodedBitmapBytes = new AtomicInteger();
+    private final PassStore store;
+    private final String passId;
+    private final BooleanSupplier wanted;
+    private int decodedBytes;
+
+    private PassImageLoader(PassStore store, String passId, BooleanSupplier wanted) {
+        this.store = store;
+        this.passId = passId;
+        this.wanted = wanted;
     }
 
-    void destroy() {
-        destroyed = true;
+    /** Not for the main thread. Stops early when the images are no longer {@code wanted}. */
+    static Images load(PassStore store, String passId, BooleanSupplier wanted) {
+        PassImageLoader loader = new PassImageLoader(store, passId, wanted);
+        Images images = new Images();
+        images.logo = loader.decode(256, "logo.png", "icon.png");
+        images.banner = loader.decode(1024, "strip.png", "hero.png");
+        images.thumbnail = loader.decode(256, "thumbnail.png");
+        return images;
     }
 
-    void loadAsync(String passId, ImageView target, String primary, String fallback, int maxDestDim) {
-        if (maxDestDim <= 0) throw new IllegalArgumentException("Invalid target size");
-        AtomicInteger budget = decodedBitmapBytes;
-        app.getIoExecutor().execute(() -> {
-            if (destroyed || budget != decodedBitmapBytes) return;
-            Bitmap bmp = decodeBounded(passId, primary, maxDestDim);
-            if (bmp == null && fallback != null && !destroyed) {
-                bmp = decodeBounded(passId, fallback, maxDestDim);
-            }
-            if (bmp == null) return;
-            if (destroyed || budget != decodedBitmapBytes) {
-                bmp.recycle();
-                return;
-            }
+    /** The first of these images that is readable. */
+    private Bitmap decode(int maxDestDim, String... names) {
+        for (String name : names) {
+            if (!wanted.getAsBoolean()) return null;
+            Bitmap bmp = decodeBounded(name, maxDestDim);
+            if (bmp == null) continue;
             int byteCount = bmp.getAllocationByteCount();
-            if (budget.addAndGet(byteCount) > MAX_COMBINED_BITMAP_BYTES) {
-                budget.addAndGet(-byteCount);
+            if (decodedBytes + byteCount > MAX_COMBINED_BITMAP_BYTES) {
                 bmp.recycle();
-                return;
+                return null;
             }
-            final Bitmap finalBmp = bmp;
-            app.getMainHandler().post(() -> {
-                if (destroyed || budget != decodedBitmapBytes) {
-                    finalBmp.recycle();
-                    return;
-                }
-                target.setImageBitmap(finalBmp);
-                target.setVisibility(View.VISIBLE);
-            });
-        });
+            decodedBytes += byteCount;
+            bmp.prepareToDraw();
+            return bmp;
+        }
+        return null;
     }
 
-    private Bitmap decodeBounded(String passId, String name, int maxDestDim) {
+    private Bitmap decodeBounded(String name, int maxDestDim) {
         byte[] bytes;
         try {
-            bytes = app.getStore().readImageBytes(passId, name);
+            bytes = store.readImageBytes(passId, name, wanted);
         } catch (IOException ignored) {
             return null;
         }

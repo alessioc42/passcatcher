@@ -1,5 +1,6 @@
 package dev.alessioc42.passcatcher;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
@@ -7,12 +8,22 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Typeface;
+import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PersistableBundle;
+import android.os.SystemClock;
+import android.transition.ChangeBounds;
+import android.transition.ChangeClipBounds;
+import android.transition.ChangeTransform;
+import android.transition.Fade;
+import android.transition.Transition;
+import android.transition.TransitionListenerAdapter;
+import android.transition.TransitionSet;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewTreeObserver;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.FrameLayout;
@@ -31,13 +42,12 @@ import java.text.DateFormat;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 /**
  * Ticket visualizer & redacted interception inspector.
  * Delegates barcode rendering/TOTP scheduling to BarcodePresentationController,
- * encrypted image decoding to PassImageLoader, and async store/network ops to PassDetailCoordinator.
+ * image decoding to PassImageLoader, and async store/network ops to PassDetailCoordinator.
  */
 public final class PassDetailActivity extends Activity {
     static final String EXTRA_PASS_ID = "pass_id";
@@ -47,11 +57,24 @@ public final class PassDetailActivity extends Activity {
     private static final int REQ_EXPORT_JSON = 2001;
     private static final int REQ_SAVE_PKPASS = 2002;
 
+    /** Connects a card in the list with the ticket on this page, so one can grow into the other. */
+    static String sharedName(String passId) {
+        return "pass-" + passId;
+    }
+
     private enum HandoffAction { SAVE, OPEN_TUTU, SHARE }
 
     private PassCatcherApp app;
     private PassDetailCoordinator coordinator;
-    private PassImageLoader imageLoader;
+    /** How long the page waits for its images, so that they are part of the opening motion. */
+    private static final int IMAGE_WAIT_MS = 150;
+
+    private volatile int imageLoad;
+    private PassImageLoader.Images images = new PassImageLoader.Images();
+    private PassImageLoader.Images lateImages;
+    private Runnable waitingPage;
+    private boolean ticketMoving;
+    private long lateImagesFrom;
     private BarcodePresentationController barcodeController;
 
     private String passId;
@@ -75,6 +98,7 @@ public final class PassDetailActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
+        state.putString("passId", passId); // Not always the one from the intent, see switchToSibling().
         state.putLong("exportRevision", exportRevision);
         state.putString("exportId", exportId);
         state.putStringArray("saveIds", saveIds);
@@ -104,14 +128,14 @@ public final class PassDetailActivity extends Activity {
 
         UiKit.applyScreenPrivacy(getWindow(), app.isScreenPrivacyEnabled());
 
-        passId = getIntent().getStringExtra(EXTRA_PASS_ID);
+        if (savedInstanceState != null) passId = savedInstanceState.getString("passId");
+        if (passId == null) passId = getIntent().getStringExtra(EXTRA_PASS_ID);
         if (passId == null || passId.isEmpty()) {
             finish();
             return;
         }
 
         coordinator = new PassDetailCoordinator(app);
-        imageLoader = new PassImageLoader(app);
         barcodeController = new BarcodePresentationController(this, app);
 
         rootHost = new FrameLayout(this);
@@ -119,7 +143,70 @@ public final class PassDetailActivity extends Activity {
         UiKit.applySystemBarPadding(rootHost, 0, 0, 0, 0);
         setContentView(rootHost);
         showLoadingState();
+        prepareTransition(savedInstanceState == null);
         loadPassAsync();
+    }
+
+    private boolean awaitingTransition;
+
+    /** Holds the card animation back until the ticket exists, but never for long. */
+    private void prepareTransition(boolean opening) {
+        TransitionSet grow = new TransitionSet().addTransition(new ChangeBounds())
+                .addTransition(new ChangeTransform()).addTransition(new ChangeClipBounds());
+        grow.setDuration(420).setInterpolator(UiKit.EASE);
+        Transition shrink = grow.clone().setDuration(320);
+        grow.addListener(new ImageMotion(true));
+        shrink.addListener(new ImageMotion(false));
+        getWindow().setSharedElementEnterTransition(grow);
+        getWindow().setSharedElementReturnTransition(shrink);
+        Fade fade = new Fade();
+        fade.excludeTarget(android.R.id.statusBarBackground, true);
+        fade.excludeTarget(android.R.id.navigationBarBackground, true);
+        fade.setDuration(220);
+        getWindow().setEnterTransition(fade);
+        getWindow().setReturnTransition(fade.clone().setDuration(160));
+        if (!opening) return;
+        awaitingTransition = true;
+        postponeEnterTransition();
+        app.getMainHandler().postDelayed(this::startTransition, 500);
+    }
+
+    private ValueAnimator imageMotion;
+
+    /** The card in the list has no images. They unfold and fold together with the card's own motion. */
+    private final class ImageMotion extends TransitionListenerAdapter {
+        private final boolean opening;
+
+        ImageMotion(boolean opening) { this.opening = opening; }
+
+        @Override public void onTransitionEnd(Transition transition) {
+            ticketMoving = false;
+            // The card returns to its place in the page only after this call.
+            app.getMainHandler().postDelayed(PassDetailActivity.this::showLateImages, 50);
+        }
+
+        @Override public void onTransitionCancel(Transition transition) { onTransitionEnd(transition); }
+
+        @Override public void onTransitionStart(Transition transition) {
+            ticketMoving = true;
+            TicketView card = ticketView;
+            if (card == null) return;
+            card.showImages(opening ? 0f : 1f);
+            // Going back right after opening: both would move the images.
+            if (imageMotion != null) imageMotion.cancel();
+            ValueAnimator motion = imageMotion = ValueAnimator.ofFloat(opening ? 0f : 1f, opening ? 1f : 0f);
+            motion.setDuration(transition.getDuration());
+            motion.setInterpolator(UiKit.EASE);
+            motion.addUpdateListener(a -> card.showImages((float) a.getAnimatedValue()));
+            motion.start();
+        }
+    }
+
+    private void startTransition() {
+        if (!awaitingTransition) return;
+        awaitingTransition = false;
+        lateImagesFrom = SystemClock.uptimeMillis() + 700; // Until then the motion has started, if there is one.
+        if (!isDestroyed()) startPostponedEnterTransition();
     }
 
     @Override
@@ -139,6 +226,7 @@ public final class PassDetailActivity extends Activity {
         for (Runnable collapse : collapseJson) collapse.run();
         revealGen++;
         urlsRevealed = false;
+        if (isFinishing()) imageLoad++; // Nobody sees these images any more. The next page needs the time.
         if (barcodeController != null) {
             barcodeController.onPause();
         }
@@ -149,7 +237,6 @@ public final class PassDetailActivity extends Activity {
     protected void onDestroy() {
         if (activeDialog != null) activeDialog.dismiss();
         if (barcodeController != null) barcodeController.onDestroy();
-        if (imageLoader != null) imageLoader.destroy();
         if (coordinator != null) coordinator.destroy();
         super.onDestroy();
     }
@@ -240,7 +327,6 @@ public final class PassDetailActivity extends Activity {
         final String requested = passId;
         coordinator.loadPass(requested, (result, members, hero, kind) -> {
             if (!requested.equals(passId)) return;
-            hasHero = hero;
             if (isFinishing() || isDestroyed()) return;
             if (result.status == PassStore.LoadResult.Status.MISSING) {
                 Toast.makeText(this, R.string.toast_pass_not_found, Toast.LENGTH_SHORT).show();
@@ -250,37 +336,97 @@ public final class PassDetailActivity extends Activity {
             if (result.status != PassStore.LoadResult.Status.FOUND || result.pass == null) {
                 getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                 showRecoveryState(result.status);
+                startTransition();
                 return;
             }
-            if (activeDialog != null) activeDialog.dismiss();
-            pass = result.pass;
-            bundleMembers = members;
-            sourceKind = kind;
-            imageLoader.resetBudget();
-            rawJsonLoaded = false;
-            urlsRevealed = false;
-            revealGen++;
-            // Scope FLAG_KEEP_SCREEN_ON strictly to passes that actually present a barcode
-            boolean hasBarcode = pass.rotatingSpec != null || !pass.getEffectiveBarcodeCandidates().isEmpty();
-            if (hasBarcode) {
-                getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            } else {
-                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            if (waitingPage != null) app.getMainHandler().removeCallbacks(waitingPage);
+            images = new PassImageLoader.Images();
+            lateImages = null;
+            waitingPage = () -> {
+                waitingPage = null;
+                if (requested.equals(passId) && !isFinishing() && !isDestroyed()) showPass(result.pass, members, hero, kind);
+            };
+            app.getMainHandler().postDelayed(waitingPage, IMAGE_WAIT_MS);
+            final int load = ++imageLoad;
+            coordinator.loadImages(requested, () -> load == imageLoad, this::onImagesLoaded);
+        });
+    }
+
+    private void onImagesLoaded(PassImageLoader.Images loaded) {
+        if (waitingPage != null) {
+            images = loaded;
+            app.getMainHandler().removeCallbacks(waitingPage);
+            waitingPage.run();
+        } else {
+            lateImages = loaded;
+            app.getMainHandler().postDelayed(this::showLateImages,
+                    Math.max(0, lateImagesFrom - SystemClock.uptimeMillis()));
+        }
+    }
+
+    /** Unfolds images that came after the page. Not while the card moves, that holds back its layout. */
+    private void showLateImages() {
+        PassImageLoader.Images late = lateImages;
+        if (late == null || ticketMoving || isFinishing() || isDestroyed()) return;
+        lateImages = null;
+        if (late.logo != null) {
+            logoView.setImageBitmap(late.logo);
+            logoView.setVisibility(View.VISIBLE);
+            logoView.setAlpha(0f);
+            logoView.animate().alpha(1f).setDuration(280);
+        }
+        unfold(bannerBox, late.banner);
+        unfold(thumbnailBox, late.thumbnail);
+    }
+
+    private static void unfold(FrameLayout box, Bitmap image) {
+        if (image == null) return;
+        ((ImageView) box.getChildAt(0)).setImageBitmap(image);
+        UiKit.expand(box, true);
+    }
+
+    private void showPass(PassModel loaded, List<PassModel.Summary> members, boolean hero, WalletUrlParser.UrlKind kind) {
+        if (activeDialog != null) activeDialog.dismiss();
+        pass = loaded;
+        hasHero = hero;
+        bundleMembers = members;
+        sourceKind = kind;
+        rawJsonLoaded = false;
+        urlsRevealed = false;
+        revealGen++;
+        // Scope FLAG_KEEP_SCREEN_ON strictly to passes that actually present a barcode
+        boolean hasBarcode = pass.rotatingSpec != null || !pass.getEffectiveBarcodeCandidates().isEmpty();
+        if (hasBarcode) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+        rootHost.removeAllViews();
+        redactVisibleUrls = null;
+        collapseJson.clear();
+        View page = buildUi();
+        rootHost.addView(page);
+        slideIn(page);
+        afterLayout(page, this::startTransition);
+        if (restoreFullscreen && hasBarcode) barcodeController.openFullscreenBarcode();
+        restoreFullscreen = false;
+    }
+
+    private static void afterLayout(View view, Runnable action) {
+        view.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                view.getViewTreeObserver().removeOnPreDrawListener(this);
+                action.run();
+                return true;
             }
-            rootHost.removeAllViews();
-            redactVisibleUrls = null;
-            collapseJson.clear();
-            rootHost.addView(buildUi());
-            if (restoreFullscreen && hasBarcode) barcodeController.openFullscreenBarcode();
-            restoreFullscreen = false;
         });
     }
 
     private void showRecoveryState(PassStore.LoadResult.Status status) {
         int bg = UiKit.color(this, R.color.pc_bg);
         int surface = UiKit.color(this, R.color.pc_surface);
-        int surfaceAlt = UiKit.color(this, R.color.pc_surface_alt);
-        int border = UiKit.color(this, R.color.pc_border);
+        int accentSoft = UiKit.color(this, R.color.pc_accent_soft);
+        int accentText = UiKit.color(this, R.color.pc_accent_text);
         int text = UiKit.color(this, R.color.pc_text);
         int dangerBg = UiKit.color(this, R.color.pc_danger_bg);
         int dangerText = UiKit.color(this, R.color.pc_danger_text);
@@ -289,27 +435,26 @@ public final class PassDetailActivity extends Activity {
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
         wrap.setBackgroundColor(bg);
-        int pad = UiKit.dp(this, 16);
-        wrap.setPaddingRelative(pad, pad, pad, pad);
+        int side = UiKit.sideMargin(this);
+        wrap.setPaddingRelative(side, UiKit.dp(this, 5), side, side);
 
-        Button back = UiKit.button(this, getString(R.string.btn_back), surfaceAlt, text);
-        back.setLayoutParams(UiKit.lpWrapEndMargin(0));
+        View back = UiKit.iconButton(this, R.drawable.ic_back, text, getString(R.string.btn_back));
         back.setOnClickListener(v -> finish());
         wrap.addView(back);
 
-        LinearLayout card = UiKit.card(this, surface, border);
+        LinearLayout card = UiKit.card(this, surface);
         LinearLayout.LayoutParams cLp = UiKit.lpMatchWrap(0);
         cLp.topMargin = UiKit.dp(this, 16);
         card.setLayoutParams(cLp);
         card.addView(UiKit.text(this, getString(R.string.recovery_title), 17f, text, true));
 
-        TextView msg = UiKit.text(this, LocalizedStrings.recoveryMessage(this, status), 13f, text, false);
+        TextView msg = UiKit.text(this, LocalizedStrings.recoveryMessage(this, status), 15f, text, false);
         LinearLayout.LayoutParams mLp = UiKit.lpMatchWrap(UiKit.dp(this, 14));
         mLp.topMargin = UiKit.dp(this, 8);
         msg.setLayoutParams(mLp);
         card.addView(msg);
 
-        Button retryBtn = UiKit.button(this, getString(R.string.btn_retry), surfaceAlt, text);
+        Button retryBtn = UiKit.button(this, getString(R.string.btn_retry), accentSoft, accentText);
         retryBtn.setLayoutParams(UiKit.lpMatchWrap(UiKit.dp(this, 8)));
         retryBtn.setOnClickListener(v -> {
             showLoadingState();
@@ -328,267 +473,197 @@ public final class PassDetailActivity extends Activity {
 
     private View buildUi() {
         int bg = UiKit.color(this, R.color.pc_bg);
-        int surface = UiKit.color(this, R.color.pc_surface);
-        int border = UiKit.color(this, R.color.pc_border);
         int text = UiKit.color(this, R.color.pc_text);
-        int accent = UiKit.color(this, R.color.pc_accent);
-        int dangerText = UiKit.color(this, R.color.pc_danger_text);
 
         LinearLayout outer = new LinearLayout(this);
         outer.setOrientation(LinearLayout.VERTICAL);
         outer.setBackgroundColor(bg);
 
-        // Proper 56dp Android App Bar pinned above scroll content
         LinearLayout appBar = new LinearLayout(this);
-        appBar.setOrientation(LinearLayout.HORIZONTAL);
         appBar.setGravity(Gravity.CENTER_VERTICAL);
-        appBar.setBackgroundColor(surface);
-        int barH = UiKit.dp(this, 56);
-        appBar.setMinimumHeight(barH);
-        appBar.setPaddingRelative(UiKit.dp(this, 4), 0, UiKit.dp(this, 4), 0);
-
-        android.widget.ImageButton backBtn = appBarIcon(R.drawable.ic_back, text, getString(R.string.btn_back));
-        backBtn.setOnClickListener(v -> finish());
+        appBar.setMinimumHeight(UiKit.dp(this, 58));
+        appBar.setPaddingRelative(UiKit.dp(this, 6), 0, UiKit.dp(this, 6), 0);
+        View backBtn = UiKit.iconButton(this, R.drawable.ic_back, text, getString(R.string.btn_back));
+        backBtn.setOnClickListener(v -> finishAfterTransition());
         appBar.addView(backBtn);
+        appBar.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
 
-        View titleSpacer = new View(this);
-        titleSpacer.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
-        appBar.addView(titleSpacer);
-
+        boolean group = bundleMembers != null && bundleMembers.size() > 1;
         TutuPassPackager.Eligibility elig = TutuPassPackager.checkEligibility(pass, pass.payload.hasStoredOriginal);
-        TutuCompanion.DetectionResult det = TutuCompanion.detect(this);
         if (elig.isExportable()) {
-            if (det.isVerified()) {
-                android.graphics.drawable.Drawable tutuIcon = TutuCompanion.loadAppIcon(this, det.packageName);
-                android.widget.ImageButton tutuBtn;
-                if (tutuIcon != null) {
-                    tutuBtn = new android.widget.ImageButton(this);
-                    tutuBtn.setImageDrawable(tutuIcon);
-                    tutuBtn.setContentDescription(getString(R.string.btn_open_in_tutu));
-                    tutuBtn.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-                    int iconPad = UiKit.dp(this, 10);
-                    tutuBtn.setPaddingRelative(iconPad, iconPad, iconPad, iconPad);
-                    android.util.TypedValue outValue = new android.util.TypedValue();
-                    getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true);
-                    tutuBtn.setBackgroundResource(outValue.resourceId);
-                    int touch = UiKit.dp(this, 48);
-                    tutuBtn.setLayoutParams(new LinearLayout.LayoutParams(touch, touch));
-                } else {
-                    tutuBtn = appBarIcon(R.drawable.ic_tutu, accent, getString(R.string.btn_open_in_tutu));
-                }
-                tutuBtn.setOnClickListener(v -> exportAndLaunchHandoff(tutuBtn, false, HandoffAction.OPEN_TUTU));
-                appBar.addView(tutuBtn);
-            }
-            android.widget.ImageButton shareBtn = appBarIcon(R.drawable.ic_share, text, getString(R.string.btn_share_pkpass));
-            shareBtn.setOnClickListener(v -> exportAndLaunchHandoff(shareBtn, false, HandoffAction.SHARE));
+            View shareBtn = UiKit.iconButton(this, R.drawable.ic_share, text, getString(R.string.btn_share_pkpass));
+            shareBtn.setOnClickListener(v -> {
+                if (group) chooseGroupOrTicket(shareBtn);
+                else exportAndLaunchHandoff(shareBtn, false, HandoffAction.SHARE);
+            });
             appBar.addView(shareBtn);
-
-            android.widget.ImageButton saveBtn = appBarIcon(R.drawable.ic_save, text, getString(R.string.btn_save_pkpass));
-            saveBtn.setOnClickListener(v -> confirmAndSavePass(false));
+            View saveBtn = UiKit.iconButton(this, R.drawable.ic_save, text, getString(R.string.btn_save_pkpass));
+            saveBtn.setOnClickListener(v -> confirmAndSavePass());
             appBar.addView(saveBtn);
         }
-
-        android.widget.ImageButton delBtn = appBarIcon(R.drawable.ic_delete, dangerText, getString(R.string.btn_delete));
+        View delBtn = UiKit.iconButton(this, R.drawable.ic_delete, text, getString(R.string.btn_delete));
         delBtn.setOnClickListener(v -> confirmDelete(pass.id));
         appBar.addView(delBtn);
-
-        outer.addView(appBar, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, barH));
-
-        View divider = new View(this);
-        divider.setBackgroundColor(border);
-        outer.addView(divider, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, UiKit.dp(this, 1)));
+        outer.addView(appBar, UiKit.lpMatchWrap(0));
 
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(bg);
         scroll.setFillViewport(true);
-
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        int pad = UiKit.dp(this, 16);
-        root.setPaddingRelative(pad, pad, pad, pad);
+        int side = UiKit.sideMargin(this);
+        root.setPaddingRelative(side, UiKit.dp(this, 4), side, UiKit.dp(this, 20));
 
-        if (bundleMembers != null && bundleMembers.size() > 1) {
-            root.addView(buildBundleNavBar());
-        }
-
-        root.addView(buildTicketCard());
-
-        View handoffBar = buildTutuHandoffBar();
-        if (handoffBar != null) {
-            root.addView(handoffBar);
-        }
-
-        if (!pass.fields.isEmpty()) {
-            root.addView(buildFieldsCard());
-        }
-
-        root.addView(buildInspectorCard());
-        root.addView(buildLazyJsonCard(getString(R.string.label_decoded_payload_json)));
-
+        root.addView(buildTicketCard(), UiKit.lpMatchWrap(gap()));
+        if (group) root.addView(buildBundleNavBar(), UiKit.lpMatchWrap(gap()));
+        addTutuNote(root, elig);
+        if (!pass.fields.isEmpty()) root.addView(buildFieldsSection(), UiKit.lpMatchWrap(gap()));
+        root.addView(buildSourceSection(), UiKit.lpMatchWrap(gap()));
+        if (!pass.archiveEntries.isEmpty()) root.addView(buildArchiveSection(), UiKit.lpMatchWrap(gap()));
+        root.addView(buildJsonSection(), UiKit.lpMatchWrap(gap()));
         if (pass.jwtHeaderJson != null && !pass.jwtHeaderJson.isEmpty()) {
-            root.addView(buildStaticJsonCard(getString(R.string.label_jwt_header_json), pass.jwtHeaderJson));
+            root.addView(buildJwtHeaderSection(pass.jwtHeaderJson), UiKit.lpMatchWrap(gap()));
         }
 
         scroll.addView(root);
         outer.addView(scroll, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        if (elig.isExportable() && TutuCompanion.detect(this).isVerified()) outer.addView(buildTutuBar(group));
         return outer;
     }
 
-    private android.widget.ImageButton appBarIcon(int iconRes, int tintColor, String contentDesc) {
-        android.widget.ImageButton btn = new android.widget.ImageButton(this);
-        btn.setImageResource(iconRes);
-        btn.setImageTintList(android.content.res.ColorStateList.valueOf(tintColor));
-        btn.setContentDescription(contentDesc);
-        btn.setScaleType(android.widget.ImageView.ScaleType.CENTER);
-        android.util.TypedValue outValue = new android.util.TypedValue();
-        getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true);
-        btn.setBackgroundResource(outValue.resourceId);
-        int touch = UiKit.dp(this, 48);
-        btn.setLayoutParams(new LinearLayout.LayoutParams(touch, touch));
-        return btn;
+    private int gap() {
+        return UiKit.dp(this, 10);
     }
 
     private View buildBundleNavBar() {
         int surface = UiKit.color(this, R.color.pc_surface);
-        int surfaceAlt = UiKit.color(this, R.color.pc_surface_alt);
-        int border = UiKit.color(this, R.color.pc_border);
-        int text = UiKit.color(this, R.color.pc_text);
-        int accentText = UiKit.color(this, R.color.pc_accent_text);
+        int accent = UiKit.color(this, R.color.pc_accent);
+        int myIdx = memberIndex(pass.id);
 
-        int myIdx = -1;
-        for (int i = 0; i < bundleMembers.size(); i++) {
-            if (pass.id.equals(bundleMembers.get(i).id)) {
-                myIdx = i;
-                break;
-            }
-        }
-        final int prevIdx = myIdx > 0 ? myIdx - 1 : -1;
-        final int nextIdx = (myIdx >= 0 && myIdx + 1 < bundleMembers.size()) ? myIdx + 1 : -1;
-
-        LinearLayout bar = UiKit.card(this, surface, border);
+        LinearLayout bar = UiKit.card(this, surface);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setLayoutParams(UiKit.lpMatchWrap(UiKit.dp(this, 12)));
+        int inset = UiKit.dp(this, 4);
+        bar.setPadding(inset, inset, inset, inset);
 
-        Button prevBtn = UiKit.button(this, getString(R.string.btn_prev_ticket), surfaceAlt, text);
-        prevBtn.setEnabled(prevIdx >= 0);
-        if (prevIdx >= 0) {
-            prevBtn.setOnClickListener(v -> switchToSibling(bundleMembers.get(prevIdx).id));
-        }
+        Button prevBtn = UiKit.button(this, getString(R.string.btn_prev_ticket), surface, accent);
+        prevBtn.setEnabled(myIdx > 0);
+        prevBtn.setOnClickListener(v -> switchToSibling(myIdx - 1));
         bar.addView(prevBtn);
 
-        TextView label = UiKit.text(this,
+        TextView label = UiKit.medium(this,
                 getString(R.string.label_ticket_of_bundle,
                         myIdx >= 0 ? myIdx + 1 : pass.bundleIndex + 1, bundleMembers.size()),
-                13f, accentText, true);
+                15f, UiKit.color(this, R.color.pc_text));
         label.setGravity(Gravity.CENTER);
-        label.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        bar.addView(label);
+        bar.addView(label, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        Button nextBtn = UiKit.button(this, getString(R.string.btn_next_ticket), surfaceAlt, text);
-        nextBtn.setEnabled(nextIdx >= 0);
-        if (nextIdx >= 0) {
-            nextBtn.setOnClickListener(v -> switchToSibling(bundleMembers.get(nextIdx).id));
-        }
+        Button nextBtn = UiKit.button(this, getString(R.string.btn_next_ticket), surface, accent);
+        nextBtn.setEnabled(myIdx >= 0 && myIdx + 1 < bundleMembers.size());
+        nextBtn.setOnClickListener(v -> switchToSibling(myIdx + 1));
         bar.addView(nextBtn);
         return bar;
     }
 
-    private void switchToSibling(String siblingId) {
-        Intent i = new Intent(this, PassDetailActivity.class);
-        i.putExtra(EXTRA_PASS_ID, siblingId);
-        startActivity(i);
-        finish();
+    private int memberIndex(String id) {
+        for (int i = 0; bundleMembers != null && i < bundleMembers.size(); i++) {
+            if (id.equals(bundleMembers.get(i).id)) return i;
+        }
+        return -1;
     }
 
-    private View buildTutuHandoffBar() {
-        TutuPassPackager.Eligibility elig = TutuPassPackager.checkEligibility(pass, pass.payload.hasStoredOriginal);
+    private int slideDirection;
+
+    /** Stays on this page. */
+    private void switchToSibling(int index) {
+        if (index < 0 || index >= bundleMembers.size()) return;
+        slideDirection = index > memberIndex(pass.id) ? 1 : -1;
+        passId = bundleMembers.get(index).id;
+        loadPassAsync();
+    }
+
+    private void slideIn(View page) {
+        int direction = slideDirection;
+        slideDirection = 0;
+        if (direction == 0) return;
+        if (rootHost.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL) direction = -direction;
+        ticketView.setTranslationX(direction * rootHost.getWidth());
+        ticketView.animate().translationX(0f).setDuration(360).setInterpolator(UiKit.EASE);
+    }
+
+    /** Says why this pass cannot go to Tutu. Without Tutu, only a lost status is worth a note. */
+    private void addTutuNote(LinearLayout root, TutuPassPackager.Eligibility elig) {
         TutuCompanion.DetectionResult det = TutuCompanion.detect(this);
-        int surface = UiKit.color(this, R.color.pc_surface);
-        int surfaceAlt = UiKit.color(this, R.color.pc_surface_alt);
-        int border = UiKit.color(this, R.color.pc_border);
-        int accent = UiKit.color(this, R.color.pc_accent);
-        int accentSoft = UiKit.color(this, R.color.pc_accent_soft);
-        int accentText = UiKit.color(this, R.color.pc_accent_text);
-        int muted = UiKit.color(this, R.color.pc_text_muted);
-
+        String note = null;
         if (!elig.isExportable()) {
-            if (!det.isVerified() && !app.isTutuAutoForwardEnabled()
-                    && elig != TutuPassPackager.Eligibility.UNSUPPORTED_LIFECYCLE) return null;
-            LinearLayout noteCard = UiKit.card(this, surface, border);
-            noteCard.setLayoutParams(UiKit.lpMatchWrap(UiKit.dp(this, 14)));
-            noteCard.addView(UiKit.text(this, LocalizedStrings.tutuIneligibleReason(this, elig), 12f, muted, false));
-            return noteCard;
-        }
-
-        boolean useTutu = det.isVerified();
-        boolean hasBundle = bundleMembers != null && bundleMembers.size() > 1;
-        if (!hasBundle) {
-            if (det.state == TutuCompanion.TargetState.UNVERIFIED_SIGNATURE) {
-                LinearLayout warnCard = UiKit.card(this, surface, border);
-                warnCard.setLayoutParams(UiKit.lpMatchWrap(UiKit.dp(this, 14)));
-                warnCard.addView(UiKit.text(this, getString(R.string.toast_tutu_unverified_signer), 11f, muted, false));
-                return warnCard;
+            if (det.isVerified() || app.isTutuAutoForwardEnabled()
+                    || elig == TutuPassPackager.Eligibility.UNSUPPORTED_LIFECYCLE) {
+                note = LocalizedStrings.tutuIneligibleReason(this, elig);
             }
-            return null;
+        } else if (det.state == TutuCompanion.TargetState.UNVERIFIED_SIGNATURE) {
+            note = getString(R.string.toast_tutu_unverified_signer);
         }
-
-        LinearLayout box = UiKit.card(this, surface, border);
-        box.setLayoutParams(UiKit.lpMatchWrap(UiKit.dp(this, 14)));
-        int gap = UiKit.dp(this, 8);
-        int n = bundleMembers.size();
-        if (useTutu) {
-            Button bundleTutuBtn = UiKit.button(this,
-                    getString(R.string.btn_open_bundle_in_tutu, n),
-                    accentSoft, accentText);
-            bundleTutuBtn.setLayoutParams(UiKit.lpMatchWrap(gap));
-            bundleTutuBtn.setOnClickListener(v -> exportAndLaunchHandoff(bundleTutuBtn, true, HandoffAction.OPEN_TUTU));
-            box.addView(bundleTutuBtn);
-        }
-
-        LinearLayout bundleRow = new LinearLayout(this);
-        bundleRow.setOrientation(LinearLayout.HORIZONTAL);
-        bundleRow.setLayoutParams(UiKit.lpMatchWrap(0));
-
-        Button shareBundleBtn = UiKit.button(this,
-                getString(R.string.btn_share_pkpasses_short, n),
-                useTutu ? surfaceAlt : accentSoft,
-                useTutu ? UiKit.color(this, R.color.pc_text) : accentText);
-        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        sbLp.setMarginEnd(gap);
-        shareBundleBtn.setLayoutParams(sbLp);
-        shareBundleBtn.setOnClickListener(v -> exportAndLaunchHandoff(shareBundleBtn, true, HandoffAction.SHARE));
-        bundleRow.addView(shareBundleBtn);
-
-        Button saveBundleBtn = UiKit.button(this,
-                getString(R.string.btn_save_pkpasses_short, n),
-                surfaceAlt,
-                UiKit.color(this, R.color.pc_text));
-        saveBundleBtn.setLayoutParams(new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        saveBundleBtn.setOnClickListener(v -> confirmAndSavePass(true));
-        bundleRow.addView(saveBundleBtn);
-        box.addView(bundleRow);
-        return box;
+        if (note == null) return;
+        LinearLayout card = UiKit.card(this, UiKit.color(this, R.color.pc_surface));
+        card.addView(UiKit.text(this, note, 14f, UiKit.color(this, R.color.pc_text_muted), false));
+        root.addView(card, UiKit.lpMatchWrap(gap()));
     }
 
-    private void confirmAndSavePass(boolean wholeBundle) {
+    private View buildTutuBar(boolean group) {
+        LinearLayout bar = new LinearLayout(this);
+        int side = UiKit.sideMargin(this);
+        bar.setPaddingRelative(side, gap(), side, UiKit.dp(this, 12));
+        if (group) {
+            Button all = UiKit.button(this, getString(R.string.btn_open_bundle_in_tutu_short, bundleMembers.size()),
+                    UiKit.color(this, R.color.pc_accent_soft), UiKit.color(this, R.color.pc_accent_text));
+            all.setContentDescription(getString(R.string.btn_open_bundle_in_tutu, bundleMembers.size()));
+            all.setOnClickListener(v -> exportAndLaunchHandoff(all, true, HandoffAction.OPEN_TUTU));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
+            lp.setMarginEnd(UiKit.dp(this, 8));
+            bar.addView(all, lp);
+        }
+        Button one = UiKit.button(this, getString(R.string.btn_open_in_tutu),
+                UiKit.color(this, R.color.pc_accent), UiKit.color(this, R.color.pc_on_accent));
+        one.setOnClickListener(v -> exportAndLaunchHandoff(one, false, HandoffAction.OPEN_TUTU));
+        bar.addView(one, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
+        return bar;
+    }
+
+    private void chooseGroupOrTicket(View shareBtn) {
+        final PassModel selected = pass;
+        int n = bundleMembers.size();
+        showDialogSecurely(new AlertDialog.Builder(this)
+                .setTitle(R.string.btn_share_pkpass)
+                .setMessage(getString(R.string.group_question, n))
+                .setPositiveButton(getString(R.string.group_all, n), (d, w) -> {
+                    if (selected == pass) exportAndLaunchHandoff(shareBtn, true, HandoffAction.SHARE);
+                })
+                .setNegativeButton(R.string.group_this, (d, w) -> {
+                    if (selected == pass) exportAndLaunchHandoff(shareBtn, false, HandoffAction.SHARE);
+                })
+                .setNeutralButton(android.R.string.cancel, null)
+                .create());
+    }
+
+    private void confirmAndSavePass() {
         if (pass == null) return;
         final PassModel selected = pass;
-        final boolean hasBundle = wholeBundle && bundleMembers != null && bundleMembers.size() > 1;
-        int titleRes = hasBundle ? R.string.btn_save_pkpasses_title : R.string.btn_save_pkpass;
-        showDialogSecurely(new AlertDialog.Builder(this)
-                .setTitle(titleRes)
-                .setMessage(R.string.confirm_save_pass)
-                .setPositiveButton(R.string.btn_save, (d, w) -> {
-                    if (selected == pass) exportAndLaunchHandoff(null, hasBundle, HandoffAction.SAVE);
-                })
-                .setNegativeButton(android.R.string.cancel, null)
-                .create());
+        int n = bundleMembers == null ? 1 : bundleMembers.size();
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.btn_save_pkpass)
+                .setMessage(R.string.confirm_save_pass);
+        if (n > 1) {
+            dialog.setPositiveButton(getString(R.string.group_all, n), (d, w) -> {
+                if (selected == pass) exportAndLaunchHandoff(null, true, HandoffAction.SAVE);
+            }).setNegativeButton(R.string.group_this, (d, w) -> {
+                if (selected == pass) exportAndLaunchHandoff(null, false, HandoffAction.SAVE);
+            }).setNeutralButton(android.R.string.cancel, null);
+        } else {
+            dialog.setPositiveButton(R.string.btn_save, (d, w) -> {
+                if (selected == pass) exportAndLaunchHandoff(null, false, HandoffAction.SAVE);
+            }).setNegativeButton(android.R.string.cancel, null);
+        }
+        showDialogSecurely(dialog.create());
     }
 
     private List<PassModel.Summary> exportSelection(boolean wholeBundle) {
@@ -694,186 +769,201 @@ public final class PassDetailActivity extends Activity {
         });
     }
 
+    private TicketView ticketView;
+    private ImageView logoView;
+    private FrameLayout bannerBox;
+    private FrameLayout thumbnailBox;
+
     private View buildTicketCard() {
-        int bg = pass.backgroundColor != null ? (pass.backgroundColor | 0xFF000000) : 0xFF1A1E2A;
-        int fg = UiKit.ensureReadableText(pass.foregroundColor != null ? pass.foregroundColor : 0xFFF5F7FA, bg);
-        int lbl = UiKit.ensureReadableText(pass.labelColor != null ? pass.labelColor : 0xFFA5B4FC, bg);
-        int border = PassModel.isDarkColor(bg) ? 0xFF32394A : 0xFFD1D5DB;
-
-        LinearLayout card = UiKit.card(this, bg, border);
-        card.setLayoutParams(UiKit.lpMatchWrap(UiKit.dp(this, 14)));
-
-        LinearLayout badgeRow = new LinearLayout(this);
-        badgeRow.setOrientation(LinearLayout.HORIZONTAL);
-        badgeRow.setLayoutParams(UiKit.lpMatchWrap(UiKit.dp(this, 10)));
-        boolean anyBadge = false;
-
-        if (!pass.signatureVerified) {
-            TextView warn = UiKit.pill(this, getString(R.string.unverified_badge),
-                    UiKit.color(this, R.color.pc_warn_bg), UiKit.color(this, R.color.pc_warn_text));
-            warn.setLayoutParams(UiKit.lpWrapEndMargin(UiKit.dp(this, 6)));
-            badgeRow.addView(warn);
-            anyBadge = true;
-        }
-        PassModel.LifecycleStatus life = pass.computeLifecycleStatus(System.currentTimeMillis());
-        if (life == PassModel.LifecycleStatus.EXPIRED
-                || life == PassModel.LifecycleStatus.VOIDED
-                || life == PassModel.LifecycleStatus.INACTIVE) {
-            int labelRes = life == PassModel.LifecycleStatus.VOIDED
-                    ? R.string.badge_voided
-                    : (life == PassModel.LifecycleStatus.EXPIRED ? R.string.badge_expired : R.string.badge_inactive);
-            TextView statusPill = UiKit.pill(this, getString(labelRes),
-                    UiKit.color(this, R.color.pc_danger_bg), UiKit.color(this, R.color.pc_danger_text));
-            badgeRow.addView(statusPill);
-            anyBadge = true;
-        }
-        if (anyBadge) {
-            card.addView(badgeRow);
-        }
-
-        LinearLayout topRow = new LinearLayout(this);
-        topRow.setOrientation(LinearLayout.HORIZONTAL);
-        topRow.setGravity(Gravity.CENTER_VERTICAL);
-        topRow.setLayoutParams(UiKit.lpMatchWrap(UiKit.dp(this, 10)));
-
-        ImageView logoView = new ImageView(this);
-        logoView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        logoView.setScaleType(ImageView.ScaleType.FIT_START);
-        logoView.setAdjustViewBounds(true);
-        logoView.setVisibility(View.GONE);
-        LinearLayout.LayoutParams ivLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, UiKit.dp(this, 36));
-        ivLp.setMarginEnd(UiKit.dp(this, 10));
-        logoView.setLayoutParams(ivLp);
-        topRow.addView(logoView);
-        imageLoader.loadAsync(pass.id, logoView, "logo.png", "icon.png", 256);
-
-        LinearLayout orgCol = new LinearLayout(this);
-        orgCol.setOrientation(LinearLayout.VERTICAL);
-        orgCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        if (pass.organization != null && !pass.organization.isEmpty()) {
-            orgCol.addView(UiKit.text(this, pass.organization, 12f, lbl, true));
-        }
-        if (pass.passType != null && !pass.passType.isEmpty()) {
-            orgCol.addView(UiKit.text(this, pass.passType, 11f, lbl, false));
-        }
-        topRow.addView(orgCol);
-        card.addView(topRow);
-
-        ImageView bannerView = new ImageView(this);
-        bannerView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        bannerView.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        bannerView.setAdjustViewBounds(true);
-        bannerView.setVisibility(View.GONE);
-        LinearLayout.LayoutParams bLp = UiKit.lpMatchWrap(UiKit.dp(this, 12));
-        bLp.height = UiKit.dp(this, 170);
-        bannerView.setLayoutParams(bLp);
-        card.addView(bannerView);
-        imageLoader.loadAsync(pass.id, bannerView, "strip.png", "hero.png", 1024);
-
+        TicketView card = new TicketView(this);
+        ticketView = card;
+        card.setTransitionName(sharedName(pass.id));
+        // The parsers put this blue where the issuer names no label colour. It clashes with most cards.
+        Integer label = pass.labelColor != null && pass.labelColor == 0xFFA5B4FC ? null : pass.labelColor;
+        card.setColors(pass.backgroundColor, pass.foregroundColor, label);
         String title = (pass.title != null && !pass.title.isEmpty()) ? pass.title : getString(R.string.default_pass_title);
-        card.addView(UiKit.text(this, title, 22f, fg, true));
-        if (pass.subtitle != null && !pass.subtitle.isEmpty()) {
-            TextView sub = UiKit.text(this, pass.subtitle, 14f, lbl, false);
-            LinearLayout.LayoutParams sLp = UiKit.lpMatchWrap(UiKit.dp(this, 10));
-            sLp.topMargin = UiKit.dp(this, 2);
-            sub.setLayoutParams(sLp);
-            card.addView(sub);
-        }
+        LinearLayout head = card.addHead(
+                LocalizedStrings.issuer(this, pass.organization, pass.subtitle, pass.sourceType), null, title, 4);
 
-        LinearLayout quickRow = new LinearLayout(this);
-        quickRow.setOrientation(LinearLayout.HORIZONTAL);
-        quickRow.setLayoutParams(UiKit.lpMatchWrap(UiKit.dp(this, 12)));
-        int quickCount = 0;
-        for (PassModel.PassField f : pass.fields) {
-            if ("Primary".equals(f.section) || "Header".equals(f.section)) {
-                LinearLayout col = new LinearLayout(this);
-                col.setOrientation(LinearLayout.VERTICAL);
-                LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(
-                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-                if (quickCount > 0) colLp.setMarginStart(UiKit.dp(this, 10));
-                col.setLayoutParams(colLp);
-                col.addView(UiKit.text(this, f.label.toUpperCase(Locale.ROOT), 10f, lbl, true));
-                col.addView(UiKit.text(this, f.value, 16f, fg, true));
-                quickRow.addView(col);
-                quickCount++;
-                if (quickCount >= 3) break;
-            }
-        }
-        if (quickCount > 0) card.addView(quickRow);
+        logoView = ticketImage(images.logo, ImageView.ScaleType.FIT_END);
+        logoView.setMaxWidth(UiKit.dp(this, 110));
+        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, UiKit.dp(this, 36));
+        logoLp.setMarginStart(UiKit.dp(this, 12));
+        logoLp.topMargin = UiKit.dp(this, 2);
+        head.addView(logoView, logoLp);
 
-        ImageView thumbView = new ImageView(this);
-        thumbView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        thumbView.setAdjustViewBounds(true);
-        thumbView.setVisibility(View.GONE);
-        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(UiKit.dp(this, 96), UiKit.dp(this, 96));
-        tLp.bottomMargin = UiKit.dp(this, 12);
-        tLp.gravity = Gravity.CENTER_HORIZONTAL;
-        thumbView.setLayoutParams(tLp);
-        card.addView(thumbView);
-        imageLoader.loadAsync(pass.id, thumbView, "thumbnail.png", null, 256);
+        addTicketLine(card, pass.subtitle);
+        addTicketLine(card, pass.passType);
+
+        bannerBox = imageBox(images.banner, ImageView.ScaleType.CENTER_CROP,
+                FrameLayout.LayoutParams.MATCH_PARENT, UiKit.dp(this, 150));
+        card.addView(bannerBox, UiKit.lpMatchWrap(0));
+
+        card.addFields(pass.highlights(), 3);
+
+        thumbnailBox = imageBox(images.thumbnail, ImageView.ScaleType.FIT_CENTER, UiKit.dp(this, 96), UiKit.dp(this, 96));
+        card.addView(thumbnailBox, UiKit.lpMatchWrap(0));
+        card.setImages(logoView, bannerBox, thumbnailBox);
 
         View barcodeBox = barcodeController.bindAndBuildEmbeddedView(pass);
         if (barcodeBox != null) {
+            card.addPerforation();
             card.addView(barcodeBox);
         }
 
-        if (pass.heroImageUrl != null && !pass.heroImageUrl.isEmpty()
-                && !hasHero) {
+        if (pass.heroImageUrl != null && !pass.heroImageUrl.isEmpty() && !hasHero) {
             Button fetchHeroBtn = UiKit.button(this, getString(R.string.btn_load_hero),
-                    UiKit.color(this, R.color.pc_surface_alt), UiKit.color(this, R.color.pc_accent_text));
+                    UiKit.color(this, R.color.pc_accent_soft), UiKit.color(this, R.color.pc_accent_text));
             LinearLayout.LayoutParams fLp = UiKit.lpMatchWrap(0);
-            fLp.topMargin = UiKit.dp(this, 10);
-            fetchHeroBtn.setLayoutParams(fLp);
+            fLp.topMargin = UiKit.dp(this, 12);
             fetchHeroBtn.setOnClickListener(v -> fetchHeroImage(fetchHeroBtn));
-            card.addView(fetchHeroBtn);
+            card.addView(fetchHeroBtn, fLp);
+        }
+
+        LinearLayout badges = new LinearLayout(this);
+        if (!pass.signatureVerified) {
+            badges.addView(UiKit.pill(this, getString(R.string.unverified_badge),
+                    UiKit.color(this, R.color.pc_warn_bg), UiKit.color(this, R.color.pc_warn_text)),
+                    UiKit.lpWrapEndMargin(UiKit.dp(this, 6)));
+        }
+        PassModel.LifecycleStatus life = pass.computeLifecycleStatus(System.currentTimeMillis());
+        int status = life == PassModel.LifecycleStatus.VOIDED ? R.string.badge_voided
+                : life == PassModel.LifecycleStatus.EXPIRED ? R.string.badge_expired
+                : life == PassModel.LifecycleStatus.INACTIVE ? R.string.badge_inactive : 0;
+        if (status != 0) {
+            badges.addView(UiKit.pill(this, getString(status),
+                    UiKit.color(this, R.color.pc_danger_bg), UiKit.color(this, R.color.pc_danger_text)));
+        }
+        if (badges.getChildCount() > 0) {
+            LinearLayout.LayoutParams badgesLp = UiKit.lpMatchWrap(0);
+            badgesLp.topMargin = UiKit.dp(this, 12);
+            card.addView(badges, badgesLp);
         }
         return card;
     }
 
-    private View buildFieldsCard() {
-        int surface = UiKit.color(this, R.color.pc_surface);
-        int border = UiKit.color(this, R.color.pc_border);
+    /** An image with its own space above, in a box that can unfold. */
+    private FrameLayout imageBox(Bitmap image, ImageView.ScaleType scale, int width, int height) {
+        ImageView view = ticketImage(image, scale);
+        view.setVisibility(View.VISIBLE);
+        FrameLayout box = new FrameLayout(this);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(width, height, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        lp.topMargin = UiKit.dp(this, 12);
+        box.addView(view, lp);
+        if (image == null) box.setVisibility(View.GONE);
+        return box;
+    }
+
+    private ImageView ticketImage(Bitmap image, ImageView.ScaleType scale) {
+        ImageView view = new ImageView(this);
+        view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        view.setScaleType(scale);
+        view.setAdjustViewBounds(true);
+        view.setImageBitmap(image);
+        if (image == null) view.setVisibility(View.GONE);
+        return view;
+    }
+
+    private void addTicketLine(TicketView card, String line) {
+        if (line == null || line.isEmpty()
+                || line.equals(LocalizedStrings.issuer(this, pass.organization, pass.subtitle, pass.sourceType))) return;
+        card.addView(UiKit.text(this, line, 14f, card.label(), false));
+    }
+
+    /** One row that unfolds. The first child is the button, the second the folded content. */
+    private LinearLayout section(int iconRes, String title, String summary, LinearLayout body, boolean open,
+                                 Runnable onOpen) {
         int text = UiKit.color(this, R.color.pc_text);
         int muted = UiKit.color(this, R.color.pc_text_muted);
-        int accentText = UiKit.color(this, R.color.pc_accent_text);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(UiKit.roundRect(UiKit.color(this, R.color.pc_surface), UiKit.dp(this, 16), 0, 0));
+        card.setClipToOutline(true);
 
-        LinearLayout card = UiKit.card(this, surface, border);
-        card.setLayoutParams(UiKit.lpMatchWrap(UiKit.dp(this, 14)));
-        card.addView(UiKit.text(this, getString(R.string.section_fields), 11f, muted, true));
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(UiKit.dp(this, 64));
+        int pad = UiKit.dp(this, 16);
+        row.setPaddingRelative(pad, UiKit.dp(this, 10), pad, UiKit.dp(this, 10));
+        row.setForeground(UiKit.rowFeedback(this, UiKit.dp(this, 16), UiKit.color(this, R.color.pc_accent),
+                PassModel.isDarkColor(UiKit.color(this, R.color.pc_surface))));
+        UiKit.asButton(row);
+        row.addView(UiKit.icon(this, iconRes, text, 24));
+        LinearLayout lines = new LinearLayout(this);
+        lines.setOrientation(LinearLayout.VERTICAL);
+        lines.addView(UiKit.medium(this, title, 16f, text));
+        lines.addView(UiKit.text(this, summary, 14f, muted, false));
+        LinearLayout.LayoutParams linesLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        linesLp.setMarginStart(UiKit.dp(this, 14));
+        linesLp.setMarginEnd(UiKit.dp(this, 10));
+        row.addView(lines, linesLp);
+        ImageView chevron = UiKit.icon(this, R.drawable.ic_chevron, muted, 24);
+        chevron.setRotation(open ? 180f : 0f);
+        row.addView(chevron);
+        card.addView(row);
 
-        Map<String, StringBuilder> grouped = new LinkedHashMap<>();
-        int shown = 0;
-        for (PassModel.PassField f : pass.fields) {
-            if (shown >= MAX_VISIBLE_FIELDS) break;
-            shown++;
-            grouped.computeIfAbsent(f.section, k -> new StringBuilder());
-            StringBuilder sb = grouped.get(f.section);
-            if (sb.length() > 0) sb.append('\n');
-            if (!f.label.isEmpty()) sb.append(f.label).append(": ");
-            String displayVal = "Web Service URL".equals(f.label)
-                    ? PassModel.redactUrl(f.value)
-                    : formatDisplayFieldValue(f.value);
-            sb.append(displayVal);
-        }
-        for (Map.Entry<String, StringBuilder> e : grouped.entrySet()) {
-            TextView sec = UiKit.text(this, LocalizedStrings.localizeSection(this, e.getKey()), 12f, accentText, true);
-            LinearLayout.LayoutParams sLp = UiKit.lpMatchWrap(UiKit.dp(this, 2));
-            sLp.topMargin = UiKit.dp(this, 10);
-            sec.setLayoutParams(sLp);
-            card.addView(sec);
-
-            TextView val = UiKit.text(this, e.getValue().toString(), 13f, text, false);
-            val.setTextIsSelectable(false);
-            card.addView(val);
-        }
-        if (pass.fields.size() > MAX_VISIBLE_FIELDS) {
-            int rem = pass.fields.size() - MAX_VISIBLE_FIELDS;
-            card.addView(UiKit.text(this,
-                    getResources().getQuantityString(R.plurals.more_fields_in_json, rem, rem),
-                    11f, muted, false));
+        body.setPaddingRelative(pad, UiKit.dp(this, 2), pad, pad);
+        body.setVisibility(open ? View.VISIBLE : View.GONE);
+        card.addView(body, UiKit.lpMatchWrap(0));
+        UiKit.setExpanded(row, open);
+        boolean[] isOpen = {open};
+        row.setOnClickListener(v -> {
+            isOpen[0] = !isOpen[0];
+            if (isOpen[0] && onOpen != null) onOpen.run();
+            UiKit.expand(body, isOpen[0]);
+            chevron.animate().rotation(isOpen[0] ? 180f : 0f).setDuration(240).setInterpolator(UiKit.EASE);
+            UiKit.setExpanded(row, isOpen[0]);
+        });
+        if (onOpen != null) {
+            // Decoded data never stays open behind another app.
+            collapseJson.add(() -> {
+                if (!isOpen[0]) return;
+                isOpen[0] = false;
+                chevron.setRotation(0f);
+                UiKit.setExpanded(row, false);
+                Object running = body.getTag();
+                if (running instanceof android.animation.ValueAnimator) ((android.animation.ValueAnimator) running).cancel();
+                body.setVisibility(View.GONE);
+            });
         }
         return card;
+    }
+
+    private LinearLayout sectionBody() {
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        return body;
+    }
+
+    private View buildFieldsSection() {
+        LinearLayout body = sectionBody();
+        Map<String, List<PassModel.PassField>> grouped = new LinkedHashMap<>();
+        int shown = Math.min(pass.fields.size(), MAX_VISIBLE_FIELDS);
+        for (PassModel.PassField f : pass.fields.subList(0, shown)) {
+            grouped.computeIfAbsent(f.section, k -> new java.util.ArrayList<>()).add(f);
+        }
+        List<PassModel.PassField> token = grouped.remove("JWT");
+        if (token != null) grouped.put("JWT", token); // What is on the ticket comes first.
+        for (Map.Entry<String, List<PassModel.PassField>> e : grouped.entrySet()) {
+            TextView heading = UiKit.medium(this, LocalizedStrings.localizeSection(this, e.getKey()), 14f,
+                    UiKit.color(this, R.color.pc_accent));
+            heading.setAccessibilityHeading(true);
+            LinearLayout.LayoutParams lp = UiKit.lpMatchWrap(0);
+            lp.topMargin = UiKit.dp(this, body.getChildCount() == 0 ? 2 : 16);
+            body.addView(heading, lp);
+            for (PassModel.PassField f : e.getValue()) {
+                addRow(body, f.label, "Web Service URL".equals(f.label)
+                        ? PassModel.redactUrl(f.value) : formatDisplayFieldValue(f.value), false);
+            }
+        }
+        if (pass.fields.size() > shown) {
+            int rem = pass.fields.size() - shown;
+            addRow(body, "", getResources().getQuantityString(R.plurals.more_fields_in_json, rem, rem), false);
+        }
+        int n = pass.fields.size();
+        return section(R.drawable.ic_fields, getString(R.string.section_fields),
+                getResources().getQuantityString(R.plurals.field_count, n, n), body, true, null);
     }
 
     private String formatDisplayFieldValue(String raw) {
@@ -900,89 +990,42 @@ public final class PassDetailActivity extends Activity {
         }
     }
 
-    private View buildInspectorCard() {
-        int surface = UiKit.color(this, R.color.pc_surface);
-        int surfaceAlt = UiKit.color(this, R.color.pc_surface_alt);
-        int border = UiKit.color(this, R.color.pc_border);
-        int text = UiKit.color(this, R.color.pc_text);
-        int muted = UiKit.color(this, R.color.pc_text_muted);
-        int accentSoft = UiKit.color(this, R.color.pc_accent_soft);
-        int accentText = UiKit.color(this, R.color.pc_accent_text);
-
-        LinearLayout card = UiKit.card(this, surface, border);
-        card.setLayoutParams(UiKit.lpMatchWrap(UiKit.dp(this, 14)));
-
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView titleTv = UiKit.text(this, getString(R.string.section_inspector), 11f, muted, true);
-        titleTv.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        header.addView(titleTv);
-
-        Button toggleBtn = UiKit.button(this, getString(R.string.btn_show), accentSoft, accentText);
-        header.addView(toggleBtn);
-        card.addView(header);
-
-        LinearLayout body = new LinearLayout(this);
-        body.setOrientation(LinearLayout.VERTICAL);
-        body.setVisibility(View.GONE);
-        LinearLayout.LayoutParams bodyLp = UiKit.lpMatchWrap(0);
-        bodyLp.topMargin = UiKit.dp(this, 6);
-        body.setLayoutParams(bodyLp);
-        card.addView(body);
-
-        toggleBtn.setOnClickListener(v -> {
-            boolean show = body.getVisibility() != View.VISIBLE;
-            body.setVisibility(show ? View.VISIBLE : View.GONE);
-            toggleBtn.setText(show ? R.string.btn_hide : R.string.btn_show);
-        });
-
+    private View buildSourceSection() {
+        LinearLayout body = sectionBody();
         DateFormat fmt = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.MEDIUM);
-        addInspectorRow(body, getString(R.string.inspector_source_type), LocalizedStrings.source(this, pass.sourceType));
+        addRow(body, getString(R.string.inspector_source_type), LocalizedStrings.source(this, pass.sourceType), false);
         if (pass.interceptedAtMillis > 0) {
-            addInspectorRow(body, getString(R.string.inspector_intercepted_at), fmt.format(new Date(pass.interceptedAtMillis)));
+            addRow(body, getString(R.string.inspector_intercepted_at), fmt.format(new Date(pass.interceptedAtMillis)), false);
         }
         if (pass.httpStatus > 0) {
-            addInspectorRow(body, getString(R.string.inspector_http_status), String.valueOf(pass.httpStatus));
+            addRow(body, getString(R.string.inspector_http_status), String.valueOf(pass.httpStatus), false);
         }
         if (pass.fetchContentType != null && !pass.fetchContentType.isEmpty()) {
-            addInspectorRow(body, getString(R.string.inspector_content_type), pass.fetchContentType);
+            addRow(body, getString(R.string.inspector_content_type), pass.fetchContentType, true);
         }
         if (pass.fetchFilename != null && !pass.fetchFilename.isEmpty()) {
-            addInspectorRow(body, getString(R.string.inspector_filename), pass.fetchFilename);
+            addRow(body, getString(R.string.inspector_filename), pass.fetchFilename, true);
         }
 
         final TextView urlValueView = (pass.sourceUrl != null && !pass.sourceUrl.isEmpty())
-                ? addInspectorRow(body, getString(R.string.inspector_original_url), PassModel.redactUrl(pass.sourceUrl))
+                ? addRow(body, getString(R.string.inspector_original_url), PassModel.redactUrl(pass.sourceUrl), true)
                 : null;
 
         final TextView chainValueView = !pass.redirectChain.isEmpty()
-                ? addInspectorRow(body, getString(R.string.inspector_redirect_chain), formatRedirectChain(false))
+                ? addRow(body, getString(R.string.inspector_redirect_chain), formatRedirectChain(false), true)
                 : null;
 
-        if (!pass.archiveEntries.isEmpty()) {
-            StringBuilder entries = new StringBuilder();
-            int limit = Math.min(pass.archiveEntries.size(), MAX_VISIBLE_ENTRIES);
-            for (int i = 0; i < limit; i++) {
-                PassModel.ArchiveEntryInfo e = pass.archiveEntries.get(i);
-                if (entries.length() > 0) entries.append('\n');
-                entries.append("• ").append(e.name).append(" (").append(e.size).append(" B)");
-            }
-            if (pass.archiveEntries.size() > limit) {
-                int rem = pass.archiveEntries.size() - limit;
-                entries.append(getResources().getQuantityString(R.plurals.more_entries_count, rem, rem));
-            }
-            addInspectorRow(body, getString(R.string.inspector_archive_contents, pass.archiveEntries.size()), entries.toString());
-        }
-
+        int accentSoft = UiKit.color(this, R.color.pc_accent_soft);
+        int accentText = UiKit.color(this, R.color.pc_accent_text);
         List<Button> actionButtons = new java.util.ArrayList<>();
         boolean shared = pass.bundleSourceRef != null;
         if (shared) {
             body.addView(UiKit.text(this, sourceKind == null ? getString(R.string.group_source_unavailable)
-                    : getString(R.string.group_source_notice, pass.bundleSize), 13f, text, true));
+                    : getString(R.string.group_source_notice, pass.bundleSize), 14f,
+                    UiKit.color(this, R.color.pc_text), false));
         }
         if ((!shared || sourceKind != null) && (urlValueView != null || chainValueView != null)) {
-            Button revealBtn = UiKit.button(this, getString(R.string.btn_reveal_urls), surfaceAlt, text);
+            Button revealBtn = UiKit.button(this, getString(R.string.btn_reveal_urls), accentSoft, accentText);
             redactVisibleUrls = () -> {
                 if (urlValueView != null) urlValueView.setText(PassModel.redactUrl(pass.sourceUrl));
                 if (chainValueView != null) chainValueView.setText(formatRedirectChain(false));
@@ -1034,7 +1077,7 @@ public final class PassDetailActivity extends Activity {
         }
 
         if (pass.sourceUrl != null && !pass.sourceUrl.isEmpty()) {
-            Button copyRedacted = UiKit.button(this, getString(R.string.btn_copy_redacted), surfaceAlt, text);
+            Button copyRedacted = UiKit.button(this, getString(R.string.btn_copy_redacted), accentSoft, accentText);
             // Mark even redacted wallet-derived URLs as sensitive in clipboard (SEC-01)
             copyRedacted.setOnClickListener(v -> copyToClipboard(
                     getString(R.string.label_redacted_url), PassModel.redactUrl(pass.sourceUrl), true));
@@ -1042,7 +1085,7 @@ public final class PassDetailActivity extends Activity {
 
             if (sourceKind != null) {
                 Button copyFull = UiKit.button(this, getString(shared ? R.string.copy_group_source
-                        : R.string.btn_copy_full), surfaceAlt, text);
+                        : R.string.btn_copy_full), accentSoft, accentText);
                 copyFull.setOnClickListener(v -> ensureFullSourceLoaded(full ->
                         confirmAndCopySecret(getString(R.string.label_wallet_url), full)));
                 actionButtons.add(copyFull);
@@ -1065,20 +1108,35 @@ public final class PassDetailActivity extends Activity {
             Button left = actionButtons.get(i);
             boolean hasRight = (i + 1 < actionButtons.size());
             LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(
-                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                    0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
             if (hasRight) lLp.setMarginEnd(gap);
             row.addView(left, lLp);
 
             if (hasRight) {
                 Button right = actionButtons.get(i + 1);
                 row.addView(right, new LinearLayout.LayoutParams(
-                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                        0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
             }
             actions.addView(row);
         }
 
         body.addView(actions);
-        return card;
+        return section(R.drawable.ic_route, getString(R.string.section_inspector),
+                LocalizedStrings.source(this, pass.sourceType), body, false, null);
+    }
+
+    private View buildArchiveSection() {
+        LinearLayout body = sectionBody();
+        int n = pass.archiveEntries.size();
+        int limit = Math.min(n, MAX_VISIBLE_ENTRIES);
+        for (PassModel.ArchiveEntryInfo e : pass.archiveEntries.subList(0, limit)) {
+            addRow(body, e.name, android.text.format.Formatter.formatShortFileSize(this, e.size), false);
+        }
+        if (n > limit) {
+            addRow(body, "", getResources().getQuantityString(R.plurals.more_entries_count, n - limit, n - limit), false);
+        }
+        return section(R.drawable.ic_archive, getString(R.string.section_archive),
+                getResources().getQuantityString(R.plurals.file_count, n, n), body, false, null);
     }
 
     private void ensureFullSourceLoaded(PassDetailCoordinator.StringCallback cb) {
@@ -1109,75 +1167,51 @@ public final class PassDetailActivity extends Activity {
         return chain.toString();
     }
 
-    private TextView addInspectorRow(LinearLayout parent, String label, String value) {
-        TextView l = UiKit.text(this, label, 11f, UiKit.color(this, R.color.pc_accent_text), true);
-        LinearLayout.LayoutParams lLp = UiKit.lpMatchWrap(UiKit.dp(this, 1));
-        lLp.topMargin = UiKit.dp(this, 8);
-        l.setLayoutParams(lLp);
-        parent.addView(l);
-
-        TextView v = UiKit.text(this, value, 12f, UiKit.color(this, R.color.pc_text), false);
-        v.setTypeface(Typeface.MONOSPACE);
+    private TextView addRow(LinearLayout parent, String label, String value, boolean code) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        if (!label.isEmpty()) {
+            row.addView(UiKit.text(this, label, 13f, UiKit.color(this, R.color.pc_text_muted), false));
+        }
+        TextView v = UiKit.text(this, value, code ? 13f : 15f, UiKit.color(this, R.color.pc_text), false);
+        if (code) v.setTypeface(Typeface.MONOSPACE);
         v.setTextIsSelectable(false);
-        parent.addView(v);
+        row.addView(v);
+        LinearLayout.LayoutParams lp = UiKit.lpMatchWrap(0);
+        lp.topMargin = UiKit.dp(this, 9);
+        parent.addView(row, lp);
         return v;
     }
 
-    private View buildLazyJsonCard(String title) {
-        int surface = UiKit.color(this, R.color.pc_surface);
-        int surfaceAlt = UiKit.color(this, R.color.pc_surface_alt);
-        int border = UiKit.color(this, R.color.pc_border);
-        int text = UiKit.color(this, R.color.pc_text);
-        int accentSoft = UiKit.color(this, R.color.pc_accent_soft);
-        int accentText = UiKit.color(this, R.color.pc_accent_text);
-        int bg = UiKit.color(this, R.color.pc_bg);
-
-        LinearLayout card = UiKit.card(this, surface, border);
-        card.setLayoutParams(UiKit.lpMatchWrap(UiKit.dp(this, 14)));
-
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.VERTICAL);
-        TextView titleTv = UiKit.text(this, title, 12f, text, true);
-        titleTv.setLayoutParams(UiKit.lpMatchWrap(UiKit.dp(this, 8)));
-        header.addView(titleTv);
-
-        LinearLayout btnRow = new LinearLayout(this);
-        btnRow.setOrientation(LinearLayout.HORIZONTAL);
-        btnRow.setLayoutParams(UiKit.lpMatchWrap(0));
-
-        Button copyBtn = UiKit.button(this, getString(R.string.btn_copy), surfaceAlt, text);
-        LinearLayout.LayoutParams copyLp = new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        copyLp.setMarginEnd(UiKit.dp(this, 6));
-        copyBtn.setLayoutParams(copyLp);
-        btnRow.addView(copyBtn);
-
-        Button exportBtn = UiKit.button(this, getString(R.string.btn_export_json), surfaceAlt, text);
-        LinearLayout.LayoutParams exportLp = new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        exportLp.setMarginEnd(UiKit.dp(this, 6));
-        exportBtn.setLayoutParams(exportLp);
-        btnRow.addView(exportBtn);
-
-        Button toggleBtn = UiKit.button(this, getString(R.string.btn_show), accentSoft, accentText);
-        LinearLayout.LayoutParams toggleLp = new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        toggleBtn.setLayoutParams(toggleLp);
-        btnRow.addView(toggleBtn);
-        header.addView(btnRow);
-        card.addView(header);
-
-        TextView code = UiKit.text(this, "", 11f, text, false);
+    private TextView codeBlock(String json) {
+        TextView code = UiKit.text(this, json, 12f, UiKit.color(this, R.color.pc_text), false);
         code.setTypeface(Typeface.MONOSPACE);
         code.setTextIsSelectable(false);
-        code.setBackground(UiKit.roundRect(bg, UiKit.dp(this, 8), border, UiKit.dp(this, 1)));
-        int cp = UiKit.dp(this, 10);
+        code.setBackground(UiKit.roundRect(UiKit.color(this, R.color.pc_bg), UiKit.dp(this, 10), 0, 0));
+        int cp = UiKit.dp(this, 12);
         code.setPaddingRelative(cp, cp, cp, cp);
-        LinearLayout.LayoutParams cLp = UiKit.lpMatchWrap(0);
-        cLp.topMargin = UiKit.dp(this, 10);
-        code.setLayoutParams(cLp);
-        code.setVisibility(View.GONE);
-        card.addView(code);
+        return code;
+    }
+
+    /** Copy and Export. They sit above the code, which can be very long. */
+    private Button addCodeButton(LinearLayout row, int label) {
+        Button button = UiKit.button(this, getString(label), UiKit.color(this, R.color.pc_accent_soft),
+                UiKit.color(this, R.color.pc_accent_text));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        if (row.getChildCount() > 0) lp.setMarginStart(UiKit.dp(this, 8));
+        row.addView(button, lp);
+        return button;
+    }
+
+    private View buildJsonSection() {
+        String title = getString(R.string.label_decoded_payload_json);
+        LinearLayout body = sectionBody();
+        LinearLayout buttons = new LinearLayout(this);
+        Button copyBtn = addCodeButton(buttons, R.string.btn_copy);
+        Button exportBtn = addCodeButton(buttons, R.string.btn_export_json);
+        body.addView(buttons, UiKit.lpMatchWrap(gap()));
+        TextView code = codeBlock("");
+        body.addView(code);
 
         copyBtn.setOnClickListener(v -> ensureRawJsonLoaded(json -> {
             if (json == null || json.isEmpty()) {
@@ -1201,31 +1235,18 @@ public final class PassDetailActivity extends Activity {
             }
         }));
 
-        collapseJson.add(() -> {
-            code.setVisibility(View.GONE);
-            toggleBtn.setText(R.string.btn_show);
-        });
-        toggleBtn.setOnClickListener(v -> {
-            if (code.getVisibility() == View.VISIBLE) {
-                code.setVisibility(View.GONE);
-                toggleBtn.setText(getString(R.string.btn_show));
-                return;
-            }
-            code.setText(getString(R.string.status_loading_json));
-            code.setVisibility(View.VISIBLE);
-            toggleBtn.setText(getString(R.string.btn_hide));
+        collapseJson.add(() -> code.setText(""));
+        return section(R.drawable.ic_code, title, getString(R.string.section_json_desc), body, false, () -> {
+            if (!rawJsonLoaded) code.setText(R.string.status_loading_json);
             ensureRawJsonLoaded(json -> {
                 if (json == null || json.isEmpty()) {
-                    code.setText(getString(R.string.label_no_raw_json));
+                    code.setText(R.string.label_no_raw_json);
                 } else {
-                    String display = json.length() > 24_000
-                            ? json.substring(0, 24_000) + getString(R.string.label_json_truncated)
-                            : json;
-                    code.setText(display);
+                    code.setText(json.length() > 24_000
+                            ? json.substring(0, 24_000) + getString(R.string.label_json_truncated) : json);
                 }
             });
         });
-        return card;
     }
 
     private void ensureRawJsonLoaded(PassDetailCoordinator.StringCallback cb) {
@@ -1265,66 +1286,14 @@ public final class PassDetailActivity extends Activity {
         }
     }
 
-    private View buildStaticJsonCard(String title, String json) {
-        int surface = UiKit.color(this, R.color.pc_surface);
-        int surfaceAlt = UiKit.color(this, R.color.pc_surface_alt);
-        int border = UiKit.color(this, R.color.pc_border);
-        int text = UiKit.color(this, R.color.pc_text);
-        int accentSoft = UiKit.color(this, R.color.pc_accent_soft);
-        int accentText = UiKit.color(this, R.color.pc_accent_text);
-        int bg = UiKit.color(this, R.color.pc_bg);
-
-        LinearLayout card = UiKit.card(this, surface, border);
-        card.setLayoutParams(UiKit.lpMatchWrap(UiKit.dp(this, 14)));
-
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.VERTICAL);
-        TextView titleTv = UiKit.text(this, title, 12f, text, true);
-        titleTv.setLayoutParams(UiKit.lpMatchWrap(UiKit.dp(this, 8)));
-        header.addView(titleTv);
-
-        LinearLayout btnRow = new LinearLayout(this);
-        btnRow.setOrientation(LinearLayout.HORIZONTAL);
-        btnRow.setLayoutParams(UiKit.lpMatchWrap(0));
-
-        Button copyBtn = UiKit.button(this, getString(R.string.btn_copy), surfaceAlt, text);
-        LinearLayout.LayoutParams copyLp = new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        copyLp.setMarginEnd(UiKit.dp(this, 8));
-        copyBtn.setLayoutParams(copyLp);
-        copyBtn.setOnClickListener(v -> copyToClipboard(title, json, true));
-        btnRow.addView(copyBtn);
-
-        Button toggleBtn = UiKit.button(this, getString(R.string.btn_show), accentSoft, accentText);
-        LinearLayout.LayoutParams toggleLp = new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        toggleBtn.setLayoutParams(toggleLp);
-        btnRow.addView(toggleBtn);
-        header.addView(btnRow);
-        card.addView(header);
-
-        TextView code = UiKit.text(this, json, 11f, text, false);
-        code.setTypeface(Typeface.MONOSPACE);
-        code.setTextIsSelectable(false);
-        code.setBackground(UiKit.roundRect(bg, UiKit.dp(this, 8), border, UiKit.dp(this, 1)));
-        int cp = UiKit.dp(this, 10);
-        code.setPaddingRelative(cp, cp, cp, cp);
-        LinearLayout.LayoutParams cLp = UiKit.lpMatchWrap(0);
-        cLp.topMargin = UiKit.dp(this, 10);
-        code.setLayoutParams(cLp);
-        code.setVisibility(View.GONE);
-        card.addView(code);
-
-        collapseJson.add(() -> {
-            code.setVisibility(View.GONE);
-            toggleBtn.setText(R.string.btn_show);
-        });
-        toggleBtn.setOnClickListener(v -> {
-            boolean show = code.getVisibility() != View.VISIBLE;
-            code.setVisibility(show ? View.VISIBLE : View.GONE);
-            toggleBtn.setText(show ? getString(R.string.btn_hide) : getString(R.string.btn_show));
-        });
-        return card;
+    private View buildJwtHeaderSection(String json) {
+        String title = getString(R.string.label_jwt_header_json);
+        LinearLayout body = sectionBody();
+        LinearLayout buttons = new LinearLayout(this);
+        addCodeButton(buttons, R.string.btn_copy).setOnClickListener(v -> copyToClipboard(title, json, true));
+        body.addView(buttons, UiKit.lpMatchWrap(gap()));
+        body.addView(codeBlock(json));
+        return section(R.drawable.ic_key, title, getString(R.string.section_jwt_desc), body, false, () -> {});
     }
 
     private void fetchHeroImage(Button btn) {

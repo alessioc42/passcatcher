@@ -5,8 +5,9 @@ set -euo pipefail
 # 1. Host unit tests + deterministic fixture verification + OpenCV QR/Code128 verification
 # 2. Dual clean-build reproducibility check
 # 3. Dev instrumentation APK build & device execution (--require-device by default)
-# 4. Isolated release APK build (--release) with exact signer cert verification
-# 5. Emits toolchain & gate manifest alongside the release APK.
+# 4. Browser extension: protocol and unit tests, both real browsers, unsigned ZIPs for the stores
+# 5. Isolated release APK build (--release) with exact signer cert verification
+# 6. Emits toolchain & gate manifest alongside the release APK.
 
 ALLOW_NO_DEVICE=0
 if [ "${1:-}" = "--allow-no-device" ]; then
@@ -18,13 +19,13 @@ MANIFEST="$ROOT/src/main/AndroidManifest.xml"
 VERSION_NAME="$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' "$MANIFEST" | head -n 1)"
 VERSION_CODE="$(sed -n 's/.*android:versionCode="\([^"]*\)".*/\1/p' "$MANIFEST" | head -n 1)"
 
-echo "=== [1/4] Host tests, fixture integrity & barcode verification ==="
+echo "=== [1/5] Host tests, fixture integrity & barcode verification ==="
 "$ROOT/test.sh"
 
-echo "=== [2/4] Clean-build reproducibility verification ==="
+echo "=== [2/5] Clean-build reproducibility verification ==="
 "$ROOT/scripts/verify_reproducible.sh"
 
-echo "=== [3/4] Dev instrumentation build & device verification ==="
+echo "=== [3/5] Dev instrumentation build & device verification ==="
 DEVICE_VERIFIED="false"
 DEVICE_KIND="none"
 DEVICE_API=""
@@ -38,7 +39,12 @@ if [ -s "$DEVICE_REPORT" ]; then
   DEVICE_VERIFIED="true"
 fi
 
-echo "=== [4/4] Building & pinning release APK ==="
+echo "=== [4/5] Browser extension tests & packages ==="
+"$ROOT/test-companion.sh"
+"$ROOT/test-companion-browser.sh"
+python3 "$ROOT/scripts/build_extension.py"
+
+echo "=== [5/5] Building & pinning release APK ==="
 "$ROOT/build.sh" --release
 
 REL_APK="$ROOT/dist/release/PassCatcher-${VERSION_NAME}-release.apk"
@@ -52,9 +58,10 @@ CERT_SHA="$("$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$REL_APK" \
   | head -n 1 | tr -d ':' | tr 'A-F' 'a-f')"
 
 MANIFEST_OUT="$ROOT/dist/release/PassCatcher-${VERSION_NAME}-release.manifest.json"
-python3 - "$MANIFEST_OUT" "$VERSION_NAME" "$VERSION_CODE" "$REL_SHA" "$CERT_SHA" "$PLATFORM_SHA" "$DEVICE_VERIFIED" "$DEVICE_KIND" "$DEVICE_API" <<'PY'
-import json, platform, subprocess, sys
-out_path, vname, vcode, apk_sha, cert_sha, plat_sha, dev_ok, device_kind, api = sys.argv[1:]
+python3 - "$MANIFEST_OUT" "$VERSION_NAME" "$VERSION_CODE" "$REL_SHA" "$CERT_SHA" "$PLATFORM_SHA" "$DEVICE_VERIFIED" "$DEVICE_KIND" "$DEVICE_API" "$ROOT/dist/extension" <<'PY'
+import hashlib, json, platform, subprocess, sys
+from pathlib import Path
+out_path, vname, vcode, apk_sha, cert_sha, plat_sha, dev_ok, device_kind, api, extension = sys.argv[1:]
 javac_v = subprocess.check_output(["javac", "-version"], stderr=subprocess.STDOUT, text=True).strip()
 py_v = platform.python_version()
 data = {
@@ -63,7 +70,12 @@ data = {
     "versionCode": int(vcode),
     "apkSha256": apk_sha,
     "signerCertSha256": cert_sha,
+    "extensionSha256": {
+        target: hashlib.sha256(Path(extension, f"PassCatcher-Companion-{vname}-{target}-unsigned.zip").read_bytes()).hexdigest()
+        for target in ("chromium", "firefox")
+    },
     "gates": {
+        "browserExtension": True,
         "hostTestsAndBarcodes": True,
         "reproducibleCleanBuilds": True,
         "liveDeviceInstrumentation": dev_ok == "true" and device_kind == "physical",

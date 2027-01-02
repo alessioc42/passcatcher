@@ -1,6 +1,7 @@
 package dev.alessioc42.passcatcher;
 
 import java.io.IOException;
+import java.util.function.BooleanSupplier;
 
 /**
  * Pluggable at-rest encryption interface for PassStore (AndroidKeystoreCipher on device,
@@ -24,6 +25,11 @@ public interface StoreCipher {
 
     byte[] encrypt(byte[] plaintext) throws IOException;
     byte[] decrypt(byte[] stored) throws IOException;
+
+    /** May stop with an IOException as soon as the result is no longer {@code wanted}. */
+    default byte[] decrypt(byte[] stored, BooleanSupplier wanted) throws IOException {
+        return decrypt(stored);
+    }
 
     /**
      * Returns true if the stored bytes are already wrapped in this cipher's authenticated envelope.
