@@ -144,7 +144,7 @@ Start on a clean local `main` with the signing environment above, an ADB device 
 
 The publisher increments the version code once per new version, runs the full release gate, builds the site and commits the version and download metadata. It pushes the tag, publishes the signed APK and verifies its public SHA-256 before pushing `main` for Cloudflare. Last, it submits the browser extension to the stores that are [set up](store/README.md). It never replaces an existing release asset. After a publication interruption, rerun with the same version from the clean release commit.
 
-**Current status (`v1.9.3` / code `13`):** All 800 host assertions passed. Two clean release builds produced identical APKs, and all 9 instrumentation tests passed on an Android 16 (API 36) emulator. Physical GrapheneOS device instrumentation has not been run yet (`liveDeviceInstrumentation: false`).
+**Current status (`v1.9.3` / code `13`):** All 1348 host assertions passed. Two clean release builds produced identical APKs, and all 10 instrumentation tests passed on an Android 16 (API 36) emulator. Physical GrapheneOS device instrumentation has not been run yet (`liveDeviceInstrumentation: false`).
 
 **Browser companion:** 1348 host assertions, 74 protocol and extension tests, 37 tests in headless Chromium and Firefox, all 10 instrumentation tests and the complete path from both browsers into the app passed. Android tests ran on an API 36 emulator. On a physical phone, receiving was tried by hand with GrapheneOS, over a NetBird VPN and over a hotspot.
 

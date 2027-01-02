@@ -185,6 +185,8 @@ public final class PassDetailActivity extends Activity {
             app.getMainHandler().postDelayed(PassDetailActivity.this::showLateImages, 50);
         }
 
+        @Override public void onTransitionCancel(Transition transition) { onTransitionEnd(transition); }
+
         @Override public void onTransitionStart(Transition transition) {
             ticketMoving = true;
             TicketView card = ticketView;
